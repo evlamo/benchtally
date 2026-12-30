@@ -39,7 +39,7 @@ If you sell in two places with different fees, add two sets.
 6. Compare the cost of each recipe with your own sheet. This is the moment to catch a mistake.
 7. Press **Yes, that's right**.
 
-![Checking what was read. The columns are at the top, the recipes and their costs below.](images/import.png)
+![Checking what was read. Each column with its meaning, and one line of the sheet worked out as an example.](images/import.png)
 
 Nothing is saved before that last press. If you change your mind, open **Import a spreadsheet** again and press **Undo that import**.
 
@@ -54,9 +54,11 @@ Two fields are easy to skip and worth filling in:
 
 ## 4. Read a recipe
 
-![One recipe, with the bar, the materials, and a tool to find a price.](images/recipe.png)
+![One recipe, with the bar, the pay per hour, and a tool to find a price.](images/recipe.png)
 
 The bar splits the selling price into materials, fees and postage, your time, and what you keep. The pay per hour is what is left after materials, fees and postage, divided by the time one takes.
+
+In the list under **Recipes**, each small bar is one whole price split the same way. The bars don't compare products with each other. For that, look at the pay per hour beside them, or at **Bench**.
 
 If it is too low, use **Find a price**. Type the pay you want per hour and it gives the lowest price that reaches it. Press **Try it** to see the effect, and **Use this price** to keep it. Change it where you sell, too: Benchtally can't do that for you.
 
