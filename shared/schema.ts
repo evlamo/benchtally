@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { cents, CURRENCIES, type Currency } from './money.ts';
 import { isUnit } from './units.ts';
 
+// Zod would otherwise try to build code from text, which the page's security policy blocks and Firefox reports as an error.
+z.config({ jitless: true });
+
 // One set of rules for what can be saved. Messages are plain sentences because people see them.
 
 const MAX = 9_000_000_000_000; // nine million units of money, or nine tonnes

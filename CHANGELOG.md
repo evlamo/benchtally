@@ -32,4 +32,4 @@ The first public version. Benchtally was built as a paid online service. It is n
 
 - Real shops. No real maker has used it yet.
 - Real Shopify and Etsy files. See [what it reads](README.md#what-it-reads).
-- Browsers other than Chromium.
+- Safari, on a Mac or an iPhone. The full tests run in Chromium, and the main ones were also run once in Firefox.

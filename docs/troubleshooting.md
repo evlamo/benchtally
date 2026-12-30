@@ -14,6 +14,8 @@ Your records live in one browser, at one address. Check these first:
 
 Some browsers also clear a site's data by themselves when it hasn't been opened for a while, or when the disk is nearly full. A backup is the only sure protection.
 
+Safari hasn't been tested. If something fails there, try Chrome, Edge or Firefox.
+
 ## My sheet reads wrong
 
 Nothing is saved until you say it is right, so you can try things.

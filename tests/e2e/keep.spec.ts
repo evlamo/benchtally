@@ -55,6 +55,7 @@ test('two tabs never undo each other', async ({ page, context }) => {
 test('built for a folder, it runs there, survives a reload on any page, and asks nobody else for anything', async ({ page }) => {
   const at = 'http://127.0.0.1:4382/benchtally'; const asked: { url: string; method: string }[] = []; const faults: string[] = [];
   page.on('request', (r) => asked.push({ url: r.url(), method: r.method() })); page.on('pageerror', (e) => faults.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') faults.push(m.text()); });
+  await page.addInitScript(() => addEventListener('securitypolicyviolation', (e) => console.error('Blocked by the page policy:', e.violatedDirective, e.blockedURI)));
   await page.goto(`${at}/`); await page.getByRole('button', { name: 'Look around a sample shop' }).click(); await page.waitForURL(`${at}/bench`);
   await expect(page.getByTestId('best-pay')).toBeVisible(); await page.reload(); await expect(page.getByTestId('best-pay')).toBeVisible();
   for (const p of ['/recipes', '/shelf', '/sales', '/records', '/settings']) { await page.goto(at + p); await expect(page.getByText('Sample shop. Everything here is made up.')).toBeVisible(); }

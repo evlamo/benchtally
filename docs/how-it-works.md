@@ -91,4 +91,4 @@ Browsers keep storage per domain. Host it on a domain where you trust every othe
 | `tests/unit/import.test.ts`, `shapes.test.ts`, `round*.test.ts` | Made-up sheets in many layouts |
 | `tests/e2e` | The built app in Chromium, on a wide and a phone screen, with an accessibility check |
 
-The browser tests run in Chromium only.
+`npm run check` runs the browser tests in Chromium only. The main ones were also run once in Firefox, on December 30, 2026. Safari's engine wouldn't open even a blank page on the test computer, so Safari is not tested.
