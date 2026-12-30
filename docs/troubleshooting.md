@@ -9,7 +9,7 @@ Your records live in one browser, at one address. Check these first:
 - **Another browser or device.** Each keeps its own shop. Go back to the one you used.
 - **Another address.** The web version and a copy on your own computer are two places. So are `127.0.0.1:4381` and `localhost:4381`.
 - **A private window.** It forgets everything when it closes.
-- **The sample shop.** If a strip at the top says it is a sample, press **Back to my shop**.
+- **The sample shop.** If a strip at the top says it is a sample, press **Back to my shop**. Only that tab shows the sample.
 - **Cleared browser data.** The records are gone from this browser. Open your last backup with **Open a backup**.
 
 Some browsers also clear a site's data by themselves when it hasn't been opened for a while, or when the disk is nearly full. A backup is the only sure protection.
@@ -56,6 +56,9 @@ If a layout keeps failing, [open an issue](https://github.com/evlamo/benchtally/
 
 - **"Your records are locked."** Unlock the year on the **Year-end records** page, make the change, and lock it again.
 - **Something changed in another tab.** Choose which version to keep. Nothing was overwritten.
+- **"This shop was replaced in another tab."** Nothing was saved. The page still shows the old shop, so copy anything you typed that you need. Then press **Show my shop**.
+- **"This shop was deleted in another tab."** Nothing was saved. If that was a mistake, open your last backup.
+- **"The sample shop was closed in another tab."** Your own shop is as it was. Press **Show my shop** or **Go to the first page**.
 - **Saving fails.** The browser may be blocking storage or out of space. Leave the page open so you don't lose what you typed, free some space, and save again.
 
 ## A backup won't open
@@ -71,4 +74,4 @@ A backup that fails never changes the shop you have.
 - **"There is nothing in dist yet."** Run `npm start`, which builds it first.
 - **"Port 4381 is busy."** Another program uses it, perhaps another Benchtally. Stop that one. You can choose another port, but your shop is tied to the address, so it won't be there.
 - **A blank page after opening `index.html` from a folder.** The app has to be served. Use `npm start`.
-- **Errors about syntax or an unknown option.** Check that `node --version` says 24 or newer.
+- **Errors about syntax or an unknown option.** Check that `node --version` says 24, or 26 and newer. Version 25 works too, but prints a warning.

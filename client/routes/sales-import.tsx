@@ -139,7 +139,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   return (
     <Page title="Check your sales" record={false}>
       <div className="between"><p className="measure">{remembered ? 'You have imported a file like this before, so its columns are filled in. ' : ''}Nothing is saved yet.</p><button type="button" className="link" onClick={back}>Use another file</button></div>
-      <p className="note" data-testid="honest">No real shop's file has been tried yet. Check the dates and amounts below against your own.</p>
+      <p className="note" data-testid="honest">Check the dates and amounts below against your own file.</p>
       <section className="sheet stack" aria-labelledby="cols-h" ref={colsRef}><h2 id="cols-h">Which column is which?</h2>
         <div className="fields">{SALE_ROLES.map((r) => (
           <SelectField key={r.role} label={`${r.name}${r.needed || r.role === 'price' || r.role === 'total' ? '' : ' (optional)'}`} hint={r.hint || undefined} value={cols[r.role] === undefined ? '' : String(cols[r.role])} error={r.needed && cols[r.role] === undefined ? `Pick the ${r.name.toLowerCase()} column.` : r.role === 'price' && priced === undefined ? 'Pick this one, or the total for the line.' : null} onChange={(v) => setCol(r.role, v)}>

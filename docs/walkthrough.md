@@ -8,7 +8,7 @@ Open <https://evlamo.github.io/benchtally/>, or your own copy as the [README](..
 
 ![The first page, with a box to paste a spreadsheet and a short list of other ways to start.](images/first-page.png)
 
-Press **Look around a sample shop**. It holds five made-up products and three months of made-up sales. Change anything you like. A strip at the top says it is a sample, and nothing in it touches your own records.
+Press **Look around a sample shop**. It holds five made-up products and three months of made-up sales. Change anything you like. A strip at the top says it is a sample, and nothing in it touches your own records. Only this browser tab shows it. Your own shop can stay open in another.
 
 Try this:
 
@@ -20,7 +20,7 @@ When you have seen enough, press **Start my own shop** in the strip.
 
 ## 2. Set up your shop
 
-Open **Settings**.
+On the first page, press **Type one recipe**. That opens your own shop, still empty. Leave the recipe for now and open **Settings**. On a phone it is under **Menu**.
 
 1. Fill in your shop's name, your currency, and what an hour of your work is worth to you. Press **Save settings**.
 2. Under **Selling fees**, press **Add a fee set**. Copy the numbers from the fee page of the place where you sell: a percent of the order, an amount for each order, and an amount for each item. Tick **Use this for new recipes**.
@@ -32,7 +32,7 @@ If you sell in two places with different fees, add two sets.
 ### From a spreadsheet
 
 1. In your spreadsheet, select the cells with your recipes and copy them.
-2. In Benchtally, open **Recipes** and press **Import a spreadsheet**.
+2. In Benchtally, open **Recipes** and press **Paste my spreadsheet**. Once you have recipes, that button is called **Import a spreadsheet**.
 3. Paste into the box and press **Read my sheet**. You can press **Choose a file** instead.
 4. Look at **Is this what your columns mean?** and correct any that are wrong.
 5. Answer the questions. Benchtally asks when a sheet can be read two ways, such as whether "oz" means weight or fluid ounces.
@@ -45,7 +45,7 @@ Nothing is saved before that last press. If you change your mind, open **Import 
 
 ### By hand
 
-Open **Recipes** and press **Add a recipe**. Say how many a batch makes, how many minutes it takes, and the selling price. Then add each material: how much goes in, what you pay, and for how much.
+Open **Recipes** and press **Type one recipe**, or **Add a recipe** once you have some. Say how many a batch makes, how many minutes it takes, and the selling price. Then add each material: how much goes in, what you pay, and for how much.
 
 Two fields are easy to skip and worth filling in:
 
@@ -114,6 +114,6 @@ These are records, not tax advice.
 
 ## 10. Save a backup
 
-Open **Settings** and press **Save a backup**. Keep the file somewhere other than this computer. Do it after every serious session. Your records exist only in this browser, and clearing its data erases them.
+Open **Settings** and press **Save a backup**. Keep the file somewhere other than this device. Do it after every serious session. Your records exist only in this browser, and clearing its data erases them.
 
 To move to another computer or browser, open Benchtally there and choose **Open a backup**.

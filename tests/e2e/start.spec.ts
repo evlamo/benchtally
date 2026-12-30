@@ -80,6 +80,16 @@ test('S3: real work waits untouched while the sample is open', async ({ page }) 
   await expect(page.getByText('Soy wax flakes')).toHaveCount(0);
 });
 
+test('the walk-through finds its buttons in an empty shop', async ({ page }) => {
+  const phone = page.viewportSize()!.width < 1024;
+  await page.goto('/'); await page.getByRole('button', { name: 'Type one recipe' }).click(); await page.waitForURL('**/recipes/new');
+  if (phone) await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save settings' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Add a fee set' })).toBeVisible();
+  await page.getByRole('link', { name: 'Recipes', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Paste my spreadsheet' })).toBeVisible(); await expect(page.getByRole('link', { name: 'Type one recipe' })).toBeVisible();
+});
+
 test('S2: each craft page has its own title, heading and example, before any script runs', async ({ page }) => {
   const seen = new Set<string>();
   for (const path of ['/calculator', '/calculator/soap', '/calculator/candles', '/calculator/jewelry']) {

@@ -13,10 +13,18 @@ The first public version. Benchtally was built as a paid online service. It is n
 - It is a set of static files that any web host can serve.
 - Money you pay or are paid is always in whole cents, and tables that add up do so by hand.
 - **Save a backup** and **Open a backup** move a shop between browsers.
+- The sample shop is a choice of each tab. Your own shop can stay open in another.
+- Messages appear in the menu bar, one at a time, and never over a button or a number.
+- A loss is called a loss, without a minus sign.
+- The bars on **Bench** show pay per hour.
 - The numbers in a shared calculator link sit after the `#`, where the website can't see them. Older links still work.
 
 ### Fixed
 
+- Every change says which shop it was made for. A tab left open can't write into the sample, or into a shop that has replaced its own.
+- Replacing or deleting a shop always asks about what is saved at that moment, also from a tab that was opened earlier.
+- Headings, rows and downloaded files agree to the cent.
+- Printed year-end records no longer put a heading over the last row of a page.
 - The sale form shows the same figure the saved sale will have.
 - A sheet with a cost column beside each product's amount is no longer read as twice as many products.
 - A new material's unit can be put right after a first wrong choice.
@@ -26,7 +34,7 @@ The first public version. Benchtally was built as a paid online service. It is n
 
 ### Kept
 
-- Databases and "Everything" files from the paid version still open, with the same numbers.
+- Databases and "Everything" files from the paid version still open, with the same numbers. New backups no longer hold the old tables for accounts and plans.
 
 ### Not tested
 

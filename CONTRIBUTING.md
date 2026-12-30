@@ -10,7 +10,7 @@ For a security problem, follow [SECURITY.md](SECURITY.md) instead.
 
 ## Setting up
 
-You need [Node.js](https://nodejs.org/) 24 or newer.
+You need [Node.js](https://nodejs.org/) 24, or 26 and newer. Version 25 works too, but prints a warning.
 
 ```sh
 git clone https://github.com/evlamo/benchtally.git
@@ -47,7 +47,8 @@ They run one at a time and take ten minutes or more. They use ports 4381 and 438
 - **Money is never a floating point number.** Amounts are whole millionths, and `shared/money.ts` does the multiplying and dividing. A figure that is shown added up is rounded to the cent first, so the page adds up by hand.
 - **A changed sum needs a second opinion.** `tests/unit/arithmetic.test.ts` works the same figures out another way, with exact fractions. Extend it.
 - **Nothing leaves the browser.** No analytics, no remote fonts, no calls to other servers. A feature that needs one doesn't fit here.
-- **Old files must still open.** Never edit a migration in `backend/db.ts` that has been released. Add one.
+- **Old files must still open.** When the schema in `backend/db.ts` changes, raise `SHAPE`, and add a file made by the version before it to `tests/fixtures`.
+- **A change belongs to one shop.** New routes that change something go through `need(c)`, and `tests/unit/tabs.test.ts` fails until they are listed there.
 - **Ask, don't guess.** When a sheet can be read two ways, the app asks. A wrong cost that looks right is the worst outcome.
 - **Work is never lost silently.** A failed save says so and keeps what was typed.
 - **Everything works with a keyboard,** has a name for screen readers, and fits a screen 320 pixels wide.

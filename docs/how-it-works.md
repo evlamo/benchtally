@@ -17,7 +17,7 @@ A request only succeeds once its change is stored. If the write fails, the copy 
 | Folder | What is in it |
 |---|---|
 | `client` | Screens and shared parts. `desk.ts` holds the database and the lock |
-| `backend` | Routes, rules, the database and its migrations, exports, backups and the sample shop |
+| `backend` | Routes, rules, the database, exports, backups and the sample shop |
 | `shared` | Money, units, recipe costs, the shelf and the year. No screen or database code |
 | `shared/import` | Reading pasted cells, CSV and `.xlsx`, and working out what a sheet means |
 | `scripts` | The small local server behind `npm start`, and two tools for looking at how a sheet is read |
@@ -27,15 +27,27 @@ A request only succeeds once its change is stored. If the write fails, the copy 
 
 ## Storage
 
-One shop is one SQLite file. It is kept as a single value in IndexedDB, with a random version beside it. Before each request, `desk.ts` compares the version and loads the file again if another tab has saved. A Web Lock makes tabs take turns.
+Everything is in one SQLite file. It is kept as a single value in IndexedDB, with a random version beside it. Before each request, `desk.ts` compares the version and loads the file again if another tab has saved. A Web Lock makes tabs take turns.
 
 This is simple and safe, and it has a cost: every change writes the whole file. That is fine for one maker's shop. It would not suit a large business.
 
 `localStorage` holds what is typed but not saved, and the date of the last backup.
 
-**Backups** are that same file. `backend/restore.ts` opens one in a database of its own, checks it, runs any missing migrations, and only then replaces the shop. It also reads the older JSON export. Files from the paid version hold tables for accounts and plans. A migration removes them.
+**Backups** are that same file. `backend/restore.ts` opens one in a database of its own, checks it, and only then replaces the shop. It also reads the older JSON export.
 
-Migrations are in `backend/db.ts` and are never edited once released.
+`backend/db.ts` holds one schema, the current one. An older file is not changed step by step: its records are copied into a fresh database, for every table and column that still exists. What the paid version kept about accounts and plans is not copied, and isn't in new backups.
+
+## Which shop a change is for
+
+The file can hold two shops, the maker's own and the sample. Row numbers alone don't say which shop they belong to, and a shop opened from a backup can use the same numbers again. So each shop has a random mark. Opening a backup gives it a new one.
+
+- Each tab remembers the mark of the shop it shows, in `sessionStorage`. The sample is a choice of that tab, not of the browser.
+- Every request carries the mark. `backend/app.ts` looks it up inside the same lock that saves. If that shop is gone, nothing is written, and the page keeps what was typed and says what happened.
+- A change without a mark is refused.
+- Replacing or deleting a shop asks about what is saved at that moment, not what the tab remembers. If the shop changes before the answer, it asks again.
+- Tabs tell each other about changes with a `BroadcastChannel`. That is only to show news early. The rule above holds without it.
+
+`tests/unit/tabs.test.ts` tries every address that changes something against a shop that was replaced or deleted. `tests/e2e/pairs.spec.ts` does the same with two real tabs that can't hear each other.
 
 ## Money and amounts
 
@@ -87,6 +99,8 @@ Browsers keep storage per domain. Host it on a domain where you trust every othe
 | `tests/unit/arithmetic.test.ts` | Thousands of made-up cases, checked against exact fractions and a separate, plain shelf book |
 | `tests/unit/core.test.ts`, `shop.test.ts` | Worked examples by hand, and the rules of the shop |
 | `tests/unit/backup.test.ts` | A database and an export made by the paid version, opened and compared number by number |
+| `tests/unit/tabs.test.ts` | Two tabs on one database, and which shop a change goes into |
+| `tests/unit/cents.test.ts` | Files, screens and sums agree to the cent |
 | `tests/unit/shopify.test.ts` | A file with the columns Shopify publishes |
 | `tests/unit/import.test.ts`, `shapes.test.ts`, `round*.test.ts` | Made-up sheets in many layouts |
 | `tests/e2e` | The built app in Chromium, on a wide and a phone screen, with an accessibility check |

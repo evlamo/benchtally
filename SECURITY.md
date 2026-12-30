@@ -22,6 +22,7 @@ Benchtally opens files from people's computers and keeps business records in the
 - a spreadsheet, sales file, backup or shared calculator link that runs code in the page
 - buyer names, emails or addresses from a sales file being saved
 - a backup that replaces a shop without asking
+- a change that lands in another shop than the one its tab shows
 - a file that gets past the size limits and freezes the browser
 
 ## What it does and doesn't protect

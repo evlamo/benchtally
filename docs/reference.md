@@ -43,6 +43,8 @@ An entry with an earlier date changes what came after it. When that moves number
 
 If the same entry was changed in two tabs, both changes are kept where they don't touch. Where they do, it asks which one to use.
 
+A change only goes into the shop its tab shows. If that shop was replaced, deleted or closed in another tab, nothing is saved, what you typed stays, and the page says what happened. The sample shop belongs to the tab you opened it in.
+
 ## Settings
 
 | Setting | What it does |
@@ -153,7 +155,7 @@ Stock is valued at the average price paid. Whether that suits you is a question 
 | **Everything (JSON)** | The same records in a form other programs can read |
 | **Recipes, Materials, Shelf, Purchases, Batches, Sales** | One CSV file each, for a spreadsheet |
 
-**Open a backup** takes the first two, including files from the older versions. It replaces the shop in this browser, and asks first. If an old database holds several shops, you choose one.
+**Open a backup** takes the first two, including files from the older versions. It replaces the shop in this browser. It asks first, and names what is in the shop at that moment. If that shop changes before you answer, it asks again. If an old database holds several shops, you choose one.
 
 ## Limits
 

@@ -14,7 +14,7 @@ test('S23, S24, S25: import a file, match names once, nothing twice, nobody\'s d
   await recipes(page, ['Fig candle', 'Pine candle', 'E']);
   await page.goto('/sales/import');
   await paste(page, CSV);
-  await expect(page.getByTestId('honest')).toContainText("No real shop's file has been tried yet.");
+  await expect(page.getByTestId('honest')).toHaveText('Check the dates and amounts below against your own file.');
   const options = await page.locator('select option').allTextContents();
   expect(options.some((o) => /Buyer|Ship City|Pat Example/.test(o))).toBe(false);
   await expect(page.getByTestId('sales-preview').getByRole('row')).toHaveCount(3);

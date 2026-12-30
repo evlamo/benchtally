@@ -4,7 +4,7 @@ Benchtally works out what a handmade product really costs you to make, and what 
 
 You type a recipe or paste the spreadsheet you already have. Record what you buy, make and sell, and it keeps the shelf, the cost of each batch and your year-end cost of goods in step. It runs in your browser and keeps everything there.
 
-![The Bench screen of the sample shop. Each product has a bar that splits its price into materials, fees and postage, time, and what is kept, with the pay per hour beside it.](docs/images/bench.png)
+![The Bench screen of the sample shop. Products are listed by pay per hour, the best one first, each with a bar as long as its pay.](docs/images/bench.png)
 
 - It is free and open source, under the MIT license. There is no account.
 - Your records stay in your browser. Nothing you type is sent anywhere.
@@ -26,7 +26,7 @@ Benchtally doesn't connect to your online shop, doesn't work for a team, and doe
 |---|---|---|
 | [Craftybase, also sold as Stocksmith](https://stocksmith.io/pricing/) | Orders brought in from your sales channels | From $24 a month for one sales channel, or $49 a month on the Studio plan. 14-day trial. |
 | [Inventora](https://inventora.com/pricing-plans) | Inventory software kept online for you | $23, $48 or $120 a month. 7-day trial. |
-| [Ardent Seller](https://ardentseller.app/pricing) | An online service with a free level | Free for 50 transactions a month. Paid plans from $15 a month. |
+| [Ardent Seller](https://ardentseller.app/pricing) | An online service with a free level | Free for 50 transactions a month. Paid plans from $15 a month when you pay for a year at once ($180). Paying by the month costs more. |
 | A spreadsheet | Full control, and a few products whose prices rarely change | |
 
 If you sell food, cosmetics or anything else that needs batch and lot records by law, use a tool made for that. Benchtally doesn't track lot numbers.
@@ -38,14 +38,14 @@ If you sell food, cosmetics or anything else that needs batch and lot records by
 The web version is at <https://evlamo.github.io/benchtally/>. Use a current Chrome, Edge or Firefox. Safari hasn't been tested yet. Don't use a private window, which forgets everything when it closes.
 
 1. Press **Look around a sample shop**. It holds five made-up products and three months of made-up sales.
-2. Press **Start my own shop** at the top when you have seen enough. The sample never mixes with your own records.
+2. Press **Start my own shop** at the top when you have seen enough. The sample never mixes with your own records. Only the tab you opened it in shows it.
 3. Paste your recipe spreadsheet, or press **Type one recipe**. You check everything before it is saved.
 
 The [walk-through](docs/walkthrough.md) goes from there to a finished year.
 
 ### On your own computer
 
-You need [Node.js](https://nodejs.org/) 24 or newer.
+You need [Node.js](https://nodejs.org/) 24, or 26 and newer. Version 25 works too, but prints a warning.
 
 ```sh
 git clone https://github.com/evlamo/benchtally.git
