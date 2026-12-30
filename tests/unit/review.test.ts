@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../backend/app.ts';
 import { tab } from './tab.ts';
 import { Db } from '../../backend/db.ts';
@@ -11,6 +11,9 @@ import type { SaleOut, State } from '../../shared/types.ts';
 // Faults found by the last review of the app.
 
 const c = (n: number) => Math.round(n * M);
+// A fixed clock: the examples reach some weeks back, and in January that is before the first day of a new shop.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15T12:00:00Z') });
+afterAll(() => { vi.useRealTimers(); });
 const ago = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 const TODAY = ago(0);
 

@@ -80,6 +80,8 @@ export interface State {
   lastImport: { id: number; recipes: number; changed: number | null; materials: number; date: string } | null;
   /** The last file of sales. It can be undone until the next one. */
   lastSales: { id: number; sales: number; date: string } | null;
+  /** Entries from before the first day of records that leave the starting stock out, and the earliest of them. */
+  early: { entries: number; first: string } | null;
 }
 
 export interface SaleLineOut { id: number; itemId: number | null; label: string; qty: number; price: number; cost: number; missing: boolean; made: number; uses: { name: string; qty: number; unit: string; cost: number }[]; waiting: boolean }

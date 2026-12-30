@@ -1,6 +1,6 @@
 // Checks the arithmetic on thousands of made-up cases against sums worked out another way: exact fractions of
 // whole numbers, and a plain shelf book kept in those fractions. Nothing here uses the app's own rounding.
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../backend/app.ts';
 import { tab } from './tab.ts';
 import { Db } from '../../backend/db.ts';
@@ -219,6 +219,9 @@ describe('the shelf', () => {
 });
 
 describe('saved entries', () => {
+  // A fixed clock: these entries are dated in March 2026, which must not be before the first day of a shop made today.
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15T12:00:00Z') }); });
+  afterAll(() => { vi.useRealTimers(); });
   const open = async () => {
     const app = tab(createApp(new Db())); let n = 0;
     const ask = async (method: string, path: string, body?: unknown) => {

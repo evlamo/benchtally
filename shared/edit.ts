@@ -58,3 +58,7 @@ export function mergeEdit<T extends object>(was: Partial<T>, mine: Partial<T>, n
   }
   return out;
 }
+
+const LONG = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+/** Jan 1, 2027. The day only, whatever the clock of the device. */
+export const longDay = (d: string): string => LONG.format(new Date(`${d}T00:00:00Z`));

@@ -73,6 +73,9 @@ export function createApp(db: Db): Hono {
     try { return JSON.parse(text); } catch { throw new Oops(400, 'input', 'That request could not be read.'); }
   };
 
+  /** ?early=1 says yes to starting the records earlier, see Service.fromStart. */
+  const asked = (c: Context, shop: Row): Service => { const s = new Service(db, shop.id); s.startEarlier = c.req.query('early') === '1'; return s; };
+
   /**
    * Every change goes through here. It runs in one transaction, a repeated key returns the first answer,
    * and ?preview=1 works out the effect and then throws the change away.
@@ -88,7 +91,7 @@ export function createApp(db: Db): Hono {
         const seen = db.get('SELECT body FROM idem_keys WHERE shop_id = ? AND key = ?', shop.id, key);
         if (seen) return c.json(JSON.parse(seen.body));
       }
-      const service = new Service(db, shop.id);
+      const service = asked(c, shop);
       if (preview) {
         const before = snapshot(db, shop.id, load(db, shop.id));
         return c.json(db.tx(() => {
@@ -189,17 +192,13 @@ export function createApp(db: Db): Hono {
 
   write('/shop', 'patch', (s, b) => {
     const i = read(S.shopIn, b);
-    if (i.recordsStart) {
-      s.openYear(i.recordsStart, s.shop.records_start);
-      db.run("UPDATE moves SET date = ? WHERE shop_id = ? AND type = 'opening'", i.recordsStart, s.shopId);
-    }
+    if (i.recordsStart) s.startOn(i.recordsStart);
     const set: Record<string, string | number> = {};
     if (i.name !== undefined) set.name = i.name;
     if (i.currency !== undefined) set.currency = i.currency;
     if (i.units !== undefined) set.units = i.units;
     if (i.hourly !== undefined) set.hourly = i.hourly;
     if (i.autoMake !== undefined) set.auto_make = i.autoMake ? 1 : 0;
-    if (i.recordsStart !== undefined) set.records_start = i.recordsStart;
     for (const [k, v] of Object.entries(set)) db.run(`UPDATE shops SET ${k} = ? WHERE id = ?`, v, s.shopId);
   });
   write('/materials', 'post', (s, b, c) => ({ id: s.addMaterial(read(S.materialIn, b), today(c)) }));
@@ -226,7 +225,7 @@ export function createApp(db: Db): Hono {
   write('/counts', 'post', (s, b) => ({ counted: s.addCounts(read(S.countIn, b)).length }));
   api.post('/counts/check', async (c) => {
     const { shop } = need(c); const input = read(S.countIn, await body(c));
-    return c.json(db.tx(() => countCheck(db, shop.id, () => new Service(db, shop.id).addCounts(input)), false));
+    return c.json(db.tx(() => countCheck(db, shop.id, () => asked(c, shop).addCounts(input)), false));
   });
   write('/moves', 'post', (s, b) => ({ id: s.addMove(read(S.moveIn, b)) }));
   write('/moves/:id', 'patch', (s, b, c) => s.editMove(num(c), read(S.moveEdit, b)));

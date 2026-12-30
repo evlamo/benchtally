@@ -1,4 +1,5 @@
 import { belowZero, replay, yearOf, type Entry, type ItemInfo, type Result, type Settings } from '../shared/engine.ts';
+import { longDay } from '../shared/edit.ts';
 import { cents, M, money, type Currency } from '../shared/money.ts';
 import { hash } from '../shared/import/sales.ts';
 import { recipeMark, usedOnly } from '../shared/recipe.ts';
@@ -169,6 +170,21 @@ function monthSums(db: Db, shopId: number, loaded: Loaded): { months: MonthSum[]
   return { months: [...by.values()].sort((a, b) => (a.month < b.month ? 1 : -1)), unmatched, missing, sold };
 }
 
+/**
+ * Entries from before the first day of records, saved by an earlier version, that do not count the starting stock.
+ * Nothing is moved by itself, because that changes figures. A locked year keeps what it has.
+ */
+export function earlyOut(db: Db, shopId: number, from = '0000', to = '9999'): State['early'] {
+  const start = db.get('SELECT records_start FROM shops WHERE id = ?', shopId)!.records_start as string;
+  const open = `${(lockedThrough(db, shopId) ?? 0) + 1}`.padStart(4, '0');
+  const r = db.get(`SELECT COUNT(*) AS n, MIN(date) AS first FROM (
+      SELECT date FROM purchases WHERE shop_id = ?1 AND deleted = 0 UNION ALL SELECT date FROM batches WHERE shop_id = ?1 AND deleted = 0
+      UNION ALL SELECT date FROM sales WHERE shop_id = ?1 AND deleted = 0 UNION ALL SELECT date FROM moves WHERE shop_id = ?1 AND deleted = 0 AND type <> 'opening')
+    WHERE date < ?2 AND date >= ?3 AND date >= ?4 AND date <= ?5`, shopId, start, open, from, to)!;
+  if (!r.n || !db.get("SELECT 1 AS x FROM moves WHERE shop_id = ? AND type = 'opening' AND deleted = 0 AND date > ? LIMIT 1", shopId, r.first)) return null;
+  return { entries: r.n, first: r.first };
+}
+
 export function stateOut(db: Db, shop: Row, late?: Map<number, number>): State {
   const loaded = load(db, shop.id);
   const m = monthSums(db, shop.id, loaded);
@@ -188,6 +204,7 @@ export function stateOut(db: Db, shop: Row, late?: Map<number, number>): State {
       batches: count('SELECT COUNT(*) AS n FROM batches WHERE shop_id = ? AND deleted = 0'), moves: count('SELECT COUNT(*) AS n FROM moves WHERE shop_id = ? AND deleted = 0'),
     },
     lastImport: last && detail ? { id: last.id, recipes: added.length, changed: detail.marks ? added.filter((r) => hash(recipeMark(r)) !== marks.get(r.id)).length : null, materials: detail.items.length, date: last.date } : null,
+    early: earlyOut(db, shop.id),
     lastSales: sheet && sold ? { id: sheet.id, sales: sold, date: sheet.date } : null,
   };
 }
@@ -260,6 +277,7 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string):
     salesTotal += l.qty * l.price;
   }
   const detailedPurchases = db.get('SELECT COUNT(*) AS n FROM purchases WHERE shop_id = ? AND deleted = 0 AND date >= ? AND date <= ?', shopId, `${year}-01-01`, end)!.n as number;
+  const shopStart = db.get('SELECT records_start FROM shops WHERE id = ?', shopId)!.records_start as string;
   const extraOk = typed.some((l) => l.kind === 'purchases' && l.extraOk);
   const input: CheckInput = {
     year, today, sum, empty,
@@ -268,6 +286,7 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string):
     neverRecorded: names((r, q, _, tracked) => r.kind === 'material' && !tracked && q < 0),
     belowZero: names((r, q, _, tracked) => belowZero(r.kind, { q, tracked })),
     noPrice: [...usedNoPrice].map((id) => nameOf.get(id)!).filter(Boolean),
+    early: earlyOut(db, shopId, `${year}-01-01`, end)?.entries ?? 0, start: longDay(shopStart),
     unfinished: [...unfinished].map((id) => nameOf.get(id)!).filter(Boolean),
     missingCostSales, unmatchedSales, detailedPurchases, extraOk, itemsEndValue: flow?.endValue ?? sum.end - (sum.lumps.closing ?? 0),
   };

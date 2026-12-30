@@ -299,7 +299,7 @@ describe('recipe math', () => {
 describe('year-end', () => {
   const check = (over: Partial<CheckInput> = {}): CheckInput => ({
     year: 2026, today: '2027-01-10', sum: yearSum(2026, new Map(), []), empty: false, hasStart: true, uncounted: [], neverRecorded: [], belowZero: [],
-    noPrice: [], unfinished: [], missingCostSales: 0, unmatchedSales: 0, detailedPurchases: 0, extraOk: false, itemsEndValue: 0, ...over,
+    noPrice: [], unfinished: [], early: 0, start: 'Jan 1, 2026', missingCostSales: 0, unmatchedSales: 0, detailedPurchases: 0, extraOk: false, itemsEndValue: 0, ...over,
   });
   const four_ = [
     { year: 2026, kind: 'opening' as const, value: cents(210) }, { year: 2026, kind: 'purchases' as const, value: cents(1846.3) },

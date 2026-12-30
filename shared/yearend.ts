@@ -80,6 +80,9 @@ export interface CheckInput {
   noPrice: string[];
   /** Products with a batch whose recipe had a line that could not be worked out. */
   unfinished: string[];
+  /** Entries from before the first day of records, which is `start`. Starting stock does not count for them. */
+  early: number;
+  start: string;
   missingCostSales: number;
   unmatchedSales: number;
   detailedPurchases: number;
@@ -105,6 +108,7 @@ export function checklist(c: CheckInput): CheckItem[] {
   if (c.belowZero.length) add('below', `${c.belowZero.length} item${s(c.belowZero.length)} below zero, so a purchase or batch is missing.`, '/shelf?show=below', 'See them', list(c.belowZero));
   if (c.noPrice.length) add('price', `${c.noPrice.length} material${s(c.noPrice.length)} used with no price.`, '/shelf?show=noprice', 'Add prices', list(c.noPrice));
   if (c.unfinished.length) add('unfinished', `${c.unfinished.length} product${s(c.unfinished.length)} with a batch recorded before its recipe was finished.`, '/recipes', 'Finish the recipe', list(c.unfinished));
+  if (c.early) add('early', `${c.early === 1 ? 'One entry is' : `${c.early} entries are`} from before ${c.start}, the first day of your records.`, '/settings', 'Start your records earlier', 'Your starting stock is left out of what they cost.');
   if (c.unmatchedSales) add('unmatched', `${c.unmatchedSales} sold item${s(c.unmatchedSales)} not matched to a recipe.`, '/sales?show=unmatched', 'Match them');
   if (c.missingCostSales > c.unmatchedSales) add('nocost', `${c.missingCostSales - c.unmatchedSales} sold item${s(c.missingCostSales - c.unmatchedSales)} with no cost worked out.`, '/sales?show=missing', 'See them');
   if (c.sum.lumps.purchases !== undefined && c.detailedPurchases > 0 && !c.extraOk) {

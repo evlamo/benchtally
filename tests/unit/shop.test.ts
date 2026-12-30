@@ -66,10 +66,11 @@ async function candleShop(x: Client) {
   return { wax, jar, wick, frag, recipe, product, fee, waxBuy };
 }
 
+/** ?early=1 says yes to starting the records earlier, for a day before the first one (see early.test.ts). */
 async function candleShopOn(x: Client, date: string) {
   const jar = (await x.post('/materials', { name: 'Jar', unit: 'each' })).id;
-  await x.post('/purchases', { date, supplier: '', delivery: 0, note: '', lines: [{ itemId: jar, packs: c(1), size: c(24), unit: 'each', cost: c(36) }] });
-  await x.post('/counts', { date, lines: [{ itemId: jar, qty: c(24) }] });
+  await x.post('/purchases?early=1', { date, supplier: '', delivery: 0, note: '', lines: [{ itemId: jar, packs: c(1), size: c(24), unit: 'each', cost: c(36) }] });
+  await x.post('/counts?early=1', { date, lines: [{ itemId: jar, qty: c(24) }] });
 }
 
 describe('worked example from start to end', () => {
@@ -503,7 +504,7 @@ describe('year-end', () => {
     expect(money(r.sum.cost)).toBe('$1,632.55');
     expect(r.status).toBe('ready');
     const wax = (await x.post('/materials', { name: 'Wax', unit: 'lb' })).id;
-    await x.post('/purchases', { date: `${YEAR - 1}-06-01`, supplier: '', delivery: 0, note: '', lines: [{ itemId: wax, packs: c(1), size: c(1), unit: 'lb', cost: c(5) }] });
+    await x.post('/purchases?early=1', { date: `${YEAR - 1}-06-01`, supplier: '', delivery: 0, note: '', lines: [{ itemId: wax, packs: c(1), size: c(1), unit: 'lb', cost: c(5) }] });
     const again = await x.get(`/records/${YEAR - 1}`) as RecordsOut;
     expect(again.status).toBe('missing');
     expect(again.checks.map((k) => k.id)).toContain('twice');
@@ -513,7 +514,7 @@ describe('year-end', () => {
     const y = YEAR - 1;
     for (const [kind, v] of [['opening', 210], ['purchases', 1846.3], ['personal', 35]] as const) await x.post(`/records/${y}/lump`, { kind, value: c(v) });
     const wax = (await x.post('/materials', { name: 'Wax', unit: 'lb' })).id;
-    await x.post('/counts', { date: `${y}-12-31`, lines: [{ itemId: wax, qty: toBase(c(100), 'lb'), rate: { cost: c(388.75), qty: toBase(c(100), 'lb') } }] });
+    await x.post('/counts?early=1', { date: `${y}-12-31`, lines: [{ itemId: wax, qty: toBase(c(100), 'lb'), rate: { cost: c(388.75), qty: toBase(c(100), 'lb') } }] });
     const r = await x.get(`/records/${y}`) as RecordsOut;
     expect(money(r.sum.cost)).toBe('$1,632.55');
     expect(r.status).toBe('ready');
@@ -545,7 +546,7 @@ describe('size', () => {
     const orders = (from: number, n: number, day: (i: number) => string) => Array.from({ length: n }, (_, i) => ({ key: `o${from + i}`, order: String(from + i), date: day(i), lines: [{ label: 'Candle', qty: 1, price: c(18) }], postage: 0, discount: 0, refund: 0, fee: null }));
     const body = (list: unknown[]) => ({ fingerprint: 'f', columns: {}, channel: '', feeId: null, match: [{ label: 'Candle', itemId: s.product }], orders: list });
     expect(await x.post('/imports/sales', body(orders(1, 1001, () => ago(2))))).toMatchObject({ added: 1001 });
-    await x.post('/imports/sales', body(orders(2000, 3999, (i) => ago(i % 300))));
+    await x.post('/imports/sales?early=1', body(orders(2000, 3999, (i) => ago(i % 300))));
     for (const path of ['/state', '/sales?limit=50', `/records/${YEAR}`]) {
       await x.post('/sales', { ...blankSale, lines: [{ itemId: s.product, label: '', qty: 1, price: c(18) }] });
       const t = performance.now();

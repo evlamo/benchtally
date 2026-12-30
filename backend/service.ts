@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import { sameRate, type Use } from '../shared/engine.ts';
-import { mergeEdit } from '../shared/edit.ts';
+import { longDay, mergeEdit } from '../shared/edit.ts';
 import { M, mulDiv } from '../shared/money.ts';
 import { nameKey } from '../shared/import/names.ts';
 import { hash } from '../shared/import/sales.ts';
@@ -52,6 +52,22 @@ export class Service {
   seq(): number {
     this.db.run('UPDATE shops SET seq = seq + 1 WHERE id = ?', this.shopId);
     return this.shop.seq;
+  }
+  /** True once the maker said yes to starting the records earlier, for this one request. */
+  startEarlier = false;
+  /** Starting stock is dated on the first day of records, so an entry from before it would be costed as if that stock was not there. `was` is the day the entry already had. */
+  private fromStart(date: string, was?: string): void {
+    const start = this.shop.records_start as string;
+    if (date >= start || date === was) return;
+    this.openYear(date);
+    if (!this.startEarlier) throw new Oops(409, 'early', `Your records start on ${longDay(start)}. Start them earlier?`, date);
+    this.startOn(date);
+  }
+  /** Moves the first day of records, and the starting stock with it. */
+  startOn(date: string): void {
+    this.openYear(date, this.shop.records_start);
+    this.db.run("UPDATE moves SET date = ? WHERE shop_id = ? AND type = 'opening'", date, this.shopId);
+    this.db.run('UPDATE shops SET records_start = ? WHERE id = ?', date, this.shopId);
   }
   /** A locked year refuses anything dated in it or before it. */
   openYear(...dates: string[]): void {
@@ -287,7 +303,7 @@ export class Service {
     });
   }
   addPurchase(p: PurchaseIn): number {
-    this.openYear(p.date);
+    this.openYear(p.date); this.fromStart(p.date);
     const id = this.db.insert('purchases', { shop_id: this.shopId, date: p.date, seq: this.seq(), supplier: p.supplier, delivery: p.delivery, note: p.note });
     this.writePurchaseLines(id, p);
     return id;
@@ -295,7 +311,7 @@ export class Service {
   editPurchase(id: number, edit: z.infer<typeof purchaseEdit>) {
     const old = this.purchase(id);
     const { entry: p, kept } = this.settle<PurchaseIn>({ date: old.date, supplier: old.supplier, delivery: old.delivery, note: old.note, lines: old.lines.map(({ delivered: _, ...l }) => l) }, edit, 'purchase');
-    this.openYear(old.date, p.date);
+    this.openYear(old.date, p.date); this.fromStart(p.date, old.date);
     this.db.run('UPDATE purchases SET date = ?, supplier = ?, delivery = ?, note = ? WHERE id = ?', p.date, p.supplier, p.delivery, p.note, id);
     this.writePurchaseLines(id, p);
     return { kept };
@@ -312,7 +328,7 @@ export class Service {
     return { uses: resize(s.uses, planned, r.makes), incomplete: s.incomplete === true };
   }
   addBatch(b: BatchIn): number {
-    this.openYear(b.date);
+    this.openYear(b.date); this.fromStart(b.date);
     const r = this.recipe(b.recipeId);
     const { uses, incomplete } = this.batchUses(r, b.planned);
     return this.db.insert('batches', { shop_id: this.shopId, date: b.date, seq: this.seq(), product_id: r.product_id, planned: b.planned, made: b.made, uses: JSON.stringify(uses), incomplete: incomplete ? 1 : 0, note: b.note });
@@ -320,8 +336,9 @@ export class Service {
   editBatch(id: number, edit: z.infer<typeof batchEdit>) {
     const old = this.one('batches', id, 'batch', true); const now = this.batch(id);
     const { entry: b, kept } = this.settle<BatchIn>({ date: now.date, recipeId: now.recipeId, planned: now.planned, made: now.made, note: now.note }, edit, 'batch');
-    this.openYear(old.date, b.date);
-    const r = this.recipe(b.recipeId);
+    this.openYear(old.date, b.date); this.fromStart(b.date, old.date);
+    // A batch keeps the recipe it was made with, also after that one is deleted. Only a change needs one that is still here.
+    const r = b.recipeId === now.recipeId ? this.one('recipes', b.recipeId, 'recipe') : this.recipe(b.recipeId);
     const sameRecipe = r.product_id === old.product_id;
     let uses = JSON.parse(old.uses) as SavedUse[];
     let incomplete = old.incomplete as number;
@@ -363,7 +380,7 @@ export class Service {
     return { date: s.date, order_no: s.orderNo, channel: s.channel, note: s.note, postage_charged: s.postageCharged, postage_paid: s.postagePaid, discount: s.discount, refund: s.refund, fee: this.feeFor(s), fee_id: s.fee === null ? s.feeId : null, fee_manual: s.fee === null ? 0 : 1 };
   }
   addSale(s: SaleIn, extra: { ext_key?: string; import_id?: number } = {}, materials = this.materials()): number {
-    this.openYear(s.date);
+    this.openYear(s.date); this.fromStart(s.date);
     const id = this.db.insert('sales', { shop_id: this.shopId, seq: this.seq(), ...this.saleRow(s), ...extra });
     s.lines.forEach((l, pos) => this.db.insert('sale_lines', { shop_id: this.shopId, sale_id: id, item_id: l.itemId, label: l.label, qty: l.qty, price: l.price, ...this.lineMode(l.itemId, materials), pos }));
     return id;
@@ -375,7 +392,7 @@ export class Service {
       date: old.date, orderNo: old.order_no, channel: old.channel, note: old.note, postageCharged: old.postage_charged, postagePaid: old.postage_paid, discount: old.discount, refund: old.refund,
       feeId: old.fee_manual ? null : old.fee_id, fee: old.fee_manual ? old.fee : null, lines: lines.map((l) => ({ id: l.id, itemId: l.item_id, label: l.label || (l.name ?? ''), qty: l.qty, price: l.price })),
     }, edit, 'sale');
-    this.openYear(old.date, s.date);
+    this.openYear(old.date, s.date); this.fromStart(s.date, old.date);
     const row = this.saleRow(s);
     // A new rate is for new sales. A note or a refund added to an old one leaves its fee alone.
     const then = this.charged({ lines: lines.map((l) => ({ price: l.price, qty: l.qty })), postageCharged: old.postage_charged, discount: old.discount }); const now = this.charged(s);
@@ -459,6 +476,9 @@ export class Service {
     const importId = this.db.insert('imports', { shop_id: this.shopId, kind: 'sales', date: today, detail: '{}' });
     const materials = this.materials(); const here = this.ordersIn(); const place = nameKey(s.channel);
     let added = 0; let repeats = 0;
+    // One question for the whole file, about its earliest new order.
+    const first = s.orders.filter((o) => !this.sameOrder(here, o.key.replaceAll(PLACE, ' '), place)).map((o) => o.date).sort()[0];
+    if (first) { this.openYear(first); this.fromStart(first); }
     for (const id of new Set(s.orders.map((o) => o.feeId ?? null))) this.checkFee(id);
     for (const o of s.orders) {
       const key = o.key.replaceAll(PLACE, ' ');
@@ -480,7 +500,7 @@ export class Service {
   // Counts, waste, gifts and personal use
 
   addCounts(c: z.infer<typeof countIn>): number[] {
-    this.openYear(c.date);
+    this.openYear(c.date); this.fromStart(c.date);
     return c.lines.map((l) => {
       this.item(l.itemId);
       if (l.rate) this.addPrice(l.itemId, c.date, l.rate.cost, l.rate.qty);
@@ -488,7 +508,7 @@ export class Service {
     });
   }
   addMove(m: z.infer<typeof moveIn>): number {
-    this.openYear(m.date);
+    this.openYear(m.date); this.fromStart(m.date);
     this.item(m.itemId);
     return this.db.insert('moves', { shop_id: this.shopId, date: m.date, seq: this.seq(), type: m.type, item_id: m.itemId, qty: m.qty, note: m.note });
   }
@@ -499,7 +519,7 @@ export class Service {
   editMove(id: number, edit: z.infer<typeof moveEdit>) {
     const old = this.move(id);
     const { entry: e, kept } = this.settle<{ date: string; qty: number; note: string; value: number }>({ date: old.date, qty: old.qty, note: old.note, value: old.value }, edit, 'entry');
-    this.openYear(old.date, e.date);
+    this.openYear(old.date, e.date); if (old.type !== 'opening') this.fromStart(e.date, old.date);
     if (old.type !== 'count' && e.qty === 0) throw new Oops(400, 'amount', 'The amount needs to be more than 0.', 'qty');
     this.db.run('UPDATE moves SET date = ?, qty = ?, note = ?, value = ? WHERE id = ?', e.date, e.qty, e.note, e.value, id);
     return { kept };
