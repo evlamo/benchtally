@@ -4,14 +4,15 @@ import { Db, isDatabase, newMark, NotOurs, type Row, type Value } from './db.ts'
 import { load } from './ledger.ts';
 import { Service } from './service.ts';
 
-export interface Found { id: number; name: string; recipes: number; sales: number }
+export interface Found { id: number; name: string; recipes: number; sales: number; /** The day of the last entry, or null when nothing is recorded. */ newest: string | null }
 export interface Opened { db: Db; shops: Found[]; /** Sales whose cost could not be brought back exactly. */ changed: number }
 
 /** The shop a backup would take the place of. */
-export interface Own { mark: string; version: number; name: string; recipes: number; sales: number }
+export interface Own { mark: string; version: number; name: string; recipes: number; sales: number; newest: string | null }
 
 const HELD = `s.name, (SELECT COUNT(*) FROM recipes r WHERE r.shop_id = s.id AND r.deleted = 0) AS recipes,
-  (SELECT COUNT(*) FROM sales x WHERE x.shop_id = s.id AND x.deleted = 0) AS sales`;
+  (SELECT COUNT(*) FROM sales x WHERE x.shop_id = s.id AND x.deleted = 0) AS sales,
+  (SELECT MAX(d) FROM (${['sales', 'purchases', 'batches', 'moves'].map((t) => `SELECT MAX(date) AS d FROM ${t} WHERE shop_id = s.id AND deleted = 0`).join(' UNION ALL ')})) AS newest`;
 const COUNTS = `SELECT s.id, ${HELD}, (SELECT COUNT(*) FROM items i WHERE i.shop_id = s.id) + (SELECT COUNT(*) FROM lumps l WHERE l.shop_id = s.id) AS held
   FROM shops s WHERE s.sample = 0 ORDER BY sales DESC, recipes DESC, s.id`;
 
@@ -109,9 +110,9 @@ function openJson(bytes: Uint8Array): Opened {
       const now = (x.lines as Row[]).reduce((a, _, pos) => a + (costs.get(`s${byPlace.get(`${x.id}:${pos}`)}`)?.cost ?? 0), 0);
       if (Math.abs(now - x.cost) >= 10_000) changed++;
     }
-    // Locked last, with the figures as they are now: the file does not carry the ones from the day it was locked.
+    // Locked last, so nothing above is refused.
     const service = new Service(db, 1);
-    db.tx(() => { for (const y of list('lockedYears')) service.lock(y.year, y.locked); });
-    return { db, shops: [{ id: 1, name: String(d.shop.name), recipes: d.recipes.length, sales: d.sales.length }], changed };
+    db.tx(() => { for (const y of list('lockedYears')) service.relock(y.year, y.locked, y.figures, new Date().toISOString().slice(0, 10)); });
+    return { db, shops: [{ id: 1, name: String(d.shop.name), recipes: d.recipes.length, sales: d.sales.length, newest: ownNow(db)!.newest }], changed };
   } catch { db.close(); throw new NotOurs(BAD); }
 }

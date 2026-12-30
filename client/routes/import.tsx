@@ -13,7 +13,8 @@ import { api, today } from '../api.ts';
 import { PASTE_KEY, PasteBox } from '../parts/paste.tsx';
 import { Columns, placeName, TemplateLink } from '../parts/columns.tsx';
 import { Page } from '../parts/shell.tsx';
-import { count, dayText, Dialog, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
+import { LastRecipes } from '../parts/undo.tsx';
+import { count, dayText, Cancel, Dialog, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { useShop, useStore, viewRecipe } from '../store.tsx';
 
 interface Saved { text: string; fixes: Fixes; later: string[]; /** Take the stock in the sheet as today's count. */ stock?: boolean; /** Materials the shop already has that should take the sheet's price. */ prices?: Record<string, boolean> }
@@ -58,11 +59,6 @@ function Importer() {
 // Step 1
 
 function Paste({ start, error, onText }: { start?: string; error?: string; onText: (t: string) => void }) {
-  const s = useShop();
-  const save = useSave();
-  const toast = useToast();
-  const last = s.lastImport;
-  const undo = () => save.run(async (key) => { await api.send('POST', `/imports/${last!.id}/undo`, {}, key); await s.refresh(); toast('Import undone. Everything it added is gone.'); });
   return (
     <Page title="Import a spreadsheet" record={false}>
       <div className="split">
@@ -72,7 +68,7 @@ function Paste({ start, error, onText }: { start?: string; error?: string; onTex
           <ul className="ticks"><li>Product names with materials listed under them</li><li>One long list, a grid, or two separate tables</li><li>Groups inside a recipe, such as oils and packaging</li><li>Recipes side by side, or under a list of what you buy</li><li>One row for each product, with Material 1, Material 2 and so on</li><li>Prices by the pound or "per 10 lb", amounts by the ounce or in percent</li><li>Costs for one product, or how many products a pack makes</li><li>Fractions, commas for cents, repeated headings and totals</li></ul>
           <p className="quiet">You are shown what each column was taken to mean, with a line worked out. Nothing is saved until you say it is right.</p>
           <p>No sheet yet, or a muddled one? <TemplateLink />, fill it in and paste it here.</p>
-          {last && <div className="note stack-s"><p>Your last import added {count(last.recipes, 'recipe')} on {dayText(last.date)}.</p><div><button type="button" className="link" disabled={save.busy} onClick={undo}>Undo that import</button></div><SaveError error={save.error} /></div>}
+          <LastRecipes />
         </section>
       </div>
     </Page>
@@ -467,7 +463,7 @@ function CellDialog({ r, c, grid, original, draft, fixes, fix, onClose }: { r: n
   const was = original[r]![c]!;
   const setGroup = (on: boolean) => { fix({ groups: { ...fixes.groups, [r]: on } }); onClose(); };
   return (
-    <Dialog title={`Row ${r + 1}, column ${c + 1}`} onClose={onClose} foot={<><button type="submit" form="cell" className="btn">Save cell</button><button type="button" className="btn plain" onClick={onClose}>Cancel</button></>}>
+    <Dialog title={`Row ${r + 1}, column ${c + 1}`} onClose={onClose} foot={<><button type="submit" form="cell" className="btn">Save cell</button><Cancel /></>}>
       <form id="cell" className="stack" onSubmit={(e) => { e.preventDefault(); const edits = { ...fixes.edits }; if (text === was) delete edits[cellId(r, c)]; else edits[cellId(r, c)] = text.trim(); fix({ edits }); onClose(); }}>
         <p className="quiet">{role ? <>Read as: <span className="strong">{ROLE_NAMES[role]}</span></> : 'Empty or not used.'}{was !== grid[r]![c] && ` Your sheet had "${was}".`}</p>
         <TextField label="What it should say" value={text} onChange={setText} />

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { mergeEdit } from '../../shared/edit.ts';
+import { mergeEdit, needsLook } from '../../shared/edit.ts';
 import { M, mulDiv, plain } from '../../shared/money.ts';
 import { orderDefaults, orderFees, priceFor, recipeUses } from '../../shared/recipe.ts';
 import { amountText, fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
@@ -8,7 +8,7 @@ import type { BatchIn, PurchaseIn, SaleIn } from '../../shared/schema.ts';
 import { type Effect, type SaleOut, type State } from '../../shared/types.ts';
 import { api, ApiFail, today } from '../api.ts';
 import { feeRule, keptWord, perHourText, rateText, useShop, viewRecipe, type Shop } from '../store.tsx';
-import { count, Cross, dayText, Dialog, inField, LoadError, Loading, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from './ui.tsx';
+import { count, Cross, dayText, Cancel, Dialog, inField, LoadError, Loading, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from './ui.tsx';
 
 type Kind = 'batch' | 'sale' | 'purchase' | 'move';
 interface Preset { id?: number; recipeId?: number; itemId?: number; productId?: number }
@@ -73,7 +73,6 @@ function EffectNote({ effect, s, arrive = false }: { effect: Effect; s: Shop; ar
     </div>
   );
 }
-const matters = (e: Effect): boolean => e.salesChanged > 0 || e.below.length > 0;
 
 function DeleteDialog({ kind, id, what, after, onClose }: { kind: Kind; id: number; what: string; after?: () => void; onClose: () => void }) {
   const s = useShop();
@@ -90,7 +89,7 @@ function DeleteDialog({ kind, id, what, after, onClose }: { kind: Kind; id: numb
   return (
     <Dialog title={`Delete ${what.toLowerCase()}?`} onClose={onClose} foot={<><button type="button" className="btn danger" disabled={save.busy} onClick={go}>Delete</button><button type="button" className="btn plain" onClick={onClose}>Keep it</button></>}>
       <p>Everything after it is worked out again. You can undo this straight after.</p>
-      {effect && (matters(effect) || effect.years.length > 0) && <EffectNote effect={effect} s={s} />}
+      {effect && (needsLook(effect, today()) || effect.years.length > 0) && <EffectNote effect={effect} s={s} />}
       <SaveError error={save.error} />
     </Dialog>
   );
@@ -119,7 +118,7 @@ function useEntry<T extends object, R>(onClose: () => void, { id, path, read, fi
     try {
       if (check && !effect) {
         const e = await api.preview(method, at, body);
-        if (matters(e) || (id && (path === '/batches' || path === '/purchases') && e.years.length > 0)) { setEffect(e); return; }
+        if (needsLook(e, today()) || (id && (path === '/batches' || path === '/purchases') && e.years.length > 0)) { setEffect(e); return; }
       }
       const out = await api.send<{ id?: number; kept?: (keyof T)[] }>(method, at, body, key);
       const next = await s.refresh();
@@ -144,7 +143,7 @@ type Entry<T extends object, R> = ReturnType<typeof useEntry<T, R>>;
 function EntryDialog<T extends object, R>({ title, label, entry, onClose, onSubmit, children }: { title: string; label: string; entry: Entry<T, R>; onClose: () => void; onSubmit: (e: React.FormEvent) => void; children: ReactNode }) {
   const s = useShop();
   const { save, effect, clash, settle, words, ready, load } = entry;
-  const cancel = <button type="button" className="btn plain" onClick={onClose}>Cancel</button>;
+  const cancel = <Cancel />;
   if (clash) return <Dialog title={title} onClose={onClose} foot={<><button key="mine" type="button" className="btn" onClick={() => settle('mine')}>Use mine</button><button type="button" className="btn plain" onClick={() => settle('saved')}>Use the saved one</button>{cancel}</>}><ClashNote clash={clash} words={words} /></Dialog>;
   return (
     <Dialog title={title} onClose={onClose} foot={<><button key="save" type="submit" form="record-form" className="btn" disabled={save.busy || !ready}>{save.busy && ready ? 'Saving' : effect ? 'Save anyway' : label}</button>{cancel}</>}>

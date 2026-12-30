@@ -172,7 +172,7 @@ test('S35: a press that slips off the form, or a tap beside it, never throws typ
   await expect(note).toHaveValue('Second pour');
   await page.mouse.click(4, 4);
   await expect(note).toHaveValue('Second pour');
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape'); await dialog(page).getByRole('button', { name: 'Throw it away' }).click();
   await expect(dialog(page)).toHaveCount(0);
   // A dialog with nothing to lose still closes with a tap beside it.
   await (phone(page) ? page.locator('.bottom') : page.locator('.pagehead')).getByRole('button', { name: 'Record' }).click();

@@ -1,4 +1,4 @@
-import { expect } from 'vitest';
+import { afterAll, expect, vi } from 'vitest';
 import { createApp } from '../../backend/app.ts';
 import { Db } from '../../backend/db.ts';
 import { M } from '../../shared/money.ts';
@@ -7,7 +7,9 @@ import { tab } from './tab.ts';
 
 export const c = (n: number) => Math.round(n * M);
 
-/** One maker's browser on a day the test picks, with a database of its own. */
+afterAll(() => { vi.useRealTimers(); });
+
+/** One maker's browser on a day the test picks, with a database of its own. The app checks the day it is told against the clock, so the clock is set too. */
 export class Maker {
   db: Db;
   app: ReturnType<typeof tab>;
@@ -15,6 +17,7 @@ export class Maker {
   private n = 0;
   constructor(today: string, db = new Db()) { this.today = today; this.db = db; this.app = tab(createApp(db)); }
   async raw(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${this.today}T12:00:00Z`) });
     return this.app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-today': this.today, ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   }
   async do(method: string, path: string, body?: unknown, status = 200): Promise<any> {

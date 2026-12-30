@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { CURRENCIES, mulDiv, plain, type Currency } from '../../shared/money.ts';
 import type { Own } from '../../backend/restore.ts';
+import { losesFees } from '../../shared/recipe.ts';
 import type { FeeSet } from '../../shared/types.ts';
 import { api, ApiFail, download, downloadBackup, today } from '../api.ts';
 import { ownShop } from '../desk.ts';
 import { forgetTyping, lastBackup, markBackup } from '../drafts.ts';
 import { OpenBackup } from '../parts/backup.tsx';
 import { Page } from '../parts/shell.tsx';
-import { count, dayText, Dialog, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, useErrors, useSave, useToast } from '../parts/ui.tsx';
+import { count, dayText, Cancel, Dialog, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { pct, useShop } from '../store.tsx';
 
 const NAMES: Record<Currency, string> = { USD: 'US dollars', GBP: 'British pounds', EUR: 'Euros', CAD: 'Canadian dollars', AUD: 'Australian dollars', NZD: 'New Zealand dollars' };
@@ -81,14 +82,24 @@ function FeeDialog({ fee, onClose }: { fee: FeeSet | null; onClose: () => void }
     if (refuse(bad)) return;
     void save.run(async (key) => { await api.send(fee ? 'PATCH' : 'POST', fee ? `/fees/${fee.id}` : '/fees', { name, pct: mulDiv(a.value!, 1, 100), perOrder: b.value, perItem: c.value, isDefault: def }, key); await s.refresh(); onClose(); });
   };
-  const remove = () => save.run(async (key) => { await api.send('DELETE', `/fees/${fee!.id}`, {}, key); await s.refresh(); onClose(); });
+  const [kill, setKill] = useState(false);
+  const used = s.recipes.filter((r) => r.feeId === fee?.id).map((r) => r.name);
+  const remove = () => save.run(async (key) => {
+    // Refused when another tab changed which recipes use it. Then the names are read again.
+    try { await api.send('DELETE', `/fees/${fee!.id}`, { recipes: used.length }, key); } catch (e) { if (e instanceof ApiFail && e.code === 'in_use') await s.refresh(); throw e; }
+    await s.refresh(); onClose();
+  });
+  if (kill) return (
+    <Dialog key="kill" title={`Delete ${fee!.name}?`} onClose={onClose} foot={<><button type="button" className="btn danger" disabled={save.busy} onClick={remove}>Delete</button><button type="button" className="btn plain" onClick={onClose}>Keep it</button></>}>
+      <p className={used.length ? 'note' : ''}>{losesFees(used)}</p><p>Sales already recorded keep the fees they had.</p><SaveError error={save.error} />
+    </Dialog>);
   return (
-    <Dialog title={fee ? 'Edit fees' : 'Add a fee set'} onClose={onClose} foot={<><button type="submit" form="fee" className="btn" disabled={save.busy}>Save fees</button><button type="button" className="btn plain" onClick={onClose}>Cancel</button></>}>
+    <Dialog title={fee ? 'Edit fees' : 'Add a fee set'} onClose={onClose} foot={<><button type="submit" form="fee" className="btn" disabled={save.busy}>Save fees</button><Cancel /></>}>
       <form id="fee" className="stack" onSubmit={go} noValidate>
         <TextField label="Name" value={name} error={errors.name} onChange={setName} hint="Such as the site or market you sell at" />
         <div className="fields"><NumField label="Percent of the order" after="%" value={p} error={errors.p} onChange={setP} /><MoneyField currency={s.shop.currency} label="For each order" value={o} error={errors.o} onChange={setO} /><MoneyField currency={s.shop.currency} label="For each item" value={i} error={errors.i} onChange={setI} /></div>
         <label className="check"><input type="checkbox" checked={def} onChange={(e) => setDef(e.target.checked)} />Use this for new recipes</label>
-        {fee && <div><button type="button" className="link loss" disabled={save.busy} onClick={remove}>Delete this fee set</button><p className="small quiet">Sales already recorded keep the fees they had.</p></div>}
+        {fee && <div><button type="button" className="link loss" disabled={save.busy} onClick={() => setKill(true)}>Delete this fee set</button></div>}
         <SaveError error={save.error} />
       </form>
     </Dialog>
@@ -137,7 +148,7 @@ function DeletePart() {
     <section className="sheet stack-s" aria-labelledby="del-h"><h2 id="del-h">Delete my shop</h2><p>Erases every recipe, purchase, batch and sale from this browser. It can't be undone.</p>
       <div><button type="button" className="btn danger" disabled={save.busy} onClick={() => save.run(look)}>Delete shop</button></div>
       {!own && <SaveError error={save.error} />}
-      {own && <Dialog title="Delete everything?" onClose={() => { setOwn(null); save.setError(null); }} foot={<><button type="submit" form="del" className="btn danger" disabled={save.busy}>Delete everything</button><button type="button" className="btn plain" onClick={() => { setOwn(null); save.setError(null); }}>Cancel</button></>}><form id="del" className="stack" onSubmit={remove} noValidate><p>{own.name} has {count(own.recipes, 'recipe')} and {count(own.sales, 'sale')}. To confirm, type <span className="strong wrap-any">{own.name}</span></p><TextField label="Shop name" value={typed} onChange={setTyped} autoComplete="off" error={save.error?.field ? save.error : null} />{!save.error?.field && <SaveError error={save.error} />}</form></Dialog>}
+      {own && <Dialog title="Delete everything?" loose onClose={() => { setOwn(null); save.setError(null); }} foot={<><button type="submit" form="del" className="btn danger" disabled={save.busy}>Delete everything</button><button type="button" className="btn plain" onClick={() => { setOwn(null); save.setError(null); }}>Cancel</button></>}><form id="del" className="stack" onSubmit={remove} noValidate><p>{own.name} has {count(own.recipes, 'recipe')} and {count(own.sales, 'sale')}. To confirm, type <span className="strong wrap-any">{own.name}</span></p><TextField label="Shop name" value={typed} onChange={setTyped} autoComplete="off" error={save.error?.field ? save.error : null} />{!save.error?.field && <SaveError error={save.error} />}</form></Dialog>}
     </section>
   );
 }

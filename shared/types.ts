@@ -76,7 +76,10 @@ export interface State {
   missingCost: number;
   sold: Record<number, number>;
   counts: { sales: number; purchases: number; batches: number; moves: number };
-  lastImport: { id: number; recipes: number; materials: number; date: string } | null;
+  /** `recipes` are the ones still there. `changed` is how many of those were changed since, or null when an earlier version did not write that down. */
+  lastImport: { id: number; recipes: number; changed: number | null; materials: number; date: string } | null;
+  /** The last file of sales. It can be undone until the next one. */
+  lastSales: { id: number; sales: number; date: string } | null;
 }
 
 export interface SaleLineOut { id: number; itemId: number | null; label: string; qty: number; price: number; cost: number; missing: boolean; made: number; uses: { name: string; qty: number; unit: string; cost: number }[]; waiting: boolean }
@@ -111,6 +114,8 @@ export interface RecordsOut {
   lumps: Lump[];
   extraOk: boolean;
   locked: string | null;
+  /** Every year that is locked. Unlocking one opens the ones after it too. */
+  locks: number[];
   soldBy: { name: string; qty: number; sales: number; cost: number; missing: number }[];
   stock: { name: string; kind: string; amount: string; value: number }[];
   detailedPurchases: number;

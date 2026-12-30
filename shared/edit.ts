@@ -1,3 +1,8 @@
+import type { Effect } from './types.ts';
+
+/** Whether an entry changes numbers from before by enough to be shown before it is saved: past sales, stock below zero, or the cost of goods of another year. */
+export const needsLook = (e: Effect, today: string): boolean => e.salesChanged > 0 || e.below.length > 0 || e.years.some((y) => y.year !== Number(today.slice(0, 4)));
+
 /** Spells a value out the same way whatever order its keys are in, so two entries can be compared. */
 const spell = (v: unknown): string => JSON.stringify(v ?? null, (_, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 

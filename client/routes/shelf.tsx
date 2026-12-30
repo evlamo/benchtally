@@ -6,7 +6,7 @@ import type { CountCheck, Item, TraceOut } from '../../shared/types.ts';
 import { api, today } from '../api.ts';
 import { Page } from '../parts/shell.tsx';
 import { useRecord } from '../parts/record.tsx';
-import { count, dayText, Dialog, Empty, LoadError, Loading, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, toFirstError, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
+import { count, dayText, Cancel, Dialog, Empty, LoadError, Loading, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, toFirstError, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { batchesLeft, below, eachText, onShelf, rateText, stockOf, sumCents, useShop, viewRecipe } from '../store.tsx';
 import { WeighDialog } from './recipes.tsx';
 
@@ -128,7 +128,7 @@ function StartDialog({ item, onClose }: { item: Item; onClose: () => void }) {
     void save.run(async (key) => { await api.send('POST', '/openings', { itemId: item.id, qty: toBase(q.value!, u), value: v.value }, key); await s.refresh(); onClose(); toast(`Starting stock of ${item.name} saved.`); });
   };
   return (
-    <Dialog title={`${item.name} at the start`} onClose={onClose} foot={<><button type="submit" form="start" className="btn" disabled={save.busy}>Save starting stock</button><button type="button" className="btn plain" onClick={onClose}>Cancel</button></>}>
+    <Dialog title={`${item.name} at the start`} onClose={onClose} foot={<><button type="submit" form="start" className="btn" disabled={save.busy}>Save starting stock</button><Cancel /></>}>
       <form id="start" className="stack" onSubmit={go} noValidate>
         <p>What you had on {dayText(s.shop.recordsStart)}, the first day of your records. This replaces any starting amount entered before.</p>
         <div className="fields"><NumField label="Amount" value={qty} error={errors.qty} onChange={setQty} /><UnitSelect label="Unit" dims={[item.dim]} value={u} onChange={setU} /><MoneyField currency={s.shop.currency} label="What it cost in total" value={value} error={errors.value} onChange={setValue} /></div>
@@ -180,7 +180,7 @@ function MaterialDialog({ item: now, onClose }: { item?: Item; onClose: () => vo
     });
   };
   return (
-    <Dialog title={item ? `Edit ${item.name}` : 'Add a material'} onClose={onClose} foot={<><button type="submit" form="mat" className="btn" disabled={save.busy}>{!elsewhere ? 'Save' : from.kind === 'purchase' ? 'Open the purchase' : 'Open the starting stock'}</button><button type="button" className="btn plain" onClick={onClose}>Cancel</button></>}>
+    <Dialog title={item ? `Edit ${item.name}` : 'Add a material'} onClose={onClose} foot={<><button type="submit" form="mat" className="btn" disabled={save.busy}>{!elsewhere ? 'Save' : from.kind === 'purchase' ? 'Open the purchase' : 'Open the starting stock'}</button><Cancel /></>}>
       <form id="mat" className="stack" onSubmit={go} noValidate>
         <TextField label="Name" value={name} error={errors.name ?? (save.error?.field === 'name' ? save.error : null)} onChange={setName} />
         <div className="fields">

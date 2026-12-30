@@ -10,6 +10,7 @@ import { Page } from '../parts/shell.tsx';
 import { count, dayText, SaveError, SelectField, TextField, toFirstError, useSave, useToast } from '../parts/ui.tsx';
 import { feeRule, useShop } from '../store.tsx';
 import { PasteBox } from '../parts/paste.tsx';
+import { LastSales } from '../parts/undo.tsx';
 
 interface Sheet { grid: Grid; mark: DecimalMark }
 const AMOUNT_NAMES: Record<OrderAmount, string> = { postage: 'Postage', discount: 'Discounts', fee: 'Selling fees', refund: 'Refunds' };
@@ -34,6 +35,7 @@ export function ImportSales() {
           <section className="stack">
             <h2>Before you start</h2>
             <ul className="ticks"><li>You match the columns once. The same kind of file is remembered.</li><li>Importing the same file twice adds nothing twice.</li><li>Names, emails and addresses of your buyers are never saved.</li></ul>
+            <LastSales />
           </section>
         </div>
       </Page>);

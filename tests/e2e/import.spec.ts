@@ -184,7 +184,7 @@ test('S9: undo removes only the import, and is refused once something uses it', 
   const sale = await call(page, 'POST', '/sales', { date: d < '2000' ? d : await page.evaluate(() => { const x = new Date(); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; }), orderNo: '', channel: '', note: '', postageCharged: 0, postagePaid: 0, discount: 0, refund: 0, feeId: null, fee: null, lines: [{ itemId: body.recipes[0].productId, label: '', qty: 1, price: 18_000_000 }] });
   expect(sale.status).toBe(200);
   await page.goto('/import');
-  await page.getByRole('button', { name: 'Undo that import' }).click();
+  await page.getByRole('button', { name: 'Undo that import' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Undo the import' }).click();
   await expect(page.getByRole('alert').filter({ hasText: /./ })).toContainText("can't be undone because 1 sale");
   expect((await call(page, 'GET', '/state')).body.recipes).toHaveLength(2);
 });

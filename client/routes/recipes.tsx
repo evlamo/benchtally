@@ -9,7 +9,7 @@ import { blankLine, changedIn, dropDraft, findDraft, formOf, keepDraft, openDraf
 import { Page } from '../parts/shell.tsx';
 import { useRecord } from '../parts/record.tsx';
 import { BarKey, isLoss, MiniTape, Tape } from '../parts/tape.tsx';
-import { Cross, count, Dialog, Empty, inField, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
+import { Cross, count, Cancel, Dialog, Empty, inField, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { batchSteps, below, eachText, keptWord, paySteps, perHourText, rateText, useShop, type View, viewRecipe } from '../store.tsx';
 
 export function Recipes() {
@@ -404,7 +404,7 @@ export function WeighDialog({ item, onClose }: { item: Item; onClose: () => void
     });
   };
   return (
-    <Dialog title={`How heavy is ${item.name}?`} onClose={onClose} foot={<><button type="submit" form="weigh" className="btn" disabled={save.busy}>Save weight</button><button type="button" className="btn plain" onClick={onClose}>Cancel</button></>}>
+    <Dialog title={`How heavy is ${item.name}?`} onClose={onClose} foot={<><button type="submit" form="weigh" className="btn" disabled={save.busy}>Save weight</button><Cancel /></>}>
       <form id="weigh" className="stack" onSubmit={go} noValidate>
         <p className="quiet">Weigh one spoonful or cup on your scale. Benchtally uses it wherever this material changes between volume and weight.</p>
         <div className="fields"><UnitSelect label="One of these" dims={['volume']} value={vol} onChange={setVol} /><NumField label="weighs" value={w} error={errors.w} onChange={setW} /><UnitSelect label="Unit" dims={['weight']} value={wu} onChange={setWu} /></div>

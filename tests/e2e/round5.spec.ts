@@ -102,7 +102,7 @@ test('F7: a canceled purchase leaves nothing behind, and a sale with no price is
   await expect(box.getByRole('button', { name: 'Save anyway' })).toBeVisible();
   const names = async () => (await state(page)).items.map((i: { name: string }) => i.name);
   expect(await names()).not.toContain('Gold leaf');
-  await box.getByRole('button', { name: 'Cancel' }).click(); await expect(box).toHaveCount(0); expect(await names()).not.toContain('Gold leaf');
+  await box.getByRole('button', { name: 'Cancel' }).click(); await box.getByRole('button', { name: 'Throw it away' }).click(); await expect(box).toHaveCount(0); expect(await names()).not.toContain('Gold leaf');
 
   await record(page, /Sold something/); const sum = page.getByTestId('sale-sum');
   await expect(sum).toContainText('Add a price'); await expect(sum).not.toContainText('before your time-');

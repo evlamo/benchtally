@@ -1,6 +1,7 @@
 import { belowZero, replay, yearOf, type Entry, type ItemInfo, type Result, type Settings } from '../shared/engine.ts';
 import { cents, M, money, type Currency } from '../shared/money.ts';
-import { usedOnly } from '../shared/recipe.ts';
+import { hash } from '../shared/import/sales.ts';
+import { recipeMark, usedOnly } from '../shared/recipe.ts';
 import { amountText, toBase } from '../shared/units.ts';
 import { checklist, yearStatus, yearSum, type CheckInput, type Lump } from '../shared/yearend.ts';
 import type { CountCheck, Effect, HistoryRow, Item, MonthSum, RecordsOut, Recipe, SaleOut, Shop, State, TraceOut } from '../shared/types.ts';
@@ -172,17 +173,22 @@ export function stateOut(db: Db, shop: Row, late?: Map<number, number>): State {
   const loaded = load(db, shop.id);
   const m = monthSums(db, shop.id, loaded);
   const count = (sql: string) => db.get(sql, shop.id)!.n as number;
-  const last = db.get("SELECT * FROM imports WHERE shop_id = ? AND kind = 'recipes' AND undone = 0 ORDER BY id DESC LIMIT 1", shop.id);
-  const detail = last ? (JSON.parse(last.detail) as { recipes: number[]; items: number[] }) : null;
+  const lastOf = (kind: string) => db.get('SELECT * FROM imports WHERE shop_id = ? AND kind = ? AND undone = 0 ORDER BY id DESC LIMIT 1', shop.id, kind);
+  const last = lastOf('recipes'); const sheet = lastOf('sales');
+  const detail = last ? (JSON.parse(last.detail) as { recipes: number[]; items: number[]; marks?: string[] }) : null;
+  const recipes = recipesOut(db, shop.id, late); const marks = new Map(detail?.marks?.map((m, i) => [detail.recipes[i]!, m]));
+  const added = recipes.filter((r) => detail?.recipes.includes(r.id));
+  const sold = sheet ? db.get('SELECT COUNT(*) AS n FROM sales WHERE shop_id = ? AND import_id = ? AND deleted = 0', shop.id, sheet.id)!.n as number : 0;
   return {
-    shop: shopOut(db, shop), mine: !!db.get('SELECT 1 AS x FROM shops WHERE sample = 0'), items: itemsOut(db, shop.id, loaded.result), recipes: recipesOut(db, shop.id, late),
+    shop: shopOut(db, shop), mine: !!db.get('SELECT 1 AS x FROM shops WHERE sample = 0'), items: itemsOut(db, shop.id, loaded.result), recipes,
     fees: db.all('SELECT * FROM fee_sets WHERE shop_id = ? ORDER BY is_default DESC, id', shop.id).map((f) => ({ id: f.id, name: f.name, pct: f.pct, perOrder: f.per_order, perItem: f.per_item, isDefault: f.is_default === 1 })),
     months: m.months, unmatched: m.unmatched, missingCost: m.missing, sold: m.sold,
     counts: {
       sales: count('SELECT COUNT(*) AS n FROM sales WHERE shop_id = ? AND deleted = 0'), purchases: count('SELECT COUNT(*) AS n FROM purchases WHERE shop_id = ? AND deleted = 0'),
       batches: count('SELECT COUNT(*) AS n FROM batches WHERE shop_id = ? AND deleted = 0'), moves: count('SELECT COUNT(*) AS n FROM moves WHERE shop_id = ? AND deleted = 0'),
     },
-    lastImport: last && detail ? { id: last.id, recipes: detail.recipes.length, materials: detail.items.length, date: last.date } : null,
+    lastImport: last && detail ? { id: last.id, recipes: added.length, changed: detail.marks ? added.filter((r) => hash(recipeMark(r)) !== marks.get(r.id)).length : null, materials: detail.items.length, date: last.date } : null,
+    lastSales: sheet && sold ? { id: sheet.id, sales: sold, date: sheet.date } : null,
   };
 }
 
@@ -214,7 +220,8 @@ export function oneSale(db: Db, shopId: number, id: number, loaded = load(db, sh
 
 export function recordsOut(db: Db, shopId: number, year: number, today: string): RecordsOut {
   const lock = db.get('SELECT locked, snapshot FROM year_locks WHERE shop_id = ? AND year = ?', shopId, year);
-  if (lock) return { ...(JSON.parse(lock.snapshot) as RecordsOut), locked: lock.locked, years: yearList(db, shopId, year, today) };
+  const locks = db.all('SELECT year FROM year_locks WHERE shop_id = ? ORDER BY year', shopId).map((r) => r.year as number);
+  if (lock) return { ...(JSON.parse(lock.snapshot) as RecordsOut), locked: lock.locked, locks, years: yearList(db, shopId, year, today) };
   const loaded = load(db, shopId);
   const lumps = lumpsOf(db, shopId);
   const sum = yearSum(year, loaded.result.years, lumps);
@@ -266,7 +273,7 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string):
   };
   const checks = checklist(input);
   return {
-    year, sum, checks, status: yearStatus(input, checks), lumps: typed, extraOk, locked: null,
+    year, sum, checks, status: yearStatus(input, checks), lumps: typed, extraOk, locked: null, locks,
     soldBy: [...soldBy.values()].sort((a, b) => b.sales - a.sales),
     stock: items.flatMap((r) => {
       const s = cut.items.get(r.id);

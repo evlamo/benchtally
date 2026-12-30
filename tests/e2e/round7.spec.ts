@@ -55,7 +55,7 @@ test('an answer is remembered for the next sheet with the same headings, and for
   // It can be read afresh, and stays that way after a reload.
   await page.getByRole('button', { name: 'Read it afresh' }).click(); await expect(page.getByText('Filled in as you confirmed last time.')).toHaveCount(0); await expect(found(page)).not.toContainText('$8.00 a batch');
 
-  await page.getByRole('button', { name: 'Start over' }).click(); await page.getByRole('button', { name: 'Undo that import' }).click(); await expect(page.getByText('Import undone.')).toBeVisible();
+  await page.getByRole('button', { name: 'Start over' }).click(); await page.getByRole('button', { name: 'Undo that import' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Undo the import' }).click(); await expect(page.getByText('Import undone.')).toBeVisible();
   await paste(page, next); await page.waitForLoadState('networkidle'); await expect(page.getByText('Filled in as you confirmed last time.')).toHaveCount(0);
 });
 

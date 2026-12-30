@@ -5,9 +5,9 @@ import { ApiFail } from '../api.ts';
 import { ownShop, readBackup, useBackup as putBackup } from '../desk.ts';
 import { forgetTyping } from '../drafts.ts';
 import { useStore } from '../store.tsx';
-import { count, Dialog, SaveError, useSave, useToast } from './ui.tsx';
+import { count, dayText, Dialog, SaveError, useSave, useToast } from './ui.tsx';
 
-const said = (f: Pick<Found, 'recipes' | 'sales'>): string => `${count(f.recipes, 'recipe')} and ${count(f.sales, 'sale')}`;
+const said = (f: Pick<Found, 'recipes' | 'sales' | 'newest'>): string => `${count(f.recipes, 'recipe')} and ${count(f.sales, 'sale')}. ${f.newest ? `Its last entry is from ${dayText(f.newest)}` : 'Nothing is recorded in it yet'}`;
 
 /** Opens a saved shop. Says what is in it, and asks before it takes the place of the one that is saved here at that moment. */
 export function OpenBackup({ row }: { row?: boolean }) {
@@ -45,7 +45,7 @@ export function OpenBackup({ row }: { row?: boolean }) {
       <input ref={input} type="file" hidden accept=".db,.json,.sqlite" aria-label="Backup file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void read(f); }} />
       {!found && <SaveError error={save.error} />}
       {found && (
-        <Dialog title="Open this backup?" onClose={close} foot={<><button type="button" className={own ? 'btn danger' : 'btn'} disabled={save.busy} onClick={use}>{own ? 'Replace my shop' : 'Open'}</button><button type="button" className="btn plain" onClick={close}>Cancel</button></>}>
+        <Dialog title="Open this backup?" loose onClose={close} foot={<><button type="button" className={own ? 'btn danger' : 'btn'} disabled={save.busy} onClick={use}>{own ? 'Replace my shop' : 'Open'}</button><button type="button" className="btn plain" onClick={close}>Cancel</button></>}>
           {shops.length === 1
             ? <p><span className="strong wrap-any">{shops[0]!.name}</span> has {said(shops[0]!)}.</p>
             : <fieldset className="choice"><legend className="label">This file holds more than one shop. Pick one.</legend>{shops.map((s) => <label key={s.id} className="check"><input type="radio" name="shop" checked={pick === s.id} onChange={() => setPick(s.id)} /><span><span className="strong wrap-any">{s.name}</span><br /><span className="small quiet">{said(s)}</span></span></label>)}</fieldset>}

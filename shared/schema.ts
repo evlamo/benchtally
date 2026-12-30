@@ -94,6 +94,24 @@ export const saleEdit = saleIn.extend({ was: saleIn.optional().catch(undefined) 
 const moveFields = z.object({ date: day, qty: int('The amount').min(0).max(MAX), note: text(500, 'The note'), value: moneyIn('The value') }).partial();
 export const moveEdit = moveFields.extend({ was: moveFields.optional().catch(undefined) });
 
+/** Deleting a set of fees names how many recipes the maker was told use it. */
+export const feeGone = z.object({ recipes: z.number().int().min(0).optional() });
+
+const figure = z.number().finite();
+/** The figures a year was locked with, as a file carries them. Its links stay inside Benchtally. */
+export const storedYear = z.object({
+  year: z.number().int(), locked: z.null(), status: z.enum(['empty', 'missing', 'sofar', 'ready']), extraOk: z.boolean(), detailedPurchases: figure, salesTotal: figure,
+  sum: z.object({
+    year: z.number().int(), start: figure, purchases: figure, personal: figure, end: figure, unrecorded: figure, cost: figure, matches: z.boolean(),
+    other: z.object({ sold: figure, waste: figure, gift: figure, countDiff: figure, late: figure, lumps: figure, cost: figure, rounding: figure.optional() }),
+    lumps: z.object({ opening: figure, purchases: figure, personal: figure, closing: figure }).partial(),
+  }),
+  checks: z.array(z.object({ id: z.string(), blocking: z.boolean(), text: z.string(), detail: z.string().optional(), to: z.string().regex(/^$|^#|^\/(?!\/)/), action: z.string() })),
+  lumps: z.array(z.object({ year: z.number().int(), kind: z.enum(['opening', 'purchases', 'personal', 'closing']), value: figure, extraOk: z.boolean().optional() })),
+  soldBy: z.array(z.object({ name: z.string(), qty: figure, sales: figure, cost: figure, missing: figure })),
+  stock: z.array(z.object({ name: z.string(), kind: z.string(), amount: z.string(), value: figure })),
+});
+
 export const importIn = z.object({
   date: day,
   /** A material the shop already has keeps its price unless `replace` asks for the one in the sheet. */

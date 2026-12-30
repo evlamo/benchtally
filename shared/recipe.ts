@@ -16,6 +16,15 @@ export function orderFees(total: number, items: number, fee: FeeRule): number {
   return cents(mulDiv(Math.max(0, total), fee.pct, M) + fee.perOrder + fee.perItem * items);
 }
 
+/** Names in a sentence: "one", "one and two", "one, two and three". */
+export const listed = (names: string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '');
+
+/** Says which recipes are left without fees when their set of fees is deleted. */
+export const losesFees = (names: string[]): string => {
+  const said = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} others`] : names;
+  return names.length ? `${listed(said)} ${names.length > 1 ? 'use' : 'uses'} these fees and would have none.` : 'No recipe uses these fees.';
+};
+
 /** What a recipe says, as text. A copy that was opened before someone else changed it reads differently. */
 export const recipeMark = (r: RecipeLike & { name: string; feeId: number | null; note: string }): string =>
   JSON.stringify([r.name, r.makes, r.waste, r.minutes, r.price, r.postage, r.feeId, r.note, r.lines.map((l) => [l.itemId, l.amount, l.unit])]);

@@ -133,13 +133,19 @@ addEventListener('popstate', () => {
 /** Keeps track of where the browser is when a link or a save moves on. */
 export function BackKeeper() { const at = useLocation(); useEffect(() => { here = spot(); }, [at]); return null; }
 
-export function Dialog({ title, onClose, children, foot, wide }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; wide?: boolean }) {
+const BackOut = createContext<() => void>(() => {});
+/** The way out of a dialog with fields. Like Escape, the cross and Back, it asks first when something was typed. */
+export const Cancel = () => <button type="button" className="btn plain" onClick={useContext(BackOut)}>Cancel</button>;
+
+/** `loose` is for a dialog whose fields hold nothing worth keeping: it closes without asking. */
+export function Dialog({ title, onClose, children, foot, wide, loose }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; wide?: boolean; loose?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const outside = useRef(false);
   const id = useId();
   const typed = useRef(false); const [asking, setAsking] = useState(false); const stay = useRef<HTMLButtonElement>(null);
   const back = useRef(() => {});
-  useEffect(() => { back.current = () => { if (typed.current) setAsking(true); else onClose(); }; });
+  const out = () => { if (typed.current && !loose) setAsking(true); else onClose(); };
+  useEffect(() => { back.current = out; });
   useEffect(() => { if (asking) stay.current?.focus(); }, [asking]);
   useEffect(() => {
     const me = { back: () => back.current() };
@@ -155,14 +161,15 @@ export function Dialog({ title, onClose, children, foot, wide }: { title: string
     if (!el.open) el.showModal();
     return () => { el.close(); if (from?.isConnected) from.focus(); };
   }, []);
+  // A browser may close a dialog on a second Escape whatever the page says. It is opened again: only `onClose` of the caller ends it.
   return (
-    <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={id} onInput={() => { typed.current = true; }} onCancel={(e) => { e.preventDefault(); onClose(); }} onPointerDown={(e) => { outside.current = e.target === ref.current; }} onClick={beside}>
+    <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={id} onInput={() => { typed.current = true; }} onCancel={(e) => { e.preventDefault(); out(); }} onClose={() => { if (!ref.current!.open) ref.current!.showModal(); }} onPointerDown={(e) => { outside.current = e.target === ref.current; }} onClick={beside}>
       <div className="dlg">
-        <div className="dlg-head"><h2 id={id} tabIndex={-1}>{title}</h2><button type="button" className="iconbtn" aria-label="Close" onClick={onClose}><Cross size={18} /></button></div>
+        <div className="dlg-head"><h2 id={id} tabIndex={-1}>{title}</h2><button type="button" className="iconbtn" aria-label="Close" onClick={out}><Cross size={18} /></button></div>
         {children}
         {asking
           ? <div key="ask" className="dlg-foot" role="group" aria-labelledby={`${id}-ask`}><p className="strong" id={`${id}-ask`} style={{ flexBasis: '100%' }}>Close without saving what you typed?</p><button type="button" className="btn" ref={stay} aria-describedby={`${id}-ask`} onClick={() => { setAsking(false); setTimeout(() => ref.current?.querySelector<HTMLElement>('input, select, textarea')?.focus(), 0); }}>Keep typing</button><button type="button" className="btn plain" onClick={onClose}>Throw it away</button></div>
-          : foot && <div className="dlg-foot">{foot}</div>}
+          : foot && <BackOut value={out}><div className="dlg-foot">{foot}</div></BackOut>}
       </div>
     </dialog>
   );

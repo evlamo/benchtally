@@ -3,8 +3,10 @@ import { sameRate, type Use } from '../shared/engine.ts';
 import { mergeEdit } from '../shared/edit.ts';
 import { M, mulDiv } from '../shared/money.ts';
 import { nameKey } from '../shared/import/names.ts';
-import { canUse, finishUses, openUses, orderFees, recipeMark, recipeUses, usedOnly, type MaterialLike, type RecipeLike, type SavedUse } from '../shared/recipe.ts';
+import { hash } from '../shared/import/sales.ts';
+import { canUse, finishUses, losesFees, openUses, orderFees, recipeMark, recipeUses, usedOnly, type MaterialLike, type RecipeLike, type SavedUse } from '../shared/recipe.ts';
 import { toBase, unit } from '../shared/units.ts';
+import { storedYear } from '../shared/schema.ts';
 import type { batchEdit, BatchIn, countIn, FeeIn, ImportIn, lumpIn, MaterialIn, materialEdit, moveEdit, moveIn, openingIn, purchaseEdit, PurchaseIn, RecipeIn, saleEdit, SaleIn, SalesImportIn } from '../shared/schema.ts';
 import type { Db, Row } from './db.ts';
 import { load, lockedThrough, recordsOut } from './ledger.ts';
@@ -22,6 +24,9 @@ const missing = (what: string) => new Oops(404, 'missing', `That ${what} isn't h
 
 /** Between an order's number and the place it sold, in the key an import leaves on a sale. */
 const PLACE = '\u001f';
+
+/** A product name an import learnt, what it was matched to, and what it was matched to before. */
+type LearntName = [label: string, item: number, was: number | null];
 
 /** The same uses for another number of pieces. */
 const resize = (uses: SavedUse[], to: number, from: number): SavedUse[] =>
@@ -146,6 +151,8 @@ export class Service {
     }]));
   }
   private recipe(id: number): Row { return this.one('recipes', id, 'recipe', true); }
+  /** Short for how a recipe reads, to see later whether it was changed. */
+  private mark(r: Row): string { return hash(recipeMark({ ...this.like(r), name: this.item(r.product_id).name, feeId: r.fee_id, note: r.note })); }
   private like(r: Row): RecipeLike {
     return {
       makes: r.makes, waste: r.waste, minutes: r.minutes, price: r.price, postage: r.postage,
@@ -254,7 +261,13 @@ export class Service {
     if (f.isDefault) this.db.run('UPDATE fee_sets SET is_default = 0 WHERE shop_id = ?', this.shopId);
     this.db.run('UPDATE fee_sets SET name = ?, pct = ?, per_order = ?, per_item = ?, is_default = ? WHERE id = ?', f.name, f.pct, f.perOrder, f.perItem, f.isDefault ? 1 : 0, id);
   }
-  removeFee(id: number): void { this.one('fee_sets', id, 'fee set'); this.db.run('DELETE FROM fee_sets WHERE id = ?', id); }
+  /** `told` is how many recipes the maker was shown that use this set. They lose their fees, so it is refused when there are more or fewer. */
+  removeFee(id: number, told = 0): void {
+    this.one('fee_sets', id, 'fee set');
+    const names = this.db.all('SELECT i.name FROM recipes r JOIN items i ON i.id = r.product_id WHERE r.shop_id = ? AND r.fee_id = ? AND r.deleted = 0 ORDER BY i.name COLLATE NOCASE', this.shopId, id).map((r) => r.name as string);
+    if (names.length !== told) throw new Oops(409, 'in_use', losesFees(names));
+    this.db.run('DELETE FROM fee_sets WHERE id = ?', id);
+  }
 
   // Purchases
 
@@ -431,12 +444,16 @@ export class Service {
   }
   importSales(s: SalesImportIn, today: string) {
     this.checkFee(s.feeId);
+    const before = this.db.get('SELECT columns FROM column_maps WHERE shop_id = ? AND fingerprint = ?', this.shopId, s.fingerprint)?.columns ?? null;
     this.keepColumns(s.fingerprint, s.columns);
+    const names: LearntName[] = [];
     const to = new Map<string, number>();
     for (const m of s.match) {
       if (m.itemId === null) continue;
       this.item(m.itemId, 'product');
       to.set(nameKey(m.label), m.itemId);
+      const was = this.db.get('SELECT item_id FROM listing_names WHERE shop_id = ? AND label_key = ?', this.shopId, nameKey(m.label))?.item_id ?? null;
+      if (was !== m.itemId) names.push([nameKey(m.label), m.itemId, was]);
       this.db.run('INSERT INTO listing_names (shop_id, label_key, item_id) VALUES (?, ?, ?) ON CONFLICT (shop_id, label_key) DO UPDATE SET item_id = excluded.item_id', this.shopId, nameKey(m.label), m.itemId);
     }
     const importId = this.db.insert('imports', { shop_id: this.shopId, kind: 'sales', date: today, detail: '{}' });
@@ -455,7 +472,7 @@ export class Service {
       here.set(key, [...here.get(key) ?? [], { id, place }]);
       added++;
     }
-    this.db.run('UPDATE imports SET detail = ? WHERE id = ?', JSON.stringify({ added, repeats }), importId);
+    this.db.run('UPDATE imports SET detail = ? WHERE id = ?', JSON.stringify({ added, repeats, columns: [s.fingerprint, JSON.stringify(s.columns), before], names }), importId);
     if (!added) this.db.run('UPDATE imports SET undone = 1 WHERE id = ?', importId);
     return { importId, added, repeats };
   }
@@ -512,7 +529,18 @@ export class Service {
     if (r.status === 'empty') throw new Oops(409, 'empty', `There is nothing recorded for ${year} yet.`);
     this.db.run('INSERT OR REPLACE INTO year_locks (shop_id, year, locked, snapshot) VALUES (?, ?, ?, ?)', this.shopId, year, today, JSON.stringify(r));
   }
-  unlock(year: number): void { this.db.run('DELETE FROM year_locks WHERE shop_id = ? AND year >= ?', this.shopId, year); this.finish(); }
+  /** Puts a lock from a file back, with the figures it was locked with. Older files do not carry those, so they are the ones of now. Such a year can be empty. */
+  relock(year: number, locked: string, figures: unknown, today: string): void {
+    const own = storedYear.safeParse(figures);
+    const r = own.success && own.data.year === year ? own.data : recordsOut(this.db, this.shopId, year, today);
+    this.db.run('INSERT OR REPLACE INTO year_locks (shop_id, year, locked, snapshot) VALUES (?, ?, ?, ?)', this.shopId, year, locked, JSON.stringify(r));
+  }
+  /** A lock covers every year before it, so the locks after this year have to go too. */
+  unlock(year: number): { opened: number[] } {
+    const opened = this.db.all('SELECT year FROM year_locks WHERE shop_id = ? AND year >= ? ORDER BY year', this.shopId, year).map((r) => r.year as number);
+    this.db.run('DELETE FROM year_locks WHERE shop_id = ? AND year >= ?', this.shopId, year); this.finish();
+    return { opened };
+  }
 
   // Spreadsheet import
 
@@ -561,7 +589,8 @@ export class Service {
     const fresh = new Set(items);
     const lines = (input.stock ?? []).flatMap((x) => { const itemId = ids.get(x.key); return itemId && fresh.delete(itemId) ? [{ itemId, qty: x.qty }] : []; });
     const moves = lines.length ? this.addCounts({ date: input.date, lines }) : [];
-    const importId = this.db.insert('imports', { shop_id: this.shopId, kind: 'recipes', date: input.date, detail: JSON.stringify({ items, recipes, notes, fees, moves, columns: Object.keys(input.columns ?? {}) }) });
+    const marks = recipes.map((id) => this.mark(this.recipe(id)));
+    const importId = this.db.insert('imports', { shop_id: this.shopId, kind: 'recipes', date: input.date, detail: JSON.stringify({ items, recipes, marks, notes, fees, moves, columns: Object.keys(input.columns ?? {}) }) });
     for (const [print, columns] of Object.entries(input.columns ?? {})) this.keepColumns(print, columns);
     this.finish();
     return { importId, recipes, counted: moves.length, kept };
@@ -580,10 +609,24 @@ export class Service {
     if (imp.kind === 'sales') {
       for (const s of this.db.all('SELECT date FROM sales WHERE shop_id = ? AND import_id = ? AND deleted = 0', this.shopId, id)) this.openYear(s.date);
       this.db.run('DELETE FROM sales WHERE shop_id = ? AND import_id = ?', this.shopId, id);
+      // What this file taught is forgotten with it. What was changed again since then stays.
+      const learnt = JSON.parse(imp.detail) as { columns?: [print: string, now: string, was: string | null]; names?: LearntName[] };
+      if (learnt.columns) {
+        const [print, now, was] = learnt.columns;
+        if (was === null) this.db.run('DELETE FROM column_maps WHERE shop_id = ? AND fingerprint = ? AND columns = ?', this.shopId, print, now);
+        else this.db.run('UPDATE column_maps SET columns = ? WHERE shop_id = ? AND fingerprint = ? AND columns = ?', was, this.shopId, print, now);
+      }
+      for (const [label, now, was] of learnt.names ?? []) {
+        if (was === null || !this.db.get('SELECT 1 AS x FROM items WHERE id = ?', was)) this.db.run('DELETE FROM listing_names WHERE shop_id = ? AND label_key = ? AND item_id = ?', this.shopId, label, now);
+        else this.db.run('UPDATE listing_names SET item_id = ? WHERE shop_id = ? AND label_key = ? AND item_id = ?', was, this.shopId, label, now);
+      }
       this.db.run('UPDATE imports SET undone = 1 WHERE id = ?', id);
       return;
     }
     const d = JSON.parse(imp.detail) as { items: number[]; recipes: number[]; notes: number[]; fees: number[]; moves?: number[]; columns?: string[] };
+    // A count, or a new price for a material that was here before, is part of the records of its year.
+    for (const m of d.moves ?? []) for (const r of this.db.all('SELECT date FROM moves WHERE shop_id = ? AND id = ? AND deleted = 0', this.shopId, m)) this.openYear(r.date);
+    for (const n of d.notes) for (const r of this.db.all('SELECT date FROM price_notes WHERE shop_id = ? AND id = ?', this.shopId, n)) this.openYear(r.date);
     const mine = new Set(d.recipes);
     const blocks: string[] = [];
     const say = (n: number, one: string, many: string) => { if (n) blocks.push(`${n} ${n === 1 ? one : many}`); };
@@ -611,7 +654,8 @@ export class Service {
       this.db.run('DELETE FROM batches WHERE shop_id = ? AND product_id = ?', this.shopId, i);
       this.db.run('DELETE FROM items WHERE shop_id = ? AND id = ?', this.shopId, i);
     }
-    for (const f of d.fees ?? []) this.db.run('DELETE FROM fee_sets WHERE shop_id = ? AND id = ?', this.shopId, f);
+    // A set of fees that something else uses by now stays.
+    for (const f of d.fees ?? []) this.db.run('DELETE FROM fee_sets WHERE shop_id = ?1 AND id = ?2 AND NOT EXISTS (SELECT 1 FROM recipes WHERE fee_id = ?2) AND NOT EXISTS (SELECT 1 FROM sales WHERE fee_id = ?2)', this.shopId, f);
     this.db.run('UPDATE imports SET undone = 1 WHERE id = ?', id);
   }
 }

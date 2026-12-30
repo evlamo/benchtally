@@ -137,7 +137,7 @@ Jar|6|||`;
   await page.goto('/shelf');
   await expect(page.getByRole('link', { name: /Soy wax/ })).toContainText('22 lb'); await expect(page.getByRole('link', { name: /Jar/ })).toContainText('40 pieces');
   await page.goto('/import');
-  await page.getByRole('button', { name: 'Undo that import' }).click();
+  await page.getByRole('button', { name: 'Undo that import' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Undo the import' }).click();
   await expect(page.getByText('Import undone.')).toBeVisible();
   expect((await call(page, 'GET', '/state')).body.items).toEqual([]);
 });

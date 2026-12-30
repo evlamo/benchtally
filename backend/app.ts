@@ -215,7 +215,7 @@ export function createApp(db: Db): Hono {
   write('/recipes/:id/deduct', 'post', (s, _, c) => s.deductWaiting(num(c)));
   write('/fees', 'post', (s, b) => ({ id: s.addFee(read(S.feeIn, b)) }));
   write('/fees/:id', 'patch', (s, b, c) => s.editFee(num(c), read(S.feeIn, b)));
-  write('/fees/:id', 'delete', (s, _, c) => s.removeFee(num(c)));
+  write('/fees/:id', 'delete', (s, b, c) => s.removeFee(num(c), read(S.feeGone, b).recipes));
   write('/purchases', 'post', (s, b) => ({ id: s.addPurchase(read(S.purchaseIn, b)) }));
   write('/purchases/:id', 'patch', (s, b, c) => s.editPurchase(num(c), read(S.purchaseEdit, b)));
   write('/batches', 'post', (s, b) => ({ id: s.addBatch(read(S.batchIn, b)) }));
