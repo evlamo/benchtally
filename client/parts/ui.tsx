@@ -82,6 +82,7 @@ export const inField = (text: string): number | null => { const n = parseMoney(t
 export function readNumber(text: string, what: string, opts: { blank?: number | null; min?: number; whole?: boolean; money?: boolean } = {}): { value: number | null; error: string | null } {
   if (!text.trim()) return opts.blank !== undefined ? { value: opts.blank, error: null } : { value: null, error: `Enter ${what}.` };
   const n = opts.money ? parseMoney(text) : parseNumber(text);
+  if (n === null && /^\s*\d{10,}\s*$/.test(text)) return { value: null, error: 'That number is too large.' };
   if (n === null) return { value: null, error: `"${text.slice(0, 20)}" isn't a number. Use digits, like 12.50.` };
   if (n < 0) return { value: null, error: "This can't be less than 0." };
   if (opts.min !== undefined && n < opts.min) return { value: null, error: `This needs to be ${opts.min === 1 ? 'more than 0' : `at least ${plain(opts.min)}`}.` };

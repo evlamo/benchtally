@@ -1,4 +1,4 @@
-import type { Effect } from '../shared/types.ts';
+import type { Effect, SaleOut } from '../shared/types.ts';
 import { ask } from './desk.ts';
 
 export class ApiFail extends Error {
@@ -35,6 +35,8 @@ export const api = {
   get: <T>(path: string) => call<T>('GET', path),
   send: <T = { ok: true }>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body: unknown = {}, key = newKey()) => call<T>(method, path, body, key),
   preview: (method: 'POST' | 'PATCH' | 'DELETE', path: string, body: unknown = {}) => call<{ effect: Effect }>(method, `${path}?preview=1`, body).then((r) => r.effect),
+  /** What a sale would cost and keep, worked out by saving it and throwing it away again. */
+  trySale: (body: unknown) => call<{ sale: SaleOut }>('POST', '/sales?preview=1', body).then((r) => r.sale),
 };
 
 /** Hands a file to the browser to save. */

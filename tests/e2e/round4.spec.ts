@@ -66,6 +66,7 @@ async function openTwice(page: Page) {
   const sale = { date: await day(page, 1), orderNo: '', channel: '', note: '', postageCharged: 0, postagePaid: 0, discount: 0, refund: 0, feeId: null, fee: null, lines: [{ itemId: s.recipes[0].productId, label: '', qty: 1, price: 18_000_000 }] };
   const { id } = (await call(page, 'POST', '/sales', sale)).body;
   const old = await page.context().newPage(); await old.goto('/sales'); await page.goto('/sales');
+  for (const p of [old, page]) await expect(p.getByTestId('sales-list')).toBeVisible();
   const edit = async (p: Page) => { await editSale(p); await expect(dialog(p).getByLabel('Price each')).toHaveValue('18'); };
   const read = async () => (await call(page, 'GET', `/sales/${id}`)).body;
   return { old, edit, read };
@@ -121,7 +122,7 @@ test('F5: a cost that is not all there is never shown as the whole', async ({ pa
 
   await page.getByRole('button', { name: 'Save recipe' }).click(); await expect(page.getByText('One sold at $9.00')).toBeVisible();
   await expect(row(/^Materials/)).toContainText('Part missing'); await expect(row(/^Kept/)).toContainText('Not finished');
-  await expect(page.getByTestId('unfinished')).toHaveText('Soy wax needs a weight for 1 tbsp to see what this costs and what a sale keeps.');
+  await expect(page.getByTestId('unfinished')).toHaveText('Say what 1 tbsp of Soy wax weighs to see what this costs and what a sale keeps. Edit the recipe');
   await expect(page.getByTestId('batch-cost')).toHaveText('Part missing'); await expect(page.getByTestId('cost-each')).toHaveText('Not finished'); await expect(page.getByTestId('pay-hour')).toHaveCount(0);
   await axe(page, 'unfinished recipe'); await noSideScroll(page, 'unfinished recipe');
   await page.getByRole('button', { name: /^Show the math: What a batch/ }).click(); await expect(dialog(page)).toContainText('$0.00 so far'); await expect(dialog(page).getByRole('row', { name: /^Each/ })).toContainText('Not finished'); await page.keyboard.press('Escape');

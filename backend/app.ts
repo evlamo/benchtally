@@ -75,11 +75,12 @@ export function createApp(db: Db): Hono {
       const service = new Service(db, shop.id);
       if (preview) {
         const before = snapshot(db, shop.id, load(db, shop.id));
-        const effect = db.tx(() => {
-          fn(service, input, c);
-          return effectOf(before, snapshot(db, shop.id, load(db, shop.id, true)));
-        }, false);
-        return c.json({ effect });
+        return c.json(db.tx(() => {
+          const out = fn(service, input, c) as { id?: number } | undefined;
+          const after = load(db, shop.id, true);
+          const effect = effectOf(before, snapshot(db, shop.id, after));
+          return { effect, ...(path === '/sales' && out?.id ? { sale: oneSale(db, shop.id, out.id, after) } : {}) };
+        }, false));
       }
       const out = db.tx(() => {
         const result = fn(service, input, c) ?? {};

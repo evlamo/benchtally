@@ -33,7 +33,7 @@ export function ImportSales() {
           <section className="sheet"><PasteBox label="Paste your sales, headings included" action="Read my sales" oneSheet error={error} onText={read} /></section>
           <section className="stack">
             <h2>Before you start</h2>
-            <ul className="ticks"><li>You match the columns once. The same kind of file is remembered.</li><li>Importing the same file twice adds nothing twice.</li><li>Names, emails and addresses of your buyers are never sent or saved.</li></ul>
+            <ul className="ticks"><li>You match the columns once. The same kind of file is remembered.</li><li>Importing the same file twice adds nothing twice.</li><li>Names, emails and addresses of your buyers are never saved.</li></ul>
           </section>
         </div>
       </Page>);
@@ -61,10 +61,10 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const [priceKnown, setPriceKnown] = useState(false);
   const [addUp, setAddUp] = useState<OrderAmount[]>([]);
   useEffect(() => {
-    api.get<{ columns: SaleColumns | null }>(`/column-map/${print}`).then((r) => { if (r.columns) { setCols(r.columns); setRemembered(true); setPriceKnown(true); } }, () => {});
+    api.get<{ columns: SaleColumns & { dayFirst?: number } | null }>(`/column-map/${print}`).then((r) => { if (r.columns) { const { dayFirst, ...rest } = r.columns; if (dayFirst !== undefined) setOrder(dayFirst ? 'dmy' : 'mdy'); setCols(rest); setRemembered(true); setPriceKnown(true); } }, () => {});
     api.get<{ known: { label_key: string; item_id: number }[] }>('/listings').then((r) => setKnown(new Map(r.known.map((k) => [k.label_key, k.item_id]))), () => {});
   }, [print]);
-  const use = order ?? settled;
+  const use = settled ?? order;
   const priced = cols.price ?? cols.total;
   const unclear = useMemo(() => unclearPrice(grid, cols, mark), [grid, cols, mark]);
   const ask = !priceKnown && unclear !== null;
@@ -116,7 +116,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const setCol = (role: SaleRole, v: string) => { if (role === 'price' || role === 'total') setPriceKnown(v !== ''); setCols((c) => { const n = { ...c }; if (v !== '' && (role === 'price' || role === 'total')) delete n[role === 'price' ? 'total' : 'price']; for (const k of Object.keys(n) as SaleRole[]) if (String(n[k]) === v) delete n[k]; if (v === '') delete n[role]; else n[role] = Number(v); return n; }); };
   const confirm = () => save.run(async (key) => {
     const r = await api.send<Result>('POST', '/imports/sales', {
-      fingerprint: print, columns: cols, channel, feeId: null,
+      fingerprint: print, columns: { ...cols, ...(settled === null && order ? { dayFirst: order === 'dmy' ? 1 : 0 } : {}) }, channel, feeId: null,
       match: labels.map((l) => ({ label: l.label.slice(0, 300), itemId: Number(goesTo.get(l.key)) || null })),
       orders: orders.map((o) => { const { feeId, postagePaid } = costOf(o); return { ...o, feeId, postagePaid, lines: o.lines.map((l) => ({ ...l, label: l.label.slice(0, 300) })) }; }),
     }, key);

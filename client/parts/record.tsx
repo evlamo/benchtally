@@ -119,7 +119,7 @@ function useEntry<T extends object, R>(onClose: () => void, { id, path, read, fi
     try {
       if (check && !effect) {
         const e = await api.preview(method, at, body);
-        if (matters(e)) { setEffect(e); return; }
+        if (matters(e) || (id && (path === '/batches' || path === '/purchases') && e.years.length > 0)) { setEffect(e); return; }
       }
       const out = await api.send<{ id?: number; kept?: (keyof T)[] }>(method, at, body, key);
       const next = await s.refresh();
@@ -315,6 +315,24 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
     if (!v.costing.complete) { unknown = true; if (!unfinished.some((x) => x.name === r.name)) unfinished.push({ name: r.name, problem: v.problems[0] ?? 'Its cost is not complete' }); }
     cost += (all > 0 ? Math.round((item!.value / all) * stocked) : 0) + Math.round(v.costing.each * (q - stocked));
   }
+  // The estimate above shows at once. The exact answer replaces it as soon as it is worked out.
+  const trial = (): SaleIn | null => {
+    const whole = lines.map((l) => ({ itemId: l.itemId ? Number(l.itemId) : null, label: l.label, qty: Number(l.qty), price: inField(l.price) }));
+    if (preset.id || dateError(date) || whole.some((l) => !Number.isInteger(l.qty) || l.qty < 1 || l.price === null || (!l.itemId && !l.label.trim()))) return null;
+    return {
+      date, orderNo: '', channel: '', note: '', postageCharged: money(charged), postagePaid: money(paid), discount: money(discount), refund: money(refund),
+      feeId: fee === 'none' || fee === 'typed' ? null : Number(fee), fee: fee === 'typed' ? money(feeAmount) : null, lines: whole.map((l) => ({ ...l, price: l.price! })),
+    };
+  };
+  const wanted = JSON.stringify(trial());
+  const [exact, setExact] = useState<{ of: string; sale: SaleOut } | null>(null);
+  useEffect(() => {
+    if (wanted === 'null') return;
+    let live = true;
+    const wait = setTimeout(() => { void api.trySale(JSON.parse(wanted)).then((sale) => { if (live) setExact({ of: wanted, sale }); }, () => {}); }, 150);
+    return () => { live = false; clearTimeout(wait); };
+  }, [wanted]);
+  const sure = exact?.of === wanted && !exact.sale.missing ? exact.sale : null;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const bad: Record<string, string> = {};
@@ -380,8 +398,8 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
           <div className="between"><span>Buyer pays</span><span className="num strong">{s.$(total)}</span></div>
           <div className="between"><span>Fees{fee !== 'none' && fee !== 'typed' && <span className="small quiet">, {s.fees.find((f) => f.id === Number(fee))?.name}</span>}</span><span className="num">{s.$(-fees)}</span></div>
           {money(paid) > 0 && <div className="between"><span>Postage you pay</span><span className="num">{s.$(-money(paid))}</span></div>}
-          {!preset.id && <div className="between"><span>Goods, about</span><span className={unknown ? 'quiet' : 'num'}>{unknown ? 'Part missing' : s.$(-cost)}</span></div>}
-          {!preset.id && !unknown && <div className="between"><span><span className="strong">Kept, about</span> <span className="small quiet">before your time</span></span><span className={priced ? 'num strong' : 'quiet'}>{priced ? s.$(total - fees - money(paid) - money(refund) - cost) : 'Add a price'}</span></div>}
+          {!preset.id && <div className="between"><span>Goods{sure ? '' : ', about'}</span><span className={unknown ? 'quiet' : 'num'}>{unknown ? 'Part missing' : s.$(-(sure?.cost ?? cost))}</span></div>}
+          {!preset.id && !unknown && <div className="between"><span><span className="strong">Kept{sure ? '' : ', about'}</span> <span className="small quiet">before your time</span></span><span className={priced ? 'num strong' : 'quiet'}>{priced ? s.$(sure?.kept ?? total - fees - money(paid) - money(refund) - cost) : 'Add a price'}</span></div>}
           {own.mixed && (pickedFee === null || typedPaid === null) && <p className="small quiet">These products have different fees or postage. One order is one parcel, so it uses the fees of the first product and the highest postage. <button type="button" className="link small" style={{ padding: 0, minHeight: 24 }} onClick={() => setMore(true)}>Change them</button></p>}
           {!preset.id && unfinished.map((x) => <p key={x.name} className="small quiet wrap-any">{x.name}: {x.problem}. The sale can be saved now and gets its cost once that is filled in.</p>)}
           {short > 0 && !preset.id && <p className="small quiet">{short} will be made for this sale. The materials come off by themselves.</p>}
@@ -450,7 +468,7 @@ function PurchaseForm({ preset, onClose }: { preset: Preset; onClose: () => void
           return b && b.costing.complete && a.costing.complete && s.$(b.costing.each, true) !== s.$(a.costing.each, true)
             ? [{ name: r.name, before: s.$(b.costing.each, true), after: s.$(a.costing.each, true), payBefore: b.pay ? perHourText(b.pay.perHour, s.shop.currency) : '', payAfter: a.pay ? perHourText(a.pay.perHour, s.shop.currency) : '', charge: same !== null && same > r.price! ? `Sells for ${s.$(r.price!)}. Charge ${s.$(same)} to earn what you did before.` : null }] : [];
         }) : [];
-        toast(preset.id ? `Purchase updated.${also}` : `Purchase saved. ${read.slice(0, 2).map((r) => `+${plain(mulDiv(r.packs!, r.size!, M), 2)} ${unitName(r.l.unit)} ${r.l.itemId === 'new' ? r.l.name : s.byId.get(Number(r.l.itemId))?.name}`).join(', ')}`);
+        toast(preset.id ? `Purchase updated.${also}` : `Purchase saved. ${read.slice(0, 2).map((r) => `+${plain(mulDiv(r.packs!, r.size!, M), 2)} ${unitName(r.l.unit)} ${r.l.itemId === 'new' ? r.l.name : s.byId.get(Number(r.l.itemId))?.name}`).join(', ')}${read.length > 2 ? ' and more' : ''}`);
         if (changed.length) setRipple(changed); else onClose();
       },
     });

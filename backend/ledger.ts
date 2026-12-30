@@ -199,10 +199,9 @@ export function salesPage(db: Db, shopId: number, opts: { offset: number; limit:
   return { sales: page.map((s) => saleOut(s, lines.get(s.id) ?? [], loaded, items)), more: rows.length > opts.offset + opts.limit, total: rows.length };
 }
 
-export function oneSale(db: Db, shopId: number, id: number): SaleOut | null {
+export function oneSale(db: Db, shopId: number, id: number, loaded = load(db, shopId)): SaleOut | null {
   const sale = db.get('SELECT * FROM sales WHERE shop_id = ? AND id = ? AND deleted = 0', shopId, id);
   if (!sale) return null;
-  const loaded = load(db, shopId);
   return saleOut(sale, linesBySale(db, shopId, [id]).get(id) ?? [], loaded, new Map(itemsOut(db, shopId, loaded.result).map((i) => [i.id, i])));
 }
 

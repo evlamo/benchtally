@@ -133,7 +133,7 @@ function Detail({ recipe }: { recipe: Recipe }) {
 
 function Figures({ v, hourly }: { v: View; hourly: number }) {
   const s = useShop();
-  if (!v.costing.complete) return <p className="note" data-testid="unfinished">{v.problems[0]} to see what this costs and what a sale keeps.</p>;
+  if (!v.costing.complete) return <p className="note" data-testid="unfinished">{v.problems[0]} to see what this costs and what a sale keeps. <Link to={`/recipes/${v.recipe.id}?edit=1`}>Edit the recipe</Link></p>;
   if (!v.pay) return null;
   return (
     <div className="between" style={{ alignItems: 'end' }}>
@@ -314,7 +314,7 @@ function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDo
                       {item?.archived && <option value={item.id}>{item.name}</option>}
                     </SelectField></div>
                     <NumField label="Amount" value={l.amount} error={errors[`amount${l.key}`]} onChange={(val) => set(l.key, { amount: val })} />
-                    <UnitSelect label="Unit" value={l.unit} error={errors[`unit${l.key}`]} onChange={(val) => set(l.key, { unit: val, ...(l.itemId === 'new' && !l.priceUnit ? { priceUnit: val } : {}) })} />
+                    <UnitSelect label="Unit" value={l.unit} error={errors[`unit${l.key}`]} onChange={(val) => set(l.key, { unit: val, ...(l.itemId === 'new' && val && (!l.priceUnit || (!l.packByHand && unit(l.priceUnit).dim !== unit(val).dim)) ? { priceUnit: val } : {}) })} />
                     <div className="cost num" aria-live="off">{got && !got.problem ? s.$(got.cost, true) : ''}</div>
                     <button type="button" className="iconbtn kill" aria-label={`Remove material ${i + 1}`} onClick={() => setLines((all) => (all.length > 1 ? all.filter((x) => x.key !== l.key) : [blankLine(s)]))}><Cross /></button>
                     {l.itemId === 'new' && (
@@ -322,14 +322,15 @@ function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDo
                         <TextField label="Name" value={l.name} error={errors[`name${l.key}`]} onChange={(val) => set(l.key, { name: val })} />
                         <MoneyField currency={s.shop.currency} label="You pay" value={l.price} error={errors[`price${l.key}`]} onChange={(val) => set(l.key, { price: val })} />
                         <NumField label="For how much" value={l.size} error={errors[`size${l.key}`]} onChange={(val) => set(l.key, { size: val })} />
-                        <UnitSelect label="Bought by" value={l.priceUnit} error={errors[`priceUnit${l.key}`]} onChange={(val) => set(l.key, { priceUnit: val, ...(!l.unit || unit(val).dim !== unit(l.unit).dim ? { unit: val } : {}) })} />
+                        <UnitSelect label="Bought by" value={l.priceUnit} error={errors[`priceUnit${l.key}`]} onChange={(val) => set(l.key, { priceUnit: val, packByHand: true, ...(!l.unit || unit(val).dim !== unit(l.unit).dim ? { unit: val } : {}) })} />
                       </div>)}
                     {got?.problem && item && l.itemId !== '' && (
                       <p className="problem note small">
                         {got.problem === 'price' ? (l.itemId === 'new' ? 'Add what you pay for it to see the cost.' : <>{item.name} has no price yet. <Link to={`/shelf/${item.id}`}>Add one</Link></>)
                           : got.problem === 'weigh' && l.unit === 'oz' ? <>"oz" means weight, and {item.name} is bought by volume. If you meant fluid ounces, <button type="button" className="link" onClick={() => set(l.key, { unit: 'floz' })}>switch to fl oz</button>. {item.id > 0 && <>Or <button type="button" className="link" onClick={() => setWeigh(item)}>say how much it weighs</button>.</>}</>
                             : got.problem === 'weigh' ? <>Benchtally won't guess how heavy {item.name} is. {item.id > 0 ? <button type="button" className="link" onClick={() => setWeigh(item)}>Say how much 1 {unitName(unit(l.unit).dim === 'volume' ? l.unit : 'tbsp', M)} weighs</button> : 'Save the recipe, then enter a weight.'}</>
-                              : <>{item.name} is bought by {item.dim}. Use a unit of {item.dim} here.</>}
+                              : l.itemId === 'new' ? <>You buy {l.name || 'this'} by {item.dim} and use it by {unit(l.unit).dim}. Change "Bought by" or "Unit" so they match.</>
+                                : <>{item.name} is bought by {item.dim}. Use a unit of {item.dim} here.</>}
                       </p>)}
                   </div>);
               })}

@@ -85,7 +85,9 @@ export class Service {
     if (m.name !== undefined) this.db.run('UPDATE items SET name = ?, name_key = ? WHERE id = ?', m.name, nameKey(m.name), id);
     if (m.unit !== undefined && m.unit !== old.unit) {
       const dim = unit(m.unit).dim;
-      if (dim !== old.dim && this.usedAnywhere(id)) throw new Oops(409, 'unit_in_use', `${old.name} already has records by ${old.dim}. Pick another unit of ${old.dim}, or add it as a new material.`, 'unit');
+      if (dim !== old.dim && this.onRecord(id)) throw new Oops(409, 'unit_in_use', `${old.name} already has records by ${old.dim}. Pick another unit of ${old.dim}, or add it as a new material.`, 'unit');
+      // A price for a pound says nothing about a piece, so it goes. A recipe that uses it says which unit to fix.
+      if (dim !== old.dim) this.db.run('DELETE FROM price_notes WHERE shop_id = ? AND item_id = ?', this.shopId, id);
       this.db.run('UPDATE items SET unit = ?, dim = ? WHERE id = ?', m.unit, dim, id);
     }
     if (m.lowAt !== undefined) this.db.run('UPDATE items SET low_at = ? WHERE id = ?', m.lowAt, id);
@@ -101,9 +103,11 @@ export class Service {
       }
     }
   }
-  private usedAnywhere(id: number): boolean {
-    return ['recipe_lines', 'purchase_lines', 'moves', 'price_notes'].some((t) => this.db.get(`SELECT 1 AS x FROM ${t} WHERE shop_id = ? AND item_id = ? LIMIT 1`, this.shopId, id))
-      || !!this.db.get("SELECT 1 AS x FROM batches WHERE shop_id = ? AND uses LIKE ? LIMIT 1", this.shopId, `%"item":${id},%`);
+  /** Bought, counted, thrown away, or used in a batch or a sale. */
+  private onRecord(id: number): boolean {
+    return ['purchase_lines', 'moves'].some((t) => this.db.get(`SELECT 1 AS x FROM ${t} WHERE shop_id = ? AND item_id = ? LIMIT 1`, this.shopId, id))
+      || !!this.db.get("SELECT 1 AS x FROM batches WHERE shop_id = ? AND uses LIKE ? LIMIT 1", this.shopId, `%"item":${id},%`)
+      || !!this.db.get("SELECT 1 AS x FROM sale_lines WHERE shop_id = ? AND snap LIKE ? LIMIT 1", this.shopId, `%"item":${id},%`);
   }
   removeMaterial(id: number): void {
     const m = this.item(id, 'material');

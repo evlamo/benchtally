@@ -5,7 +5,7 @@ import { today } from './api.ts';
 
 // A recipe being typed is kept in the browser until it is saved or thrown away.
 
-export interface LineEdit { key: number; itemId: string; name: string; amount: string; unit: string; price: string; size: string; priceUnit: string }
+export interface LineEdit { key: number; itemId: string; name: string; amount: string; unit: string; price: string; size: string; priceUnit: string; packByHand?: boolean }
 export interface Form { name: string; makes: string; minutes: string; price: string; waste: string; postage: string; fee: string; note: string; lines: LineEdit[] }
 /** `base` is the form before anything was typed, and `mark` the saved recipe it came from, so one changed somewhere else can be noticed. */
 interface Kept { form: Form; base: string; mark?: string | undefined }

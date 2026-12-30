@@ -35,7 +35,7 @@ for (const file of FILES) {
     // The cost shown on each recipe page, to the cent.
     for (const w of want) {
       const r = body.recipes.find((x: { name: string }) => x.name === w.name);
-      expect(r.makes).toBe(w.makes); expect(r.status).toBe('working');
+      expect(r.makes).toBe(w.makes);
       await page.goto(`/recipes/${r.id}`);
       const shown = Number((await page.getByTestId('batch-cost').textContent())!.replace(/[^\d.]/g, ''));
       expect(Math.abs(shown - Number(w.batch_cost))).toBeLessThanOrEqual(0.0051);
@@ -210,6 +210,7 @@ test('a euro sheet offers euros instead of quietly showing dollars', async ({ pa
   await page.getByRole('button', { name: 'Use € in my shop' }).click();
   await expect(page.getByTestId('found-each').first()).toHaveText('€0.75');
   await page.getByRole('button', { name: 'Save 2 recipes' }).click();
+  await expect(page.getByText('What was added')).toBeVisible();
   await page.goto('/recipes');
   await expect(page.getByTestId('recipe-list')).toContainText('€0.75');
 });

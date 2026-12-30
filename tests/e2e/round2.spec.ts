@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { axe, call, day, dialog, guest, noSideScroll, phone, put, recipes } from './help.ts';
+import { axe, call, day, dialog, forget, guest, noSideScroll, phone, put, recipes } from './help.ts';
 
 // Everything the second independent review found, walked through the way a person would meet it.
 
@@ -49,8 +49,7 @@ test('F1: a unit in a heading counts, a missing one is asked for once, and a col
 
 test('F2: the count review says what the records will say, for a first count too', async ({ page }) => {
   for (const [typed, words, total] of [['8', '$6.00 used up', '$6.00'], ['10', 'None', '$0.00'], ['13', '3 lb on hand at the start', '$0.00']] as const) {
-    await page.context().clearCookies();
-    await guest(page);
+    await guest(page); await forget(page); await guest(page);
     const wax = (await call(page, 'POST', '/materials', { name: 'Wax', unit: 'lb' })).body.id;
     await call(page, 'POST', '/purchases', { date: await day(page), supplier: '', delivery: 0, note: '', lines: [{ itemId: wax, packs: 1_000_000, size: 10_000_000, unit: 'lb', cost: 30_000_000 }] });
     await page.goto('/count');
@@ -255,7 +254,7 @@ test('F9: a recipe can be copied, several times in a row', async ({ page }) => {
   await guest(page);
   const [id] = await recipes(page, ['Fig candle']);
   await page.goto(`/recipes/${id}`);
-  await page.getByRole('link', { name: 'Copy this recipe' }).click();
+  await page.getByRole('link', { name: 'Copy recipe' }).click();
   const name = page.getByLabel('Product name');
   await expect(name).toHaveValue('');
   await expect(page.getByLabel('A batch makes')).toHaveValue('6'); await expect(page.getByTestId('live-cost')).toHaveText('$3.00');

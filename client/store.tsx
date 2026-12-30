@@ -91,8 +91,8 @@ export function viewRecipe(recipe: Recipe, s: Pick<State, 'items' | 'fees' | 'sh
   for (const l of costing.lines) {
     const name = byId.get(l.line.itemId)?.name ?? 'A material';
     if (l.problem === 'price') problems.push(`Add a price for ${name}`);
-    if (l.problem === 'weigh') problems.push(`${name} needs a weight for 1 ${unitName(l.line.unit, M)}`);
-    if (l.problem === 'units') problems.push(`${name} is bought by ${byId.get(l.line.itemId)?.dim} but used by another kind of unit`);
+    if (l.problem === 'weigh') problems.push(`Say what 1 ${unitName(l.line.unit, M)} of ${name} weighs`);
+    if (l.problem === 'units') problems.push(`Use a unit of ${byId.get(l.line.itemId)?.dim} for ${name}`);
   }
   if (recipe.price === null) problems.push('Add a selling price');
   if (recipe.minutes === null || recipe.minutes === 0) problems.push('Add your time');

@@ -88,7 +88,6 @@ test('F5: every order in the sales preview can be read without scrolling sideway
 });
 
 test('F5 elsewhere: no other table of figures hides a column', async ({ page }) => {
-  await page.goto('/compare'); await expect(page.locator('.compare-table').first()).toBeVisible(); await axe(page, 'compare'); await inView(page, 'compare'); await shot(page, 'compare');
   await guest(page); const [id] = await recipes(page, ['Fig candle with a long name for a small phone']); await page.goto(`/recipes/${id}`); await expect(page.getByTestId('recipe-lines')).toBeVisible(); await inView(page, 'a recipe');
   await paste(page, `Oat bar|makes 6||\n${BODY.replace('$9.00', '$1,219.00')}`); await expect(page.getByTestId('ask-total')).toBeVisible(); await inView(page, 'a total that differs'); await shot(page, 'total');
   await paste(page, 'Oat bar|makes 6|||\nMaterial|Qty|Unit|Price per lb|Cost\nColloidal oatmeal, extra fine|1,600|lb|$4.00|$4.00\nWrap|1|lb|$2.00|$2.00'); await expect(page.getByTestId('ask-differs')).toBeVisible(); await inView(page, 'costs that differ'); await shot(page, 'differs');

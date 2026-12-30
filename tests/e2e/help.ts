@@ -22,6 +22,12 @@ export const day = (page: Page, back = 0): Promise<string> => page.evaluate((n) 
 
 /** An empty shop of their own. */
 export async function guest(page: Page) { await page.goto('/start'); await call(page, 'POST', '/shop'); }
+/** Empties this browser, as if the app had never been opened. */
+export const forget = (page: Page) => page.evaluate(() => new Promise<void>((done, fail) => {
+  const open = indexedDB.open('benchtally');
+  open.onerror = () => fail(open.error);
+  open.onsuccess = () => { const t = open.result.transaction('shop', 'readwrite'); t.objectStore('shop').clear(); t.oncomplete = () => { open.result.close(); done(); }; };
+}));
 /** The text of a file the app hands out. */
 export const file = (page: Page, path: string): Promise<{ status: number; text: string }> => page.evaluate(async (p) => { const r = await (window as unknown as { benchtally: { ask: (path: string) => Promise<Response> } }).benchtally.ask(p); return { status: r.status, text: await r.text() }; }, path);
 /** Makes this browser's storage refuse to read, or only to write, the way a full disk or a private window does. */

@@ -62,8 +62,17 @@ async function current(): Promise<Open | null> {
   return open;
 }
 
+/** Leaving while a change is still being written would lose it, so the browser asks first. */
+let writing = 0;
+if (typeof window !== 'undefined') window.addEventListener('beforeunload', (e) => { if (writing > 0) e.preventDefault(); });
+
 /** Runs one request on the shop in this browser. It answers like a server would, and is only done once the change is saved. */
-export const ask = (path: string, init: RequestInit = {}): Promise<Response> => alone(async () => {
+export function ask(path: string, init: RequestInit = {}): Promise<Response> {
+  if (!init.method || init.method === 'GET' || path.includes('preview=1')) return run(path, init);
+  writing++;
+  return run(path, init).finally(() => { writing--; });
+}
+const run = (path: string, init: RequestInit): Promise<Response> => alone(async () => {
   let o = await current();
   if (!o) {
     // The first page needs no database, so it does not wait for one.

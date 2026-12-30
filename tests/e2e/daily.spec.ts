@@ -85,9 +85,9 @@ test('S11 to S20 and S27: the whole worked example, typed by hand', async ({ pag
   await save(page, 'Save sale');
   await expect(page.getByText('3 made for this sale, materials taken off.')).toBeVisible();
   const sales = (await call(page, 'GET', '/sales')).body.sales;
-  expect(sales[0].cost / 1e6).toBeCloseTo(19.6833, 3);
+  expect(sales[0].cost / 1e6).toBe(19.68);
   expect(sales[0].lines[0].made).toBe(3);
-  expect(sales[1].cost / 1e6).toBeCloseTo(15.7467, 3);
+  expect(sales[1].cost / 1e6).toBe(15.75);
   await page.goto('/sales');
   await page.getByTestId('sales-list').getByRole('button', { name: /5 Fig candle/ }).click();
   await expect(page.getByTestId('sale-detail')).toContainText('3 made for this sale. Used 1.5 lb Wax');

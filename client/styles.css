@@ -36,6 +36,7 @@ img, svg { display: block; }
 .right { text-align: right; }
 .nowrap { white-space: nowrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+a.sr:focus { z-index: 70; top: 8px; left: 8px; width: auto; height: auto; padding: 12px 16px; clip-path: none; background: var(--sheet); color: var(--ink); border-radius: 3px; font-weight: 600; }
 .stack { display: grid; gap: 16px; align-content: start; }
 .stack-s { display: grid; gap: 8px; align-content: start; }
 .stack-l { display: grid; gap: 32px; align-content: start; }
