@@ -64,7 +64,7 @@ Unit prices keep their millionths. Money that changes hands is rounded to the ce
 
 `replay` in `shared/engine.ts` works out every balance, cost and year from the list of entries alone. Nothing is stored that could drift away from it. The same entries always give the same answer, so a late entry or an edit needs no special case.
 
-There is one exception. Locking a year stores its figures, and those are what the page shows until it is unlocked. They travel in both kinds of backup.
+There is one exception. Locking a year stores its figures, and those are what the page shows until it is unlocked. They travel in both kinds of backup. A JSON file made before version 1.1.0 does not hold them, so its locked years are worked out again and can differ.
 
 Stock is valued at the moving average. When an item reaches zero, its whole value leaves with it, so no stray millionths stay behind.
 

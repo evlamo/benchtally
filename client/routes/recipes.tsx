@@ -25,7 +25,7 @@ export function Recipes() {
       <Unfinished />
       <div className="between" style={{ alignItems: 'end' }}>
         <div className="fields" style={{ flex: '1 1 260px', maxWidth: 560 }}>
-          <SelectField label="Sort by" value={sort} onChange={setSort}><option value="pay">Pay per hour</option><option value="cost">Cost each</option><option value="name">Name</option></SelectField>
+          <SelectField label="Sort by" value={sort} onChange={setSort}><option value="pay">Pay per hour</option><option value="cost">Materials for each</option><option value="name">Name</option></SelectField>
           {s.recipes.length > 8 && <TextField label="Find" type="search" value={q} onChange={setQ} />}
         </div>
         <Link className="link" to="/recipes/prices">Check all prices</Link>
@@ -38,7 +38,7 @@ export function Recipes() {
               <span className="between"><span className="name">{v.recipe.name}</span>{v.problems.length > 0 && <span className="tag low">{v.problems[0]}</span>}</span>
               {v.recipe.price !== null && <MiniTape data={v.tape} />}
               <span className="recline small">
-                <span className="quiet">Materials <span className="num strong" style={{ color: 'var(--ink)' }}>{v.costing.complete ? s.$(v.costing.each, true) : 'not finished'}</span>{v.recipe.price !== null && <>, sells for <span className="num strong" style={{ color: 'var(--ink)' }}>{s.$(v.recipe.price)}</span></>}</span>
+                <span className="quiet">Materials for each <span className="num strong" style={{ color: 'var(--ink)' }}>{v.costing.complete ? s.$(v.costing.each, true) : 'not finished'}</span>{v.recipe.price !== null && <>, sells for <span className="num strong" style={{ color: 'var(--ink)' }}>{s.$(v.recipe.price)}</span></>}</span>
                 <span className={`num strong${v.pay?.perHour != null && v.pay.perHour < 0 ? ' loss' : ''}`}>{v.pay?.perHour != null ? perHourText(v.pay.perHour, s.shop.currency) : ''}</span>
               </span>
             </Link></li>))}
@@ -104,7 +104,7 @@ function Detail({ recipe }: { recipe: Recipe }) {
             <Figures v={v} hourly={hourly} />
           </section>
           <section className="sheet stack" aria-labelledby="lines-h">
-            <div className="between"><h2 id="lines-h">What goes in a batch of {recipe.makes}</h2><MathButton title={`What a batch of ${recipe.name} costs`} steps={batchSteps(v, s.byId, s.$)} intro="Cost to make the next one, using the latest price you paid. What past sales cost uses the average price at the time." /></div>
+            <div className="between"><h2 id="lines-h">What goes in a batch of {recipe.makes}</h2><MathButton title={`What a batch of ${recipe.name} costs`} steps={batchSteps(v, s.byId, s.$)} intro="What the materials for the next batch cost, using the latest price you paid. What past sales cost uses the average price at the time." /></div>
             {recipe.lines.length === 0 ? <p>Nothing in it yet. <button type="button" className="link" onClick={() => setEdit(true)}>Add materials</button></p> : (
               <div className="scroll" tabIndex={0} role="region" aria-label="What goes in a batch"><table data-testid="recipe-lines"><thead><tr><th>Material</th><th className="right">Amount</th><th className="right">Cost</th></tr></thead><tbody>
                 {v.costing.lines.map((l, i) => {
@@ -353,8 +353,8 @@ function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDo
           </section>
         </div>
         <div className="stack sticky">
-          <section className="sheet stack" aria-label="Costs so far">
-            <div className="between"><h2>Costs so far</h2><span className="hero-figure" style={{ fontSize: 30 }} data-testid="live-cost">{whole ? s.$(v.costing.each, true) : begun.length ? 'Not finished' : s.$(0)}</span></div>
+          <section className="sheet stack" aria-label="Materials for each">
+            <div className="between"><h2>Materials for each</h2><span className="hero-figure" style={{ fontSize: 30 }} data-testid="live-cost">{whole ? s.$(v.costing.each, true) : begun.length ? 'Not finished' : s.$(0)}</span></div>
             <p className="quiet small">{begun.length && !whole && !v.costing.batch ? 'A material or an amount still has no cost.' : begun.length ? <>One batch is <span className="num strong">{s.$(v.costing.batch)}</span>{v.recipe.makes ? ` for ${v.recipe.makes}` : ''}{whole ? '' : ' so far. A material or an amount still has no cost.'}</> : 'Add materials and the cost builds here.'}</p>
             {v.recipe.price !== null && v.costing.lines.length > 0 && <Tape data={{ ...v.tape, part: !whole }} />}
             {whole && v.pay?.perHour != null && <p>Pays <span className="strong num">{perHourText(v.pay.perHour, s.shop.currency)}</span></p>}

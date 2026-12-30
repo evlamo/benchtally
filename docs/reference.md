@@ -152,7 +152,7 @@ The page works it out a second way, from what was sold, thrown away, given away 
 
 **Four totals.** For a year you didn't track, type the four numbers above. A typed end value becomes the next year's start, unless that year has its own.
 
-**Lock.** Nothing dated in a locked year, or before it, can be added, changed or deleted. Locking also stores the figures of that year as they are at that moment, and the page and the files keep showing those. A cost that is still missing stays out of them, so a year that isn't finished asks before it is locked. Backups and the JSON file carry the stored figures along. A JSON file made before version 1.1.0 doesn't have them, so there they are worked out again when it is opened.
+**Lock.** Nothing dated in a locked year, or before it, can be added, changed or deleted. Locking also stores the figures of that year as they are at that moment, and the page and the files keep showing those. A cost that is still missing stays out of them, so a year that isn't finished asks before it is locked. Backups and the JSON file carry the stored figures along. A JSON file made before version 1.1.0 doesn't have them, so there they are worked out again when it is opened, and can differ from what you locked. Use a `.db` backup from that time if you have one: it does hold them.
 
 **Unlock.** A year can only move when every later one can too. So unlocking a year also unlocks the locked years after it. The page names them first.
 

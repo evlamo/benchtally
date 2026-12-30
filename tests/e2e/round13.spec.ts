@@ -24,7 +24,7 @@ test('BTU1: the best number says which hours it counts', async ({ page }) => {
 test('BTU4, BTU7: the calculator shows its fees and hourly rate beside the result, and starts where a typed recipe starts', async ({ page }) => {
   await page.goto('/calculator/candles'); const said = page.getByTestId('calc-fees'); const typed = page.getByLabel('Percent of the price');
   await expect(said).toContainText('No selling fees are counted.'); await expect(said).toContainText('Your time counts at $20.00 an hour.'); await expect(typed).toBeHidden();
-  const alone = await page.getByTestId('calc-hour').innerText();
+  const alone = await page.getByTestId('calc-hour').innerText(); await expect(page.locator('dt', { hasText: 'Materials for each' })).toBeVisible();
   await said.getByRole('button', { name: 'Change these' }).click(); await expect(typed).toBeFocused();
   await typed.fill('9.5'); await page.getByLabel('For each order').fill('0.25'); await page.getByLabel('For each item').fill('0.20');
   await expect(said).toContainText('Selling fees: 9.5% of the price, $0.25 an order and $0.20 an item.'); await expect(page.getByTestId('calc-hour')).toHaveText('$95.23');
@@ -68,7 +68,7 @@ test('BTU3: a price changed by Edit shows the same list as a purchase', async ({
   await guest(page); await recipes(page, ['Fig candle']); const wax = (await state(page)).items.find((i: { name: string }) => i.name === 'Soy wax').id;
   await page.goto(`/shelf/${wax}`); await page.getByRole('button', { name: /^Edit/ }).first().click(); await dialog(page).getByLabel('You pay').fill('60');
   await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(dialog(page)).toContainText('What the new price changes'); await expect(dialog(page)).toContainText('Fig candle'); await axe(page, 'what a new price changes'); await noSideScroll(page, 'what a new price changes');
+  await expect(dialog(page)).toContainText('What the new price changes'); await expect(dialog(page)).toContainText('Fig candle'); await expect(dialog(page).getByRole('columnheader', { name: 'Materials for each' })).toBeVisible(); await axe(page, 'what a new price changes'); await noSideScroll(page, 'what a new price changes');
   // BTU5: the way on leads to the page that has the suggested prices.
   await dialog(page).getByRole('button', { name: 'Look at my prices' }).click(); await page.waitForURL('**/recipes/prices');
 });

@@ -15,7 +15,7 @@ This version corrects numbers that could be wrong without a word. If you use fig
 - In a sales file, a column called Name was always taken as the order number, so two sales to the same person became one. Now that happens only in files from Shopify.
 - The same order number from two shops was taken as a repeat. It is two orders when both places are named.
 - A workbook with more than 60 tabs now names the ones that are not read.
-- A locked year keeps its stored figures when the JSON file is opened. A JSON file made by an earlier version does not hold them, so there they are still worked out again.
+- A locked year keeps its stored figures when the JSON file is opened. A JSON file made by an earlier version does not hold them, so there they are worked out again and can differ from what you locked. A `.db` backup from an earlier version does hold them.
 
 ### Saved means saved
 
@@ -39,6 +39,7 @@ This version corrects numbers that could be wrong without a word. If you use fig
 - The first page says that this is about what an hour of work pays you. **Bench** says that the hour is the time spent making.
 - The calculator starts without selling fees and shows the fees and the hourly rate beside the result. Saving from it never changes an hourly rate you chose.
 - **Find a price** has a line for each fee set, by name.
+- What the materials in one product cost is called **Materials for each** in the calculator, in the list of recipes, on a recipe, while you type one, and in the list after a new price. It was also called "Each" and "Cost each", which hid that your time and the fees are not in it.
 - Changing a price with **Edit** shows the same list of new costs as a purchase does.
 - **Settings** says when a backup was made and asks you to check that the file is there. It also says that some browsers clear a site's data by themselves.
 - A material you bought but never counted is no longer called low, unless you set the mark yourself.

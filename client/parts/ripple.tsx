@@ -23,7 +23,7 @@ export function Ripple({ list, onClose }: { list: NewCost[]; onClose: () => void
   return (
     <Dialog key="after" title="What the new price changes" onClose={onClose} foot={<><button type="button" className="btn" onClick={onClose}>Done</button><button type="button" className="btn plain" onClick={() => { onClose(); void go('/recipes/prices'); }}>Look at my prices</button></>}>
       <p>{count(list.length, 'recipe costs', 'recipes cost')} something different to make now.</p>
-      <table data-testid="ripple"><thead><tr><th>Recipe</th><th className="right">Cost each</th><th className="right">Pay per hour</th></tr></thead><tbody>
+      <table data-testid="ripple"><thead><tr><th>Recipe</th><th className="right">Materials for each</th><th className="right">Pay per hour</th></tr></thead><tbody>
         {list.map((r) => <tr key={r.name}><th scope="row" className="wrap-any">{r.name}{r.charge && <><br /><span className="small quiet" style={{ fontWeight: 400 }}>{r.charge}</span></>}</th><td className="right num"><span className="quiet">{r.before}</span> to <span className="strong">{r.after}</span></td><td className="right num"><span className="quiet">{r.payBefore.replace(' an hour', '')}</span>{r.payBefore && ' to '}<span className="strong">{r.payAfter.replace(' an hour', '')}</span></td></tr>)}
       </tbody></table>
     </Dialog>
