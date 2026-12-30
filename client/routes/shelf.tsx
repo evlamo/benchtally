@@ -202,8 +202,8 @@ function MaterialDialog({ item: now, onClose }: { item?: Item; onClose: () => vo
           <NumField label={u ? `For this many ${unitName(u)}` : 'For how much'} value={size} error={errors.size} onChange={setSize} />
         </div>
         {changed && <fieldset className="choice"><legend className="label">What changed?</legend>
-          <label><input type="radio" name="fix" checked={!fix} onChange={() => setFix(false)} /><span><span className="strong">The price went up or down</span><br /><span className="small quiet">Counts from today, so sales from today can still move. Earlier costs stay as they were.</span></span></label>
-          <label><input type="radio" name="fix" checked={fix} onChange={() => setFix(true)} /><span><span className="strong">It was typed wrong</span><br /><span className="small quiet">{from ? `This price came from ${from.kind === 'purchase' ? 'something you bought' : 'your starting stock'}, so it is corrected there.` : 'Corrects the last typed price wherever it was used.'}</span></span></label></fieldset>}
+          <label><input type="radio" name="fix" checked={!fix} onChange={() => setFix(false)} /><span><span className="strong">The price went up or down</span><br /><span className="small quiet">Counts from today, so the cost of today's sales can change too. Earlier costs stay as they were.</span></span></label>
+          <label><input type="radio" name="fix" checked={fix} onChange={() => setFix(true)} /><span><span className="strong">It was typed wrong</span><br /><span className="small quiet">{from ? `This price came from ${from.kind === 'purchase' ? 'something you bought' : 'your starting stock'}. The button below opens it, so you can correct it there.` : 'Corrects the last typed price wherever it was used.'}</span></span></label></fieldset>}
         <NumField label={u ? `Tell me when I'm down to (${unitName(u)})` : "Tell me when I'm down to"} value={low} error={errors.low} onChange={setLow} hint="Optional. Left empty, it counts as low when fewer than 2 batches are left." />
         {effect && <EffectNote effect={effect} s={s} arrive />}
         <SaveError error={save.error} />

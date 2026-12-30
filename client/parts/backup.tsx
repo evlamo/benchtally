@@ -7,7 +7,7 @@ import { forgetTyping } from '../drafts.ts';
 import { useStore } from '../store.tsx';
 import { count, dayText, Dialog, SaveError, useSave, useToast } from './ui.tsx';
 
-const said = (f: Pick<Found, 'recipes' | 'sales' | 'newest'>): string => `${count(f.recipes, 'recipe')} and ${count(f.sales, 'sale')}. ${f.newest ? `Its last entry is from ${dayText(f.newest)}` : 'Nothing is recorded in it yet'}`;
+const said = (f: Pick<Found, 'recipes' | 'sales' | 'newest'>): string => `${count(f.recipes, 'recipe')} and ${count(f.sales, 'sale')}. ${f.newest ? `Its last entry is from ${dayText(f.newest)}` : 'No batch, sale or purchase is recorded in it yet'}`;
 
 /** Opens a saved shop. Says what is in it, and asks before it takes the place of the one that is saved here at that moment. */
 export function OpenBackup({ row }: { row?: boolean }) {

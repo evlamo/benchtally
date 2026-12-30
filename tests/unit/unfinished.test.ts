@@ -182,6 +182,27 @@ describe('a shop from the version before this one', () => {
   });
 });
 
+it('a balm with an unknown weight is marked on the batch, the sale and the year, before and after the file is opened, and the weight corrects all three', async () => {
+  const { x, oil, id, product } = await balm();
+  await make(x, id); await x.sell('2026-03-02', product, 4, 10);
+  const opened = async () => {
+    const o = openBackup(new TextEncoder().encode(JSON.stringify(exportAll(x.db, 1)))); const app = createApp(o.db); const mark = String(o.db.get('SELECT mark FROM shops')!.mark);
+    const ask = async (method: string, path: string, body?: unknown) => (await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-shop': mark, 'x-today': TODAY }, ...(body ? { body: JSON.stringify(body) } : {}) })).json() as Promise<any>;
+    return { get: (p: string) => ask('GET', p), patch: (p: string, b: unknown) => ask('PATCH', p, b) };
+  };
+  const look = async (y: { get: (p: string) => Promise<any> }) => {
+    const [batch] = (await y.get('/history?type=batch')).rows; const [sale] = (await y.get('/sales')).sales; const year = await y.get('/records/2026');
+    return { batch: batch.missing ? 'missing' : dollars(batch.amount), sale: sale.missing ? 'missing' : dollars(sale.cost), sold: year.soldBy[0].missing, listed: year.checks.some((k: { id: string }) => k.id === 'unfinished') };
+  };
+  const marked = { batch: 'missing', sale: 'missing', sold: 4, listed: true }; const right = { batch: FULL, sale: FULL, sold: 0, listed: false };
+  const y = await opened();
+  expect(await look(x)).toEqual(marked); expect(await look(y)).toEqual(marked);
+  const weight = { density: { weight: toBase(c(0.95), 'oz'), volume: toBase(M, 'floz') } };
+  const oilThere = (await y.get('/state')).items.find((i: { name: string }) => i.name === 'Jojoba oil').id;
+  await weigh(x, oil); await y.patch(`/materials/${oilThere}`, weight);
+  expect(await look(x)).toEqual(right); expect(await look(y)).toEqual(right);
+});
+
 describe('the file with everything', () => {
   const open = async (text: string) => { const o = openBackup(new TextEncoder().encode(text)); return { o, app: createApp(o.db), sale: async () => { const mark = o.db.get('SELECT mark FROM shops')!.mark; return (await (await createApp(o.db).request('/api/sales', { headers: { 'x-shop': mark, 'x-today': TODAY } })).json()).sales[0]; } }; };
   it('keeps the mark on a sale whose cost is missing', async () => {

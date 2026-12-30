@@ -187,7 +187,7 @@ export function batchSteps(v: View, byId: Map<number, Item>, $: Shop['$']): Step
       return { label: item.name, work: `${amountText(l.qty, item.unit, 4)}${recipe.waste && item.dim !== 'count' ? ' with waste' : ''} x ${$(item.price.cost)} / ${amountText(item.price.qty, item.unit, 4)}`, value: $(l.cost, true) };
     }),
     { label: 'One batch', value: batch, strong: true, ...(costing.complete ? {} : { work: `${$(costing.batch)} so far` }) },
-    { label: 'Each', value: eachText(v, $), strong: true, ...(costing.complete ? { work: `${batch} / ${recipe.makes} made` } : {}) },
+    { label: 'Materials for each', value: eachText(v, $), strong: true, ...(costing.complete ? { work: `${batch} / ${recipe.makes} made` } : {}) },
   ];
 }
 

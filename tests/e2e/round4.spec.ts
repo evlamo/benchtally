@@ -125,7 +125,7 @@ test('F5: a cost that is not all there is never shown as the whole', async ({ pa
   await expect(page.getByTestId('unfinished')).toHaveText('Say what 1 tbsp of Soy wax weighs to see what this costs and what a sale keeps. Edit the recipe');
   await expect(page.getByTestId('batch-cost')).toHaveText('Part missing'); await expect(page.getByTestId('cost-each')).toHaveText('Not finished'); await expect(page.getByTestId('pay-hour')).toHaveCount(0);
   await axe(page, 'unfinished recipe'); await noSideScroll(page, 'unfinished recipe');
-  await page.getByRole('button', { name: /^Show the math: What a batch/ }).click(); await expect(dialog(page)).toContainText('$0.00 so far'); await expect(dialog(page).getByRole('row', { name: /^Each/ })).toContainText('Not finished'); await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Show the math: What a batch/ }).click(); await expect(dialog(page)).toContainText('$0.00 so far'); await expect(dialog(page).getByRole('row', { name: /^Materials for each/ })).toContainText('Not finished'); await page.keyboard.press('Escape');
 
   // The weight is all it takes.
   await call(page, 'PATCH', `/materials/${wax}`, { density: { weight: 9_000_000, volume: 14_786_765 } }); await page.reload();

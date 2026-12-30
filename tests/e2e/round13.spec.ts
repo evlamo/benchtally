@@ -104,7 +104,7 @@ test('BTXT6: a price that is raised today asks before it moves a sale of today',
   await guest(page); await recipes(page, ['Fig candle']); const s = await state(page); const product = s.recipes[0].productId; const wax = await item(page, 'Soy wax');
   await ok(page, 'POST', '/sales', { date: await day(page), orderNo: '', channel: '', note: '', postageCharged: 0, postagePaid: 0, discount: 0, refund: 0, feeId: null, fee: null, lines: [{ itemId: product, label: '', qty: 1, price: 18 * M }] });
   await page.goto(`/shelf/${wax}`); await page.getByRole('button', { name: /^Edit/ }).first().click(); const box = dialog(page);
-  await box.getByLabel('You pay').fill('60'); await expect(box).toContainText('Counts from today, so sales from today can still move.');
+  await box.getByLabel('You pay').fill('60'); await expect(box).toContainText("Counts from today, so the cost of today's sales can change too.");
   await box.getByRole('button', { name: 'Save', exact: true }).click(); await expect(box).toContainText('1 past sale will show a different cost.');
   expect((await state(page)).items.find((i: { id: number }) => i.id === wax).price.cost).not.toBe(60 * M);
   await box.getByRole('button', { name: 'Save anyway' }).click(); await expect(box).toContainText('What the new price changes');
