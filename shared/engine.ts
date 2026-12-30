@@ -173,6 +173,8 @@ function run(
   watch: Map<number, { key: string }>, traceItem?: number,
 ) {
   const states = new Map<number, ItemState>();
+  // What on the shelf, and which latest price, holds only part of its cost. It stays that way until the stock is used up.
+  const partStock = new Set<number>(); const partRate = new Set<number>();
   for (const i of items) states.set(i.id, { q: 0, v: 0, last: null, tracked: false, lastCount: null });
   const costs = new Map<string, EntryCost>();
   const years = new Map<number, YearFlow>();
@@ -211,30 +213,34 @@ function run(
     trace.push({ key: e.key, date: e.date, type, qty, value, q: s.q, v: s.v });
   };
   const rateFor = (id: number, s: ItemState): Rate | null => s.last ?? earliest.get(id) ?? null;
+  /** Whether the price for what is not on the shelf is unknown, or known to be too low. */
+  const unsure = (id: number, s: ItemState): boolean => rateFor(id, s) === null || (s.last !== null && partRate.has(id));
 
   /** Takes stock at average cost. Anything beyond what is on hand is costed at the last known price. */
   const take = (id: number, qty: number): { cost: number; missing: boolean } => {
     const s = state(id);
     if (qty <= 0) return { cost: 0, missing: false };
     let cost: number;
-    let missing = false;
+    let missing = s.q > 0 && partStock.has(id);
     if (qty <= s.q) {
       cost = qty === s.q ? s.v : mulDiv(s.v, qty, s.q);
     } else {
       const have = Math.max(0, s.q);
-      const rate = rateFor(id, s);
-      missing = rate === null;
-      cost = (s.q > 0 ? s.v : 0) + atRate(qty - have, rate);
+      missing ||= unsure(id, s);
+      cost = (s.q > 0 ? s.v : 0) + atRate(qty - have, rateFor(id, s));
     }
     s.q -= qty;
     s.v -= cost;
+    if (s.q <= 0) partStock.delete(id);
     return { cost, missing };
   };
-  /** Adds stock. Returns the correction needed when it arrives after the shelf went below zero. */
-  const receive = (id: number, qty: number, value: number): number => {
+  /** Adds stock. Returns the correction needed when it arrives after the shelf went below zero. `part`: its value is only some of what it cost. */
+  const receive = (id: number, qty: number, value: number, part = false): number => {
     const s = state(id);
     s.tracked = true;
-    if (qty > 0) s.last = { cost: value, qty };
+    // Stock with no price at all says nothing about what the next one costs.
+    if (qty > 0 && !(part && value === 0)) { s.last = { cost: value, qty }; if (part) partRate.add(id); else partRate.delete(id); }
+    if (part && s.q + qty > 0) partStock.add(id);
     if (s.q < 0) {
       const q = s.q + qty;
       const v = qty > 0 ? mulDiv(q, value, qty) : s.v + value;
@@ -245,9 +251,9 @@ function run(
     s.q += qty; s.v += value;
     return 0;
   };
-  const make = (e: { key: string; date: string }, item: number, qty: number, uses: Use[]) => {
+  const make = (e: { key: string; date: string }, item: number, qty: number, uses: Use[], part = false) => {
     const used: { item: number; qty: number; cost: number }[] = [];
-    let total = 0; let missing = false;
+    let total = 0; let missing = part;
     for (const use of uses) {
       const t = take(use.item, use.qty);
       total += t.cost;
@@ -255,7 +261,7 @@ function run(
       used.push({ item: use.item, qty: use.qty, cost: t.cost });
       note(e, 'used', use.item, -use.qty, -t.cost);
     }
-    const late = qty > 0 ? receive(item, qty, total) : 0;
+    const late = qty > 0 ? receive(item, qty, total, missing) : 0;
     if (qty > 0) note(e, 'made', item, qty, total - late);
     return { used, total, missing, late };
   };
@@ -263,7 +269,7 @@ function run(
     while (nextStart < starts.length && starts[nextStart]!.date <= through) {
       const o = starts[nextStart++]!;
       const f = open(yearOf(o.date));
-      f.late += receive(o.item, o.qty, o.value);
+      f.late += receive(o.item, o.qty, o.value, !earliest.has(o.item));
       f.opening += o.value;
       note({ key: `start-${o.item}`, date: o.date }, 'start', o.item, o.qty, o.value);
     }
@@ -272,7 +278,7 @@ function run(
   for (const e of sorted) {
     placeStarts(e.date);
     if (e.type === 'price') {
-      if (e.rate.qty > 0) state(e.item).last = e.rate;
+      if (e.rate.qty > 0) { state(e.item).last = e.rate; partRate.delete(e.item); }
       note(e, 'price', e.item, 0, 0);
       continue;
     }
@@ -288,10 +294,10 @@ function run(
         break;
       }
       case 'batch': {
-        const m = make(e, e.item, e.qty, e.uses);
+        const m = make(e, e.item, e.qty, e.uses, e.incomplete);
         f.late += m.late;
         if (e.qty === 0) f.waste += m.total;
-        costs.set(e.key, { cost: m.total, missing: m.missing || e.incomplete === true, uses: m.used, late: m.late });
+        costs.set(e.key, { cost: m.total, missing: m.missing, uses: m.used, late: m.late });
         break;
       }
       case 'sale': {
@@ -306,13 +312,14 @@ function run(
         let late = 0;
         if (short > 0 && e.mode === 'auto' && e.recipe && e.recipe.makes > 0) {
           const makes = e.recipe.makes;
-          const m = make(e, e.item, short, e.recipe.uses.map((use) => ({ item: use.item, qty: mulDiv(use.qty, short, makes) })));
-          made = short; missing = m.missing || e.recipe.incomplete === true; used = m.used; late = m.late;
+          const m = make(e, e.item, short, e.recipe.uses.map((use) => ({ item: use.item, qty: mulDiv(use.qty, short, makes) })), e.recipe.incomplete);
+          made = short; missing = m.missing; used = m.used; late = m.late;
           f.late += late;
         }
         if (e.qty > s.q && !rateFor(e.item, s) && e.recipe && e.recipe.makes > 0) {
           // Never made and never priced: the recipe is the best known cost.
           s.last = { cost: e.recipe.uses.reduce((a, use) => a + atRate(use.qty, rateFor(use.item, state(use.item))), 0), qty: e.recipe.makes };
+          if (e.recipe.incomplete || e.recipe.uses.some((use) => unsure(use.item, state(use.item)))) partRate.add(e.item);
         }
         const t = take(e.item, e.qty);
         f.sold += t.cost;
@@ -337,10 +344,11 @@ function run(
         const was = s.v;
         let missing = false;
         if (gap < 0 && s.q > 0) {
-          take(e.item, -gap);
+          missing = take(e.item, -gap).missing;
         } else if (gap !== 0 || s.q < 0) {
           const rate = rateFor(e.item, s);
-          missing = rate === null && e.qty > 0 && s.q <= 0;
+          missing = e.qty > 0 && (s.q > 0 ? partStock.has(e.item) : unsure(e.item, s));
+          if (missing) partStock.add(e.item);
           s.v = s.q > 0 ? s.v + mulDiv(s.v, gap, s.q) : atRate(e.qty, rate);
           s.q = e.qty;
         }

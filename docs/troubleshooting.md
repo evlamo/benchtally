@@ -48,7 +48,7 @@ If a layout keeps failing, [open an issue](https://github.com/evlamo/benchtally/
 
 **Something is below zero.** More left the shelf than arrived. Record the missing purchase or batch with its real date, or count it.
 
-**A sale has no cost.** It isn't matched to a recipe, or that recipe isn't finished. Open **Sales** and choose **Not matched to a recipe** or **Cost missing**.
+**A sale has no cost.** It isn't matched to a recipe, that recipe isn't finished, or it came from a batch made while the recipe wasn't finished. Open **Sales** and choose **Not matched to a recipe** or **Cost missing**. Once you give the missing price, weight or unit, the sales and batches that waited for it get their cost by themselves. A locked year stays as it is until you unlock it.
 
 **The year moved after I added something old.** Late entries change what came after. Lock a year once it is filed.
 

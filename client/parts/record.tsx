@@ -204,6 +204,8 @@ function BatchForm({ preset, onClose }: { preset: Preset; onClose: () => void })
   const n = Number(planned) || 0;
   const uses = recipe && n > 0 ? recipeUses(recipe, s.byId).map((u) => ({ item: s.byId.get(u.item)!, qty: mulDiv(u.qty, n, recipe.makes) })) : [];
   const lost = inField(made ?? planned) === 0;
+  const view = recipe && !preset.id ? viewRecipe(recipe, s, s.byId) : null;
+  const gap = view && !view.costing.complete ? view.problems[0] : null;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const p = readNumber(planned, 'how many you set out to make', { min: M, whole: true });
@@ -231,6 +233,7 @@ function BatchForm({ preset, onClose }: { preset: Preset; onClose: () => void })
             <table><thead><tr><th>Material</th><th className="right">Used</th><th className="right">Left after</th></tr></thead><tbody>
               {uses.map((u) => <tr key={u.item.id}><th scope="row" className="wrap-any">{u.item.name}</th><td className="right num">{amountText(u.qty, u.item.unit)}</td><td className="right num">{!u.item.tracked ? <span className="quiet">Not counted</span> : <span className={u.item.onHand - u.qty < 0 ? 'loss' : ''}>{amountText(u.item.onHand - u.qty, u.item.unit)}{u.item.onHand - u.qty < 0 ? ' short' : ''}</span>}</td></tr>)}
             </tbody></table></div>)}
+        {gap && <p className="note wrap-any" role="status">{recipe!.name}: {gap}. Until then part of the cost is missing, here and on every sale from this batch. It is filled in by itself after that.</p>}
         {preset.id && <p className="small quiet">This batch keeps the recipe it was made with, even if you have changed the recipe since.</p>}
         <TextField label="Note (optional)" value={note} onChange={setNote} />
     </EntryDialog>

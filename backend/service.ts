@@ -3,7 +3,7 @@ import { sameRate, type Use } from '../shared/engine.ts';
 import { mergeEdit } from '../shared/edit.ts';
 import { M, mulDiv } from '../shared/money.ts';
 import { nameKey } from '../shared/import/names.ts';
-import { orderFees, recipeMark, recipeUses, costRecipe, type MaterialLike, type RecipeLike } from '../shared/recipe.ts';
+import { canUse, finishUses, openUses, orderFees, recipeMark, recipeUses, usedOnly, type MaterialLike, type RecipeLike, type SavedUse } from '../shared/recipe.ts';
 import { toBase, unit } from '../shared/units.ts';
 import type { batchEdit, BatchIn, countIn, FeeIn, ImportIn, lumpIn, MaterialIn, materialEdit, moveEdit, moveIn, openingIn, purchaseEdit, PurchaseIn, RecipeIn, saleEdit, SaleIn, SalesImportIn } from '../shared/schema.ts';
 import type { Db, Row } from './db.ts';
@@ -22,6 +22,10 @@ const missing = (what: string) => new Oops(404, 'missing', `That ${what} isn't h
 
 /** Between an order's number and the place it sold, in the key an import leaves on a sale. */
 const PLACE = '\u001f';
+
+/** The same uses for another number of pieces. */
+const resize = (uses: SavedUse[], to: number, from: number): SavedUse[] =>
+  uses.map((u) => ('amount' in u ? { ...u, amount: mulDiv(u.amount, to, from) } : { item: u.item, qty: mulDiv(u.qty, to, from) })).filter((u) => 'amount' in u || u.qty > 0);
 
 /** Works on one shop. An id from another shop, such as the sample, is simply not found. */
 export class Service {
@@ -79,7 +83,7 @@ export class Service {
     if (m.price) this.addPrice(id, m.date ?? today, m.price.cost, m.price.qty);
     return id;
   }
-  editMaterial(id: number, m: z.infer<typeof materialEdit>, today: string): void {
+  editMaterial(id: number, m: z.infer<typeof materialEdit>, today: string): { filled: number } {
     const old = this.item(id, 'material');
     if (m.name !== undefined && nameKey(m.name) !== old.name_key) {
       const same = this.db.get("SELECT id FROM items WHERE shop_id = ? AND kind = 'material' AND name_key = ? AND id <> ?", this.shopId, nameKey(m.name), id);
@@ -105,6 +109,7 @@ export class Service {
         this.addPrice(id, m.date ?? today, m.price.cost, m.price.qty);
       }
     }
+    return { filled: m.density !== undefined || m.unit !== undefined ? this.finish() : 0 };
   }
   /** Bought, counted, thrown away, or used in a batch or a sale. */
   private onRecord(id: number): boolean {
@@ -144,11 +149,42 @@ export class Service {
     };
   }
   /** What a batch takes, written down with the record so later recipe edits never rewrite history. */
-  snap(r: Row, materials = this.materials()): { makes: number; uses: Use[]; incomplete?: boolean } {
+  snap(r: Row, materials = this.materials()): { makes: number; uses: SavedUse[]; incomplete?: boolean } {
     const like = this.like(r);
-    const uses = recipeUses(like, materials);
-    const bad = like.lines.length === 0 || costRecipe(like, materials).lines.some((l) => l.problem === 'units' || l.problem === 'weigh');
-    return { makes: r.makes * M, uses, ...(bad ? { incomplete: true } : {}) };
+    return { makes: r.makes * M, uses: [...recipeUses(like, materials), ...openUses(like, materials)], ...(canUse(like, materials) ? {} : { incomplete: true }) };
+  }
+  /** Batches and sale lines, outside a locked year, whose recipe was not finished when they were recorded and can be worked out now. */
+  private finishable(): { batches: { id: number; productId: number; uses: Use[] }[]; lines: { id: number; productId: number; snap: string }[] } {
+    const since = `${(lockedThrough(this.db, this.shopId) ?? 0) + 1}`.padStart(4, '0');
+    const batches = this.db.all('SELECT id, product_id, planned, uses FROM batches WHERE shop_id = ? AND deleted = 0 AND incomplete = 1 AND date >= ?', this.shopId, since);
+    const lines = this.db.all("SELECT l.id, l.item_id, l.snap FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND s.deleted = 0 AND l.item_id IS NOT NULL AND l.snap LIKE '%\"incomplete\":true%' AND s.date >= ?", this.shopId, since);
+    if (!batches.length && !lines.length) return { batches: [], lines: [] };
+    const materials = this.materials();
+    const recipes = new Map(this.db.all('SELECT * FROM recipes WHERE shop_id = ? AND deleted = 0', this.shopId).map((r) => [r.product_id as number, this.like(r)]));
+    return {
+      batches: batches.flatMap((b) => {
+        const uses = finishUses(JSON.parse(b.uses), b.planned * M, materials, recipes.get(b.product_id) ?? null);
+        return uses ? [{ id: b.id, productId: b.product_id, uses }] : [];
+      }),
+      lines: lines.flatMap((l) => {
+        const was = JSON.parse(l.snap) as { makes: number; uses: SavedUse[] };
+        const uses = finishUses(was.uses, was.makes, materials, recipes.get(l.item_id) ?? null);
+        return uses ? [{ id: l.id, productId: l.item_id, snap: JSON.stringify({ makes: was.makes, uses }) }] : [];
+      }),
+    };
+  }
+  /** How many records of each product wait to be worked out. Only an earlier version leaves any. */
+  unfinished(): Map<number, number> {
+    const n = new Map<number, number>(); const { batches, lines } = this.finishable();
+    for (const x of [...batches, ...lines]) n.set(x.productId, (n.get(x.productId) ?? 0) + 1);
+    return n;
+  }
+  /** Gives every record that waited for a weight or a unit its cost. Says how many there were. */
+  finish(): number {
+    const { batches, lines } = this.finishable();
+    for (const b of batches) this.db.run('UPDATE batches SET uses = ?, incomplete = 0 WHERE id = ?', JSON.stringify(b.uses), b.id);
+    for (const l of lines) this.db.run('UPDATE sale_lines SET snap = ? WHERE id = ?', l.snap, l.id);
+    return batches.length + lines.length;
   }
   private writeLines(recipeId: number, lines: RecipeIn['lines']): void {
     this.db.run('DELETE FROM recipe_lines WHERE recipe_id = ?', recipeId);
@@ -165,7 +201,7 @@ export class Service {
     this.writeLines(id, r.lines);
     return id;
   }
-  editRecipe(id: number, r: RecipeIn): void {
+  editRecipe(id: number, r: RecipeIn): { filled: number } {
     const old = this.recipe(id);
     const { name } = this.item(old.product_id);
     if (r.was !== undefined && r.was !== recipeMark({ ...this.like(old), name, feeId: old.fee_id, note: old.note })) {
@@ -177,6 +213,7 @@ export class Service {
     this.db.run('UPDATE items SET name = ?, name_key = ? WHERE id = ?', r.name, nameKey(r.name), old.product_id);
     this.db.run('UPDATE recipes SET makes = ?, waste = ?, minutes = ?, price = ?, postage = ?, fee_id = ?, note = ? WHERE id = ?', r.makes, r.waste, r.minutes, r.price, r.postage, r.feeId, r.note, id);
     this.writeLines(id, r.lines);
+    return { filled: this.finish() };
   }
   setPrice(id: number, price: number | null): void { this.recipe(id); this.db.run('UPDATE recipes SET price = ? WHERE id = ?', price, id); }
   removeRecipe(id: number): void {
@@ -188,10 +225,12 @@ export class Service {
     const r = this.one('recipes', id, 'recipe');
     this.db.run('UPDATE recipes SET deleted = 0 WHERE id = ?', id);
     this.db.run('UPDATE items SET archived = 0 WHERE id = ?', r.product_id);
+    this.finish();
   }
-  /** Takes the materials for sales that were recorded while an old version had this recipe paused. */
+  /** Takes the materials for sales that were recorded while an old version had this recipe paused or unfinished. */
   deductWaiting(id: number): void {
     const r = this.recipe(id);
+    this.finish();
     const rows = this.db.all("SELECT l.id, s.date FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND l.item_id = ? AND l.mode = 'none'", this.shopId, r.product_id);
     if (!rows.length) return;
     const locked = lockedThrough(this.db, this.shopId);
@@ -250,9 +289,9 @@ export class Service {
 
   // Batches
 
-  private batchUses(r: Row, planned: number): { uses: Use[]; incomplete: boolean } {
+  private batchUses(r: Row, planned: number): { uses: SavedUse[]; incomplete: boolean } {
     const s = this.snap(r);
-    return { uses: s.uses.map((u) => ({ item: u.item, qty: mulDiv(u.qty, planned, r.makes) })).filter((u) => u.qty > 0), incomplete: s.incomplete === true };
+    return { uses: resize(s.uses, planned, r.makes), incomplete: s.incomplete === true };
   }
   addBatch(b: BatchIn): number {
     this.openYear(b.date);
@@ -266,17 +305,17 @@ export class Service {
     this.openYear(old.date, b.date);
     const r = this.recipe(b.recipeId);
     const sameRecipe = r.product_id === old.product_id;
-    let uses = JSON.parse(old.uses) as Use[];
+    let uses = JSON.parse(old.uses) as SavedUse[];
     let incomplete = old.incomplete as number;
     if (!sameRecipe) { const s = this.batchUses(r, b.planned); uses = s.uses; incomplete = s.incomplete ? 1 : 0; }
-    else if (b.planned !== old.planned) uses = uses.map((u) => ({ item: u.item, qty: mulDiv(u.qty, b.planned, old.planned) }));
+    else if (b.planned !== old.planned) uses = resize(uses, b.planned, old.planned);
     this.db.run('UPDATE batches SET date = ?, product_id = ?, planned = ?, made = ?, uses = ?, incomplete = ?, note = ? WHERE id = ?', b.date, r.product_id, b.planned, b.made, JSON.stringify(uses), incomplete, b.note, id);
     return { kept };
   }
   batch(id: number) {
     const b = this.one('batches', id, 'batch', true);
     const r = this.db.get('SELECT id FROM recipes WHERE shop_id = ? AND product_id = ?', this.shopId, b.product_id);
-    return { id: b.id, date: b.date, recipeId: r?.id ?? null, productId: b.product_id, planned: b.planned, made: b.made, note: b.note, uses: JSON.parse(b.uses) as Use[] };
+    return { id: b.id, date: b.date, recipeId: r?.id ?? null, productId: b.product_id, planned: b.planned, made: b.made, note: b.note, uses: usedOnly(JSON.parse(b.uses)) };
   }
 
   // Sales
@@ -453,6 +492,7 @@ export class Service {
       throw new Oops(409, 'exists', 'That order has been imported again since, so there is nothing to bring back.');
     }
     this.db.run(`UPDATE ${table} SET deleted = ? WHERE id = ?`, deleted ? 1 : 0, id);
+    if (!deleted) this.finish();
   }
 
   // Year-end
@@ -467,7 +507,7 @@ export class Service {
     if (r.status === 'empty') throw new Oops(409, 'empty', `There is nothing recorded for ${year} yet.`);
     this.db.run('INSERT OR REPLACE INTO year_locks (shop_id, year, locked, snapshot) VALUES (?, ?, ?, ?)', this.shopId, year, today, JSON.stringify(r));
   }
-  unlock(year: number): void { this.db.run('DELETE FROM year_locks WHERE shop_id = ? AND year >= ?', this.shopId, year); }
+  unlock(year: number): void { this.db.run('DELETE FROM year_locks WHERE shop_id = ? AND year >= ?', this.shopId, year); this.finish(); }
 
   // Spreadsheet import
 
@@ -518,6 +558,7 @@ export class Service {
     const moves = lines.length ? this.addCounts({ date: input.date, lines }) : [];
     const importId = this.db.insert('imports', { shop_id: this.shopId, kind: 'recipes', date: input.date, detail: JSON.stringify({ items, recipes, notes, fees, moves, columns: Object.keys(input.columns ?? {}) }) });
     for (const [print, columns] of Object.entries(input.columns ?? {})) this.keepColumns(print, columns);
+    this.finish();
     return { importId, recipes, counted: moves.length, kept };
   }
   private note(itemId: number, date: string, price: { cost: number; qty: number }): number {

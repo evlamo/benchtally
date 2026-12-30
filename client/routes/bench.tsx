@@ -31,6 +31,7 @@ export function Bench() {
   if (s.unmatched) todo.push({ key: 'u', text: `${count(s.unmatched, 'sold item')} not matched to a recipe`, detail: 'Their cost is missing until you match them.', to: '/sales?show=unmatched' });
   for (const v of views) {
     if (v.recipe.waiting) todo.push({ key: `w${v.recipe.id}`, text: `${count(v.recipe.waiting, 'sale')} of ${v.recipe.name} with no cost`, detail: 'Take their materials off the shelf.', to: `/recipes/${v.recipe.id}` });
+    else if (v.recipe.unfinished) todo.push({ key: `f${v.recipe.id}`, text: `${count(v.recipe.unfinished, 'record')} of ${v.recipe.name} with part of the cost missing`, detail: 'The recipe is finished now, so they can be worked out.', to: `/recipes/${v.recipe.id}` });
     else if (v.problems.length) todo.push({ key: `p${v.recipe.id}`, text: v.recipe.name, detail: v.problems[0]!, to: `/recipes/${v.recipe.id}` });
   }
 

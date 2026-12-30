@@ -98,6 +98,49 @@ export function recipeUses(recipe: RecipeLike, materials: Map<number, MaterialLi
   return [...totals].map(([item, qty]) => ({ item, qty }));
 }
 
+/**
+ * A recipe line nobody could work out when it was recorded, kept beside what was used so it can be filled in later. Its quantity is 0,
+ * so an earlier version reads it as nothing used. `item` comes last because Service.onRecord looks for one that has something after it.
+ */
+export interface OpenUse { qty: 0; amount: number; unit: string; waste: number; item: number }
+export type SavedUse = Use | OpenUse;
+const isOpen = (u: SavedUse): u is OpenUse => u.qty === 0 && 'amount' in u;
+export const usedOnly = (uses: SavedUse[]): Use[] => uses.filter((u) => !isOpen(u)).map(({ item, qty }) => ({ item, qty }));
+
+export function openUses(recipe: RecipeLike, materials: Map<number, MaterialLike>): OpenUse[] {
+  return costRecipe(recipe, materials).lines.flatMap(({ line, problem }) =>
+    problem === 'units' || problem === 'weigh' ? [{ qty: 0 as const, amount: line.amount, unit: line.unit, waste: recipe.waste, item: line.itemId }] : []);
+}
+/** True when every line can be turned into an amount off the shelf. Prices are another matter: those fill in by themselves. */
+export const canUse = (recipe: RecipeLike, materials: Map<number, MaterialLike>): boolean => recipe.lines.length > 0 && !openUses(recipe, materials).length;
+
+/**
+ * Fills in what was missing when a batch or a sale was recorded, for `size` pieces, or gives null while something still is.
+ * What is known to have been used stays. A line that can be worked out now is taken as it read then. Only when it cannot,
+ * the recipe as it is now says how much it was.
+ */
+export function finishUses(saved: SavedUse[], size: number, materials: Map<number, MaterialLike>, now: RecipeLike | null): Use[] | null {
+  const uses = new Map(usedOnly(saved).map((u) => [u.item, u.qty]));
+  const open = saved.filter(isOpen);
+  const stuck: OpenUse[] = [];
+  for (const u of open) {
+    const material = materials.get(u.item);
+    const got = material ? lineQty({ itemId: u.item, amount: u.amount, unit: u.unit }, material) : { problem: 'units' };
+    if ('problem' in got) { stuck.push(u); continue; }
+    uses.set(u.item, (uses.get(u.item) ?? 0) + (material!.dim === 'count' ? got.qty : withWaste(got.qty, u.waste)));
+  }
+  if (open.length && !stuck.length) return asUses(uses);
+  if (!now || !canUse(now, materials)) return null;
+  const today = new Map(recipeUses(now, materials).map((u) => [u.item, mulDiv(u.qty, size, now.makes * M)]));
+  // Something else took its place, or an earlier version did not write down what was missing.
+  const all = !open.length || stuck.some((u) => !today.has(u.item));
+  const mixed = new Set(now.lines.filter((l) => unit(l.unit).dim !== materials.get(l.itemId)?.dim).map((l) => l.itemId));
+  for (const u of stuck) { const qty = today.get(u.item); if (qty !== undefined) uses.set(u.item, qty); }
+  if (all) for (const [item, qty] of today) if (!uses.has(item) || (!open.length && mixed.has(item))) uses.set(item, qty);
+  return asUses(uses);
+}
+const asUses = (m: Map<number, number>): Use[] => [...m].filter(([, qty]) => qty > 0).map(([item, qty]) => ({ item, qty }));
+
 export interface Pay {
   materials: number;
   fees: number;

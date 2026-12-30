@@ -57,8 +57,8 @@ export function exportFile(db: Db, shopId: number, file: FileName, today: string
     case 'batches':
       return toCsv([...head, ['Date', 'Product', 'Planned', 'Made', 'Batch cost', 'Cost each', 'Note'],
         ...db.all('SELECT * FROM batches WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).filter((b) => inYear(b.date)).map((b): CellOut[] => {
-          const c = loaded.result.costs.get(`b${b.id}`)?.cost ?? 0;
-          return [b.date, byId.get(b.product_id)?.name ?? '', b.planned, b.made, cash(c), b.made ? fine(c / b.made) : '', b.note];
+          const { cost: c, missing } = loaded.result.costs.get(`b${b.id}`) ?? { cost: 0, missing: true };
+          return [b.date, byId.get(b.product_id)?.name ?? '', b.planned, b.made, missing ? 'missing' : cash(c), !b.made ? '' : missing ? 'missing' : fine(c / b.made), b.note];
         })]);
     case 'sales': {
       const lines = linesBySale(db, shopId);
@@ -109,12 +109,15 @@ export function exportAll(db: Db, shopId: number) {
   const items = itemsOut(db, shopId, loaded.result);
   const byId = new Map(items.map((i) => [i.id, i]));
   const lines = linesBySale(db, shopId);
+  // What a sale was made with, for the ones that were recorded before their recipe was finished.
+  const unfinished = new Map(db.all(`SELECT id, snap FROM sale_lines WHERE shop_id = ? AND snap LIKE '%"incomplete":true%'`, shopId).map((l) => [l.id as number, JSON.parse(l.snap)]));
   const table = (t: string) => db.all(`SELECT * FROM ${t} WHERE shop_id = ?`, shopId).map(({ shop_id: _, ...r }) => r);
   return {
     about: 'Everything Benchtally holds for this shop. Money is in millionths of the currency unit. Quantities are in millionths of a gram, millilitre, metre or piece.',
     exported: new Date().toISOString(), shop: { name, currency, units, hourly, autoMake: auto_make === 1, recordsStart: records_start },
     items, recipes: recipesOut(db, shopId),
-    sales: db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).map((s) => saleOut(s, lines.get(s.id) ?? [], loaded, byId)),
+    sales: db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).map((s) => saleOut(s, lines.get(s.id) ?? [], loaded, byId))
+      .map((s) => ({ ...s, lines: s.lines.map((l) => (unfinished.has(l.id) ? { ...l, unfinished: unfinished.get(l.id) } : l)) })),
     purchases: table('purchases').filter((r) => !r.deleted), purchaseLines: table('purchase_lines'), batches: table('batches').filter((r) => !r.deleted).map((b) => ({ ...b, uses: JSON.parse(b.uses) })),
     shelfEntries: table('moves').filter((r) => !r.deleted), prices: table('price_notes'), fees: table('fee_sets'), yearTotals: table('lumps'), listingNames: table('listing_names'), lockedYears: table('year_locks').map((l) => ({ year: l.year, locked: l.locked })),
   };

@@ -41,6 +41,8 @@ export interface Recipe {
   lines: RecipeLine[];
   /** Sales an old version recorded without taking materials. */
   waiting: number;
+  /** Batches and sales an old version recorded before this recipe was finished, that can be worked out now. */
+  unfinished: number;
 }
 
 export interface Shop {
@@ -90,6 +92,8 @@ export interface HistoryRow {
   title: string;
   detail: string;
   amount: number | null;
+  /** The amount is only part of what it cost. */
+  missing?: boolean;
   type?: string;
 }
 

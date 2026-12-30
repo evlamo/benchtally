@@ -81,6 +81,7 @@ function Detail({ recipe }: { recipe: Recipe }) {
   const v = viewRecipe(recipe, s, s.byId);
   const product = s.byId.get(recipe.productId);
   const takeOff = () => save.run(async (key) => { await api.send('POST', `/recipes/${recipe.id}/deduct`, {}, key); await s.refresh(); toast('Materials for those sales are off the shelf.'); });
+  const workOut = () => save.run(async (key) => { await api.send('POST', `/recipes/${recipe.id}/deduct`, {}, key); await s.refresh(); toast('Those records have their full cost now.'); });
   const remove = () => save.run(async (key) => {
     await api.send('DELETE', `/recipes/${recipe.id}`, {}, key);
     await go('/recipes'); await s.refresh();
@@ -93,6 +94,7 @@ function Detail({ recipe }: { recipe: Recipe }) {
     <Page title={recipe.name} actions={<><button type="button" className="btn plain" onClick={() => setEdit(true)}>Edit recipe</button><Link className="btn plain" to={`/recipes/new?from=${recipe.id}`}>Copy recipe</Link><button type="button" className="btn plain" onClick={() => open.open('batch', { recipeId: recipe.id })}>Made a batch</button></>}>
       {unsaved && <div className="note between"><span>You changed this recipe and didn't save it.</span><span className="row"><button type="button" className="btn small" onClick={() => setEdit(true)}>Carry on</button><button type="button" className="link" onClick={() => { dropDraft(s.shop.mark, recipe.id); redraw((n) => n + 1); }}>Throw the changes away</button></span></div>}
       {recipe.waiting > 0 && <div className="note between"><span>{count(recipe.waiting, 'sale was', 'sales were')} recorded with no materials taken off, so the cost is missing.</span><button type="button" className="btn small" disabled={save.busy} onClick={takeOff}>Take them off now</button></div>}
+      {recipe.waiting === 0 && recipe.unfinished > 0 && <div className="note between"><span>{count(recipe.unfinished, 'record was', 'records were')} saved before this recipe was finished, so part of the cost is missing.</span><button type="button" className="btn small" disabled={save.busy} onClick={workOut}>Work them out now</button></div>}
       <SaveError error={save.error} />
       <div className="split">
         <div className="stack-l">
@@ -233,7 +235,7 @@ function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDo
       const amount = inField(l.amount);
       return itemId && amount && amount > 0 && l.unit ? [{ key: l.key, id: 0, itemId, amount, unit: l.unit }] : [];
     });
-    const r: Recipe = { id: 0, productId: 0, name, makes: Math.max(0, Math.floor(Number(makes)) || 0), waste: Math.round((inField(waste) ?? 0) / 100), minutes: inField(minutes), price: price.trim() ? inField(price) : null, postage: inField(postage) ?? 0, feeId: fee ? Number(fee) : null, note, lines: drafted, waiting: 0 };
+    const r: Recipe = { id: 0, productId: 0, name, makes: Math.max(0, Math.floor(Number(makes)) || 0), waste: Math.round((inField(waste) ?? 0) / 100), minutes: inField(minutes), price: price.trim() ? inField(price) : null, postage: inField(postage) ?? 0, feeId: fee ? Number(fee) : null, note, lines: drafted, waiting: 0, unfinished: 0 };
     return { view: viewRecipe(r, s, byId), byId, keys: drafted.map((l) => l.key) };
   }, [lines, name, makes, waste, minutes, price, postage, fee, note, s]);
   const costOf = (key: number) => { const i = draft.keys.indexOf(key); return i < 0 ? null : draft.view.costing.lines[i]!; };
@@ -387,16 +389,23 @@ function NewerDialog({ began, mine, newer, onClose, onDrop, onSave }: { began: F
   );
 }
 
+/** Records that waited for this and have their full cost now. */
+const filledText = (n: number | undefined) => (n ? ` ${count(n, 'earlier record has its', 'earlier records have their')} full cost now.` : '');
+
 export function WeighDialog({ item, onClose }: { item: Item; onClose: () => void }) {
   const s = useShop();
   const save = useSave();
+  const toast = useToast();
   const [w, setW] = useState(''); const [wu, setWu] = useState('g'); const [vol, setVol] = useState('tbsp');
   const { errors, refuse } = useErrors();
   const go = (e: React.FormEvent) => {
     e.preventDefault();
     const n = readNumber(w, 'the weight', { min: 1 });
     if (refuse(n.error ? { w: n.error } : {})) return;
-    void save.run(async (key) => { await api.send('PATCH', `/materials/${item.id}`, { density: { weight: toBase(n.value!, wu), volume: toBase(M, vol) } }, key); await s.refresh(); onClose(); });
+    void save.run(async (key) => {
+      const r = await api.send<{ filled: number }>('PATCH', `/materials/${item.id}`, { density: { weight: toBase(n.value!, wu), volume: toBase(M, vol) } }, key);
+      await s.refresh(); onClose(); toast(`Weight saved.${filledText(r.filled)}`);
+    });
   };
   return (
     <Dialog title={`How heavy is ${item.name}?`} onClose={onClose} foot={<><button type="submit" form="weigh" className="btn" disabled={save.busy}>Save weight</button><button type="button" className="btn plain" onClick={onClose}>Cancel</button></>}>

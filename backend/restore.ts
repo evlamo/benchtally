@@ -88,17 +88,23 @@ function openJson(bytes: Uint8Array): Opened {
         (x.lines as Row[]).forEach((l, pos) => {
           const uses = (l.uses as Row[] ?? []).map((u) => ({ item: materials.get(u.name), qty: u.qty }));
           const known = l.made > 0 && uses.length > 0 && uses.every((u) => u.item !== undefined);
-          const snap = l.itemId === null ? null : known ? JSON.stringify({ makes: l.made * M, uses }) : usual(l.itemId);
+          const snap = l.itemId === null ? null : l.unfinished ? JSON.stringify(l.unfinished) : known ? JSON.stringify({ makes: l.made * M, uses }) : usual(l.itemId);
           const waits = l.waiting === true || l.paused === true;
           put('sale_lines', { sale_id: x.id, item_id: l.itemId, label: l.label, qty: l.qty, price: l.price, pos, mode: l.itemId === null || waits ? 'none' : snap && s.autoMake !== false ? 'auto' : 'stock', snap: waits ? null : snap });
         });
       }
       db.run('UPDATE shops SET seq = ?', seq);
     });
-    const { costs } = load(db, 1).result;
     let changed = 0;
-    const lines = db.all('SELECT id, sale_id, pos FROM sale_lines ORDER BY sale_id, pos');
+    const lines = db.all('SELECT id, sale_id, pos, snap FROM sale_lines ORDER BY sale_id, pos');
     const byPlace = new Map(lines.map((l) => [`${l.sale_id}:${l.pos}`, l.id as number]));
+    // A file from before 1.1 says that a cost was missing, not why. One that would look known here gets its mark back.
+    const first = load(db, 1, true).result.costs; const saved = new Map(lines.map((l) => [l.id as number, l.snap as string | null]));
+    for (const x of list('sales')) (x.lines as Row[]).forEach((l, pos) => {
+      const id = byPlace.get(`${x.id}:${pos}`)!; const snap = saved.get(id);
+      if (l.missing === true && snap && !first.get(`s${id}`)?.missing) db.run('UPDATE sale_lines SET snap = ? WHERE id = ?', JSON.stringify({ ...JSON.parse(snap), incomplete: true }), id);
+    });
+    const { costs } = load(db, 1, true).result;
     for (const x of list('sales')) {
       const now = (x.lines as Row[]).reduce((a, _, pos) => a + (costs.get(`s${byPlace.get(`${x.id}:${pos}`)}`)?.cost ?? 0), 0);
       if (Math.abs(now - x.cost) >= 10_000) changed++;

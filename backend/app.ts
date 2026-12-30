@@ -121,7 +121,7 @@ export function createApp(db: Db): Hono {
   api.get('/state', (c) => {
     const mark = said(c);
     const shop = mark && mark !== NONE ? need(c).shop : own();
-    return c.json(shop ? stateOut(db, shop) : { none: true });
+    return c.json(shop ? stateOut(db, shop, new Service(db, shop.id).unfinished()) : { none: true });
   });
   // These four are how a tab gets into a shop and out of it. Each answers with the mark of the shop the tab is in now.
   const inside = (c: Context, shop = own()) => c.json({ ok: true, shop: shop?.mark ?? null });

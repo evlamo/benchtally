@@ -146,7 +146,7 @@ export function History() {
             const what = r.kind === 'move' ? MOVE_NAMES[r.type ?? ''] ?? 'Shelf' : KIND[r.kind]!;
             return (
               <li key={`${r.kind}${r.id}`} style={{ padding: '10px 16px', display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: '0 16px' }}>
-                <span className="wrap-any"><span className="quiet">{what}</span> <span className="strong">{r.title}</span></span><span className="num right">{r.amount === null ? '' : s.$(r.amount, r.kind === 'price')}</span>
+                <span className="wrap-any"><span className="quiet">{what}</span> <span className="strong">{r.title}</span></span><span className="num right">{r.missing ? 'Cost missing' : r.amount === null ? '' : s.$(r.amount, r.kind === 'price')}</span>
                 <span className="small quiet">{dayText(r.date, true)}, {r.detail}</span>
                 {r.kind !== 'price' && <span className="row" style={{ justifyContent: 'flex-end' }}>
                   <button type="button" className="link small" aria-label={`Edit ${what} ${r.title}, ${dayText(r.date)}`} onClick={() => open.open(r.kind as 'sale', { id: r.id })}>Edit</button>
