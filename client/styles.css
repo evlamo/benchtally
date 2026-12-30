@@ -295,7 +295,7 @@ dialog { scroll-padding: 76px 0 92px; }
 /* Recipe list: on a phone the pay sits on its own line, so every row reads the same way */
 .recline { display: grid; gap: 2px; }
 @media (min-width: 640px) { .recline { display: flex; justify-content: space-between; gap: 16px; } }
-@media (max-width: 639px) { th, td { padding: 8px 6px; } th:first-child, td:first-child { padding-left: 0; } th:last-child, td:last-child { padding-right: 0; } .flush th:first-child, .flush td:first-child { padding-left: 16px; } .flush th:last-child, .flush td:last-child { padding-right: 16px; } .grid-table th, .grid-table td { padding: 0; } tbody th.wrap-any { overflow-wrap: break-word; } }
+@media (max-width: 639px) { th, td { padding: 8px 6px; } td.right.num + td.right.num { padding-left: 16px; } th:first-child, td:first-child { padding-left: 0; } th:last-child, td:last-child { padding-right: 0; } .flush th:first-child, .flush td:first-child { padding-left: 16px; } .flush th:last-child, .flush td:last-child { padding-right: 16px; } .grid-table th, .grid-table td { padding: 0; } tbody th.wrap-any { overflow-wrap: break-word; } }
 /* Orders to add. On a phone each one is a block: items and the amount paid, then the date and the fee, then the order and the postage. */
 @media (max-width: 719px) {
   .orders, .orders :is(thead, tbody) { display: block; } .orders tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--rule); } .orders tbody tr:last-child { border-bottom: 0; }
