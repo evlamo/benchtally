@@ -29,6 +29,7 @@ Nothing is saved until you say it is right, so you can try things.
 | "That file has formulas with no saved results" | Open it in your spreadsheet, save it, and choose it again. Or paste the cells. |
 | An old `.xls` file won't read | Save it as `.xlsx` or CSV. |
 | Over 5,000 rows, 2 MB or 15 MB | Copy only the cells you need. |
+| "Only the first 60 are read" | The workbook has more tabs. Copy the cells of the ones it names. |
 
 Still stuck? The import page has an empty sheet you can download and fill in.
 
@@ -49,6 +50,8 @@ If a layout keeps failing, [open an issue](https://github.com/evlamo/benchtally/
 **Something is below zero.** More left the shelf than arrived. Record the missing purchase or batch with its real date, or count it.
 
 **A sale has no cost.** It isn't matched to a recipe, that recipe isn't finished, or it came from a batch made while the recipe wasn't finished. Open **Sales** and choose **Not matched to a recipe** or **Cost missing**. Once you give the missing price, weight or unit, the sales and batches that waited for it get their cost by themselves. A locked year stays as it is until you unlock it.
+
+**"Entries are from before the first day of your records."** An earlier version saved them without asking, and your starting stock is left out of what they cost. Open **Settings** and set **Records start on** to the day of the oldest one, or earlier. Bench names that day.
 
 **The year moved after I added something old.** Late entries change what came after. Lock a year once it is filed.
 

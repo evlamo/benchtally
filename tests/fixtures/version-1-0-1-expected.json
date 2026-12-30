@@ -1,0 +1,108 @@
+{
+ "items": [
+  {
+   "name": "Fig candle",
+   "onHand": 9000000,
+   "value": 21747432
+  },
+  {
+   "name": "Jar",
+   "onHand": 49000000,
+   "value": 39491213
+  },
+  {
+   "name": "Pine candle",
+   "onHand": 0,
+   "value": 0
+  },
+  {
+   "name": "Soy wax",
+   "onHand": 7903847046,
+   "value": 54172448
+  }
+ ],
+ "recipes": [
+  "Fig candle",
+  "Pine candle"
+ ],
+ "sales": [
+  {
+   "date": "2026-03-01",
+   "fee": 0,
+   "cost": 7000000,
+   "kept": 37000000,
+   "missing": false
+  },
+  {
+   "date": "2026-02-14",
+   "fee": 7420000,
+   "cost": 9670000,
+   "kept": 49910000,
+   "missing": false
+  },
+  {
+   "date": "2025-12-06",
+   "fee": 0,
+   "cost": 4250000,
+   "kept": 39750000,
+   "missing": false
+  },
+  {
+   "date": "2025-04-01",
+   "fee": 5980000,
+   "cost": 6860000,
+   "kept": 37060000,
+   "missing": false
+  }
+ ],
+ "years": {
+  "2025": {
+   "locked": "2026-06-15",
+   "sum": {
+    "year": 2025,
+    "start": 58000000,
+    "purchases": 0,
+    "personal": 0,
+    "end": 46890000,
+    "unrecorded": 0,
+    "cost": 11110000,
+    "other": {
+     "sold": 11110000,
+     "waste": 0,
+     "gift": 0,
+     "countDiff": 0,
+     "late": 0,
+     "lumps": 0,
+     "rounding": 0,
+     "cost": 11110000
+    },
+    "lumps": {},
+    "matches": true
+   }
+  },
+  "2026": {
+   "locked": null,
+   "sum": {
+    "year": 2026,
+    "start": 46890000,
+    "purchases": 87600000,
+    "personal": 0,
+    "end": 115410000,
+    "unrecorded": 0,
+    "cost": 19080000,
+    "other": {
+     "sold": 16660000,
+     "waste": 0,
+     "gift": 2420000,
+     "countDiff": 0,
+     "late": 0,
+     "lumps": 0,
+     "rounding": 0,
+     "cost": 19080000
+    },
+    "lumps": {},
+    "matches": true
+   }
+  }
+ }
+}

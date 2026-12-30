@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { M, money, mulDiv, plain } from '../../shared/money.ts';
 import { nameKey } from '../../shared/import/names.ts';
-import { costRecipe, payFor, type MaterialLike } from '../../shared/recipe.ts';
+import { costRecipe, listed, payFor, type MaterialLike } from '../../shared/recipe.ts';
 import { isUnit, toBase, unit, unitName } from '../../shared/units.ts';
 import { api, today } from '../api.ts';
 import { Pub } from '../parts/pub.tsx';
@@ -15,7 +15,10 @@ interface Line { name: string; amount: string; unit: string; cost: string; size:
 interface Calc { name: string; makes: string; minutes: string; price: string; postage: string; pct: string; order: string; item: string; hourly: string; lines: Line[] }
 
 const line = (name: string, amount: string, u: string, cost: string, size: string, per: string): Line => ({ name, amount, unit: u, cost, size, per });
-const base = { postage: '', pct: '9.5', order: '0.25', item: '0.20', hourly: '20' };
+// No fees are chosen for the maker, the same as in a recipe typed by hand: made-up rates would end up in their sales.
+const base = { postage: '', pct: '', order: '', item: '', hourly: '20' };
+/** What a new shop counts an hour for, until the maker says otherwise (backend/db.ts). */
+const START_HOURLY = 20 * M;
 
 const CRAFTS: Record<string, { title: string; intro: string; calc: Calc; story: [string, string][] }> = {
   '': {
@@ -134,6 +137,7 @@ function Sheet({ craft }: { craft: string }) {
     ...(out.pay ? [{ label: 'Selling fees', work: `${c.pct || 0}% of ${money(out.recipe.price!)} + $${c.order || 0} + $${c.item || 0}`, value: money(out.pay.fees) }, { label: `${keptWord(out.pay.kept)}, before your time`, value: money(Math.abs(out.pay.kept)), strong: true }] : []),
     ...(out.pay?.perHour != null ? [{ label: 'Pay per hour', work: `${money(out.pay.kept)} x 60 / ${plain(out.pay.minutesEach!, 2)} minutes each`, value: money(out.pay.perHour), strong: true }] : []),
   ];
+  const fees = [out.fee.pct && `${plain(out.fee.pct * 100, 4)}% of the price`, out.fee.perOrder && `${money(out.fee.perOrder)} an order`, out.fee.perItem && `${money(out.fee.perItem)} an item`].filter((x) => typeof x === 'string');
   const share = async () => {
     const b = pack(c); const url = `${location.origin}${import.meta.env.BASE_URL}calculator${craft ? `/${craft}` : ''}#b=${b}`;
     history.replaceState(history.state, '', url); setLink(url);
@@ -141,7 +145,10 @@ function Sheet({ craft }: { craft: string }) {
   };
   const keep = () => save.run(async (key) => {
     const s = await mine();
-    if (!s.recipes.length) await api.send('PATCH', '/shop', { hourly: out.hourly });
+    // A rate the maker chose in Settings stays. The one every shop starts with gives way to the one typed here.
+    const mineRate = s.shop.hourly !== START_HOURLY || s.recipes.length > 0; const other = out.hourly !== s.shop.hourly;
+    if (!mineRate && other) await api.send('PATCH', '/shop', { hourly: out.hourly });
+    const time = !other ? '' : mineRate ? ` Your time counts at ${money(s.shop.hourly, s.shop.currency)} an hour, as in Settings.` : ` Your time now counts at ${money(out.hourly, s.shop.currency)} an hour in Settings.`;
     const mats = new Map<string, { key: string; name: string; unit: string; price: { cost: number; qty: number } | null; density: null }>();
     const lines = c.lines.flatMap((l, i) => {
       const amount = inField(l.amount); if (!amount) return [];
@@ -149,12 +156,16 @@ function Sheet({ craft }: { craft: string }) {
       if (!mats.has(k)) mats.set(k, { key: k, name, unit: l.per, price: out.materials.get(i)!.price, density: null });
       return [{ key: k, amount, unit: l.unit }];
     });
-    const r = await api.send<{ recipes: number[]; kept: string[] }>('POST', '/imports/recipes', { date: today(), materials: [...mats.values()], recipes: [{ name: c.name.trim() || 'My product', makes: Math.max(1, out.recipe.makes), minutes: out.recipe.minutes, price: out.recipe.price, postage: out.recipe.postage, fee: { name: 'From the calculator', ...out.fee }, lines }] }, key);
+    const r = await api.send<{ recipes: number[]; kept: string[] }>('POST', '/imports/recipes', { date: today(), materials: [...mats.values()], recipes: [{ name: c.name.trim() || 'My product', makes: Math.max(1, out.recipe.makes), minutes: out.recipe.minutes, price: out.recipe.price, postage: out.recipe.postage, ...(fees.length ? { fee: { name: 'From the calculator', ...out.fee } } : {}), lines }] }, key);
     await refresh();
+    const usual = fees.length ? undefined : s.fees.find((f) => f.isDefault); const taken = usual ? ` It uses your usual fees, ${usual.name}.` : '';
     const own = r.kept.length ? ` It uses the price your shop already had for ${r.kept.slice(0, 3).join(', ')}${r.kept.length > 3 ? ' and more' : ''}.` : '';
     await go(`/recipes/${r.recipes[0]}`);
-    toast(`Recipe saved.${own}`);
+    toast(`Recipe saved.${time}${taken}${own}`);
   });
+  // The rates stand beside the result, not only behind a fold: they are part of the number.
+  const rates = useRef<HTMLDetailsElement>(null);
+  const change = () => { rates.current!.open = true; rates.current!.querySelector('input')!.focus(); };
   const usable = out.costing.lines.length > 0 && !badMakes;
   return (
     <Pub><div className="stack-l">
@@ -172,13 +183,14 @@ function Sheet({ craft }: { craft: string }) {
               </fieldset>))}
             <div className="no-print"><button type="button" className="btn plain small" disabled={c.lines.length >= 60} onClick={() => set({ lines: [...c.lines, line('', '', c.lines.at(-1)?.unit ?? 'oz', '', '', c.lines.at(-1)?.per ?? 'lb')] })}>Add a material</button></div>
           </section>
-          <details className="sheet"><summary className="strong" style={{ cursor: 'pointer', minHeight: 44, padding: '8px 0' }}>Fees, postage and your hourly rate</summary><div className="fields" style={{ marginTop: 16 }}><NumField label="Percent of the price" after="%" value={c.pct} onChange={(v) => set({ pct: v })} hint="An example. Check your own fees" /><MoneyField currency="USD" label="For each order" value={c.order} onChange={(v) => set({ order: v })} /><MoneyField currency="USD" label="For each item" value={c.item} onChange={(v) => set({ item: v })} /><MoneyField currency="USD" label="Postage you pay" value={c.postage} onChange={(v) => set({ postage: v })} /><MoneyField currency="USD" label="Your time, per hour" value={c.hourly} onChange={(v) => set({ hourly: v })} /></div></details>
+          <details className="sheet" ref={rates}><summary className="strong" style={{ cursor: 'pointer', minHeight: 44, padding: '8px 0' }}>Fees, postage and your hourly rate</summary><div className="fields" style={{ marginTop: 16 }}><NumField label="Percent of the price" after="%" value={c.pct} onChange={(v) => set({ pct: v })} hint="What the place you sell takes" /><MoneyField currency="USD" label="For each order" value={c.order} onChange={(v) => set({ order: v })} /><MoneyField currency="USD" label="For each item" value={c.item} onChange={(v) => set({ item: v })} /><MoneyField currency="USD" label="Postage you pay" value={c.postage} onChange={(v) => set({ postage: v })} /><MoneyField currency="USD" label="Your time, per hour" value={c.hourly} onChange={(v) => set({ hourly: v })} /></div></details>
         </div>
         <div className="stack sticky">
           <section className="sheet stack" aria-labelledby="res"><div className="between"><h2 id="res" className="wrap-any">{c.name || 'My product'}</h2><MathButton title="How this was worked out" steps={steps} text="Show the math" /></div>
             <dl className="stats"><div><dt>One batch</dt><dd data-testid="calc-batch">{batch}</dd></div><div><dt>Each</dt><dd data-testid="calc-each">{each}</dd></div><div><dt>Pay per hour</dt><dd className={out.pay?.perHour != null && out.pay.perHour < 0 ? 'loss' : ''} data-testid="calc-hour">{part ? 'Not finished' : out.pay?.perHour != null && !badMakes ? money(out.pay.perHour) : 'Add your time'}</dd></div></dl>
             {part && <p className="note small">{out.costing.batch > 0 ? `${money(out.costing.batch)} for one batch so far. ` : ''}A material still needs an amount, a pack price or a pack size.</p>}
-            {!badMakes && <Tape data={{ price: out.recipe.price, materials: out.costing.each, part, fees: (out.sums?.fees ?? 0) + out.recipe.postage, time: out.sums?.time ?? null, currency: 'USD' }} />}
+            {!badMakes && <Tape data={{ price: out.recipe.price, materials: out.costing.each, part, fees: (out.sums?.fees ?? 0) + out.recipe.postage, time: out.sums?.time ?? null, hourly: out.hourly, currency: 'USD' }} />}
+            <p className="small" data-testid="calc-fees">{fees.length ? `Selling fees: ${listed(fees)}.` : 'No selling fees are counted.'}{out.recipe.postage ? ` Postage: ${money(out.recipe.postage)}.` : ''} Your time counts at {money(out.hourly)} an hour. <button type="button" className="link no-print" onClick={change}>Change these</button></p>
           </section>
           <div className="row no-print"><button type="button" className="btn" disabled={save.busy || !usable} onClick={keep}>Save as a recipe</button><button type="button" className="btn plain" onClick={share}>Copy a link</button><button type="button" className="btn plain" onClick={() => window.print()}>Print</button></div>
           <Said />

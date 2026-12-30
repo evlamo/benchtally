@@ -139,6 +139,7 @@ export function History() {
   useEffect(fetchRows, [fetchRows, s.items]);
   return (
     <Page title="History" record={rows?.length !== 0 || type !== ''}>
+      <p className="quiet measure">Batches, sales, purchases and shelf entries can be changed here.</p>
       <div style={{ maxWidth: 280 }}><SelectField label="Show" value={type} onChange={(v) => { setAt(0); setParams(v ? { type: v } : {}, { replace: true }); }}><option value="">Everything</option><option value="batch">Batches</option><option value="sale">Sales</option><option value="purchase">Purchases</option><option value="move">Counts, waste, gifts, personal use</option><option value="price">Prices set</option></SelectField></div>
       {fail ? <LoadError message={fail} retry={fetchRows} /> : !rows ? <Loading /> : !rows.length ? <Empty action={<button type="button" className="btn yellow" onClick={() => open.menu()}>Record something</button>}>Nothing here yet. Batches, sales, purchases and counts all land here, newest first.</Empty> : (
         <section className="sheet flush" aria-label="History"><ul className="rows" data-testid="history-list">

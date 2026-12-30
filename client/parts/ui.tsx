@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
+import { longDay } from '../../shared/edit.ts';
 import { CURRENCIES, parseMoney, parseNumber, plain, type Currency } from '../../shared/money.ts';
 import { UNITS, unitsOf, type Dim } from '../../shared/units.ts';
 import { ApiFail, isGone, newKey } from '../api.ts';
@@ -237,7 +238,7 @@ export function useSave() {
     if (running.current) return undefined;
     running.current = true; setBusy(true); setError(null);
     try { const out = await fn(key.current); key.current = newKey(); return out; }
-    catch (e) { setError(e instanceof ApiFail ? e : new ApiFail('client', "That didn't work. Your numbers are still here. Try again.")); return undefined; }
+    catch (e) { setError(e instanceof ApiFail ? e : new ApiFail('client', navigator.onLine ? "That didn't work. Your numbers are still here. Try again." : 'You are offline. Your numbers are still here. Connect to the internet, then try again.')); return undefined; }
     finally { running.current = false; setBusy(false); }
   }, []);
   return { busy, error, run, setError };
@@ -247,6 +248,17 @@ export function SaveError({ error }: { error: ApiFail | null }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) ref.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
   return <div role="alert" className="alert" ref={ref}>{error && (isGone(error) ? <div className="note stack-s"><p>{error.message}</p><div><MoveOn /></div></div> : <p className="note bad">{error.message}</p>)}</div>;
+}
+/** Asks before an entry from before the first day of records is saved. The answer comes from `Service.fromStart`, with the day to move to in `field`. */
+export function EarlyNote({ early }: { early: ApiFail }) {
+  const ref = useRef<HTMLDivElement>(null); const id = useId(); const day = dayText(early.field!);
+  useLayoutEffect(() => { ref.current!.scrollIntoView({ block: 'nearest' }); ref.current!.focus({ preventScroll: true }); }, [early]);
+  return (
+    <div className="note stack-s" ref={ref} role="group" tabIndex={-1} aria-labelledby={`${id}-h`} aria-describedby={`${id}-p`} data-testid="early">
+      <p className="strong" id={`${id}-h`}>{early.message}</p>
+      <p id={`${id}-p`}>This goes back to {day}. Starting stock counts from the first day of your records, so the cost would be worked out as if that stock was not there. A yes moves the first day, and your starting stock with it, to {day}.</p>
+    </div>
+  );
 }
 /** The way on from a shop that was replaced, deleted or closed in another tab. */
 export function MoveOn() {
@@ -269,9 +281,8 @@ export function useTitle(title: string) {
   useEffect(() => { document.title = title.includes('Benchtally') ? title : `${title} | Benchtally`; }, [title]);
 }
 
-const LONG = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const SHORT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const MONTH = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-export const dayText = (d: string, short = false): string => (short && d.slice(0, 4) === String(new Date().getFullYear()) ? SHORT : LONG).format(new Date(`${d}T00:00:00Z`));
+export const dayText = (d: string, short = false): string => (short && d.slice(0, 4) === String(new Date().getFullYear()) ? SHORT.format(new Date(`${d}T00:00:00Z`)) : longDay(d));
 export const monthText = (m: string): string => MONTH.format(new Date(`${m}-01T00:00:00Z`));
 export const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;

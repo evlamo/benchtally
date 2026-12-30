@@ -12,7 +12,7 @@ Benchtally works out what a handmade product really costs to make, and what an h
 - **A backend without a server.** The screens ask a small web app, written with Hono, that answers inside the same page. A change is written to the browser's storage before the screen says it is saved.
 - **Exact sums.** Money and amounts are whole numbers, in millionths. The tests check thousands of made-up cases against exact fractions.
 - **Nothing stored that can drift.** Every balance, cost and year is worked out again from the list of what you recorded. The year is added up in two different ways, and the two are compared.
-- **It asks instead of guessing.** Paste a messy recipe sheet and it works out the layout. Where a sheet can be read two ways, it asks before anything is saved.
+- **It asks before it guesses.** Paste a messy recipe sheet and it works out the layout. Where it sees two ways to read a sheet, it asks before anything is saved.
 - **Privacy the browser enforces.** The page tells the browser to refuse every address but its own.
 
 It is written in TypeScript and React. [How it works inside](docs/how-it-works.md) has the details, and what these choices cost.
@@ -48,7 +48,7 @@ Open <http://127.0.0.1:4381/>. Press Ctrl+C to stop. Your records are still ther
 
 ## What it does
 
-- **Bench** shows which product pays best for an hour of work, and what needs attention.
+- **Bench** shows which product pays you best for an hour of making, and what needs attention.
 - **Recipes** cost a batch with waste, delivery, selling fees, postage and your own time, and find the price that pays what you want.
 - **Shelf** follows materials and finished goods as you buy, make, sell and count.
 - **Sales** are typed in, or imported from a file.
@@ -60,7 +60,7 @@ The main figures have a **Show the math** link. Any two units of the same kind c
 
 ## What it reads
 
-It reads cells pasted from Excel, Numbers or Google Sheets, and CSV, TSV, text and `.xlsx` files. Recipes can be laid out as blocks, as one long list, or as a grid with the products across the top. When a sheet can be read two ways, it asks.
+It reads cells pasted from Excel, Numbers or Google Sheets, and CSV, TSV, text and `.xlsx` files. Recipes can be laid out as blocks, as one long list, or as a grid with the products across the top. When it sees that a sheet can be read two ways, it asks. It can't see every case: in a sheet with whole prices, 1,250 is read as a thousand and more, also where it was meant as one and a quarter. Compare the costs with your own before you save.
 
 ![Checking a pasted spreadsheet before it is saved.](docs/images/import.png)
 

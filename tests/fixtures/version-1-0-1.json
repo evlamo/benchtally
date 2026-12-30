@@ -1,0 +1,474 @@
+{
+ "about": "Everything Benchtally holds for this shop. Money is in millionths of the currency unit. Quantities are in millionths of a gram, millilitre, metre or piece.",
+ "exported": "2026-06-15T12:00:00.000Z",
+ "shop": {
+  "name": "My shop",
+  "currency": "USD",
+  "units": "us",
+  "hourly": 20000000,
+  "autoMake": true,
+  "recordsStart": "2025-01-01"
+ },
+ "items": [
+  {
+   "id": 3,
+   "kind": "product",
+   "name": "Fig candle",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 29257338,
+    "qty": 12000000
+   },
+   "priceDate": null,
+   "pack": null,
+   "onHand": 9000000,
+   "value": 21747432,
+   "tracked": true,
+   "lastCount": null,
+   "archived": false
+  },
+  {
+   "id": 2,
+   "kind": "material",
+   "name": "Jar",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 21468473,
+    "qty": 24000000
+   },
+   "priceDate": "2026-01-20",
+   "pack": 24000000,
+   "onHand": 49000000,
+   "value": 39491213,
+   "tracked": true,
+   "lastCount": null,
+   "archived": false
+  },
+  {
+   "id": 4,
+   "kind": "product",
+   "name": "Pine candle",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 2749001,
+    "qty": 1000000
+   },
+   "priceDate": null,
+   "pack": null,
+   "onHand": 0,
+   "value": 0,
+   "tracked": true,
+   "lastCount": null,
+   "archived": false
+  },
+  {
+   "id": 1,
+   "kind": "material",
+   "name": "Soy wax",
+   "dim": "weight",
+   "unit": "lb",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 66131527,
+    "qty": 9071847400
+   },
+   "priceDate": "2026-01-20",
+   "pack": 4535923700,
+   "onHand": 7903847046,
+   "value": 54172448,
+   "tracked": true,
+   "lastCount": null,
+   "archived": false
+  }
+ ],
+ "recipes": [
+  {
+   "id": 1,
+   "productId": 3,
+   "name": "Fig candle",
+   "makes": 6,
+   "waste": 50000,
+   "minutes": 45000000,
+   "price": 18000000,
+   "postage": 1500000,
+   "feeId": 2,
+   "note": "",
+   "lines": [
+    {
+     "id": 1,
+     "itemId": 1,
+     "amount": 3000000,
+     "unit": "lb"
+    },
+    {
+     "id": 2,
+     "itemId": 2,
+     "amount": 6000000,
+     "unit": "each"
+    }
+   ],
+   "waiting": 0
+  },
+  {
+   "id": 2,
+   "productId": 4,
+   "name": "Pine candle",
+   "makes": 4,
+   "waste": 0,
+   "minutes": 50000000,
+   "price": 22000000,
+   "postage": 0,
+   "feeId": null,
+   "note": "",
+   "lines": [
+    {
+     "id": 3,
+     "itemId": 1,
+     "amount": 2500000,
+     "unit": "lb"
+    },
+    {
+     "id": 4,
+     "itemId": 2,
+     "amount": 4000000,
+     "unit": "each"
+    }
+   ],
+   "waiting": 0
+  }
+ ],
+ "sales": [
+  {
+   "id": 1,
+   "date": "2025-04-01",
+   "orderNo": "1001",
+   "channel": "Online",
+   "note": "",
+   "postageCharged": 0,
+   "postagePaid": 4100000,
+   "discount": 0,
+   "refund": 0,
+   "fee": 5980000,
+   "feeId": 2,
+   "feeManual": false,
+   "lines": [
+    {
+     "id": 1,
+     "itemId": 3,
+     "label": "Fig candle",
+     "qty": 3,
+     "price": 18000000,
+     "cost": 6858000,
+     "missing": false,
+     "made": 0,
+     "waiting": false,
+     "uses": []
+    }
+   ],
+   "total": 54000000,
+   "cost": 6860000,
+   "kept": 37060000,
+   "missing": false
+  },
+  {
+   "id": 2,
+   "date": "2025-12-06",
+   "orderNo": "",
+   "channel": "",
+   "note": "",
+   "postageCharged": 0,
+   "postagePaid": 0,
+   "discount": 0,
+   "refund": 0,
+   "fee": 0,
+   "feeId": null,
+   "feeManual": false,
+   "lines": [
+    {
+     "id": 2,
+     "itemId": 4,
+     "label": "Pine candle",
+     "qty": 2,
+     "price": 22000000,
+     "cost": 4250000,
+     "missing": false,
+     "made": 0,
+     "waiting": false,
+     "uses": []
+    }
+   ],
+   "total": 44000000,
+   "cost": 4250000,
+   "kept": 39750000,
+   "missing": false
+  },
+  {
+   "id": 3,
+   "date": "2026-02-14",
+   "orderNo": "",
+   "channel": "",
+   "note": "",
+   "postageCharged": 0,
+   "postagePaid": 0,
+   "discount": 5000000,
+   "refund": 0,
+   "fee": 7420000,
+   "feeId": 2,
+   "feeManual": false,
+   "lines": [
+    {
+     "id": 3,
+     "itemId": 3,
+     "label": "Fig candle",
+     "qty": 4,
+     "price": 18000000,
+     "cost": 9665525,
+     "missing": false,
+     "made": 0,
+     "waiting": false,
+     "uses": []
+    }
+   ],
+   "total": 67000000,
+   "cost": 9670000,
+   "kept": 49910000,
+   "missing": false
+  },
+  {
+   "id": 4,
+   "date": "2026-03-01",
+   "orderNo": "",
+   "channel": "",
+   "note": "",
+   "postageCharged": 0,
+   "postagePaid": 0,
+   "discount": 0,
+   "refund": 22000000,
+   "fee": 0,
+   "feeId": null,
+   "feeManual": false,
+   "lines": [
+    {
+     "id": 4,
+     "itemId": 4,
+     "label": "Pine candle",
+     "qty": 3,
+     "price": 22000000,
+     "cost": 6999001,
+     "missing": false,
+     "made": 1,
+     "waiting": false,
+     "uses": [
+      {
+       "name": "Soy wax",
+       "qty": 283495231,
+       "unit": "lb",
+       "cost": 1943058
+      },
+      {
+       "name": "Jar",
+       "qty": 1000000,
+       "unit": "each",
+       "cost": 805943
+      }
+     ]
+    }
+   ],
+   "total": 66000000,
+   "cost": 7000000,
+   "kept": 37000000,
+   "missing": false
+  }
+ ],
+ "purchases": [
+  {
+   "id": 1,
+   "date": "2026-01-20",
+   "seq": 9,
+   "supplier": "Wax shop",
+   "delivery": 6400000,
+   "note": "",
+   "deleted": 0
+  }
+ ],
+ "purchaseLines": [
+  {
+   "id": 1,
+   "purchase_id": 1,
+   "item_id": 1,
+   "packs": 2000000,
+   "size": 10000000,
+   "unit": "lb",
+   "cost": 61300000,
+   "qty": 9071847400,
+   "delivered": 66131527,
+   "pos": 0
+  },
+  {
+   "id": 2,
+   "purchase_id": 1,
+   "item_id": 2,
+   "packs": 1000000,
+   "size": 24000000,
+   "unit": "each",
+   "cost": 19900000,
+   "qty": 24000000,
+   "delivered": 21468473,
+   "pos": 1
+  }
+ ],
+ "batches": [
+  {
+   "id": 1,
+   "date": "2025-03-04",
+   "seq": 5,
+   "product_id": 3,
+   "planned": 6,
+   "made": 5,
+   "uses": [
+    {
+     "item": 1,
+     "qty": 1428815966
+    },
+    {
+     "item": 2,
+     "qty": 6000000
+    }
+   ],
+   "incomplete": 0,
+   "note": "",
+   "deleted": 0
+  },
+  {
+   "id": 2,
+   "date": "2025-10-08",
+   "seq": 6,
+   "product_id": 4,
+   "planned": 4,
+   "made": 4,
+   "uses": [
+    {
+     "item": 1,
+     "qty": 1133980925
+    },
+    {
+     "item": 2,
+     "qty": 4000000
+    }
+   ],
+   "incomplete": 0,
+   "note": "",
+   "deleted": 0
+  },
+  {
+   "id": 3,
+   "date": "2026-02-02",
+   "seq": 10,
+   "product_id": 3,
+   "planned": 12,
+   "made": 12,
+   "uses": [
+    {
+     "item": 1,
+     "qty": 2857631932
+    },
+    {
+     "item": 2,
+     "qty": 12000000
+    }
+   ],
+   "incomplete": 0,
+   "note": "",
+   "deleted": 0
+  }
+ ],
+ "shelfEntries": [
+  {
+   "id": 1,
+   "date": "2025-01-01",
+   "seq": 3,
+   "type": "opening",
+   "item_id": 1,
+   "qty": 4535923700,
+   "value": 22000000,
+   "note": "",
+   "deleted": 0
+  },
+  {
+   "id": 2,
+   "date": "2025-01-01",
+   "seq": 4,
+   "type": "opening",
+   "item_id": 2,
+   "qty": 48000000,
+   "value": 36000000,
+   "note": "",
+   "deleted": 0
+  },
+  {
+   "id": 3,
+   "date": "2026-03-09",
+   "seq": 13,
+   "type": "gift",
+   "item_id": 3,
+   "qty": 1000000,
+   "value": 0,
+   "note": "For a friend",
+   "deleted": 0
+  }
+ ],
+ "prices": [
+  {
+   "id": 1,
+   "item_id": 1,
+   "date": "2025-01-01",
+   "seq": 1,
+   "cost": 12500000,
+   "qty": 2267961850
+  },
+  {
+   "id": 2,
+   "item_id": 2,
+   "date": "2025-01-01",
+   "seq": 2,
+   "cost": 18000000,
+   "qty": 24000000
+  }
+ ],
+ "fees": [
+  {
+   "id": 1,
+   "name": "Online shop (example, check your own)",
+   "pct": 95000,
+   "per_order": 250000,
+   "per_item": 200000,
+   "is_default": 0
+  },
+  {
+   "id": 2,
+   "name": "Online",
+   "pct": 95000,
+   "per_order": 250000,
+   "per_item": 200000,
+   "is_default": 0
+  }
+ ],
+ "yearTotals": [],
+ "listingNames": [],
+ "lockedYears": [
+  {
+   "year": 2025,
+   "locked": "2026-06-15"
+  }
+ ]
+}

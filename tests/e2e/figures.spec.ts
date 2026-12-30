@@ -150,7 +150,8 @@ test('year-end records say so when the sold products or the files do not add up 
   }
   const sell = async (some: typeof lines) => call(page, 'POST', '/sales', { date: await day(page), orderNo: '', channel: '', note: '', postageCharged: 0, postagePaid: 0, discount: 0, refund: 0, feeId: null, fee: null, lines: some });
   await sell(lines.slice(0, 1));
-  await page.goto('/records');
+  // By name, since in January the page opens on the year before.
+  await page.goto(`/records?year=${(await day(page)).slice(0, 4)}`);
   const sold = page.locator('section').filter({ has: page.getByRole('heading', { name: /^Sold in/ }) }).last(); const says = sold.getByText('Added by hand, the lines can be a cent or two off.');
   await expect(sold).toContainText('$0.33'); await expect(says).toHaveCount(0);
   await expect(page.getByText('Each line in a file is rounded to the cent, so adding them up yourself can come out a few cents different.')).toBeVisible();

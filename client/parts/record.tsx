@@ -2,13 +2,14 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { useNavigate } from 'react-router';
 import { mergeEdit, needsLook } from '../../shared/edit.ts';
 import { M, mulDiv, plain } from '../../shared/money.ts';
-import { orderDefaults, orderFees, priceFor, recipeUses } from '../../shared/recipe.ts';
+import { orderDefaults, orderFees, recipeUses } from '../../shared/recipe.ts';
 import { amountText, fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
 import type { BatchIn, PurchaseIn, SaleIn } from '../../shared/schema.ts';
 import { type Effect, type SaleOut, type State } from '../../shared/types.ts';
 import { api, ApiFail, today } from '../api.ts';
-import { feeRule, keptWord, perHourText, rateText, useShop, viewRecipe, type Shop } from '../store.tsx';
-import { count, Cross, dayText, Cancel, Dialog, inField, LoadError, Loading, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from './ui.tsx';
+import { feeRule, keptWord, rateText, useShop, viewRecipe, type Shop } from '../store.tsx';
+import { costsNow, type NewCost, newCosts, Ripple } from './ripple.tsx';
+import { count, Cross, dayText, Cancel, Dialog, EarlyNote, inField, LoadError, Loading, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from './ui.tsx';
 
 type Kind = 'batch' | 'sale' | 'purchase' | 'move';
 interface Preset { id?: number; recipeId?: number; itemId?: number; productId?: number }
@@ -59,7 +60,7 @@ function Menu({ onClose, pick }: { onClose: () => void; pick: (k: Kind) => void 
  * Says what a change does to costs already worked out, before it is saved.
  * With `arrive` it is brought into view and focused as "Save anyway" appears, so nobody agrees to something they have not seen.
  */
-function EffectNote({ effect, s, arrive = false }: { effect: Effect; s: Shop; arrive?: boolean }) {
+export function EffectNote({ effect, s, arrive = false }: { effect: Effect; s: Shop; arrive?: boolean }) {
   const ref = useRef<HTMLDivElement>(null); const id = useId();
   useLayoutEffect(() => { if (arrive) { ref.current!.scrollIntoView({ block: 'start' }); ref.current!.focus({ preventScroll: true }); } }, [arrive, effect]);
   return (
@@ -89,6 +90,7 @@ function DeleteDialog({ kind, id, what, after, onClose }: { kind: Kind; id: numb
   return (
     <Dialog title={`Delete ${what.toLowerCase()}?`} onClose={onClose} foot={<><button type="button" className="btn danger" disabled={save.busy} onClick={go}>Delete</button><button type="button" className="btn plain" onClick={onClose}>Keep it</button></>}>
       <p>Everything after it is worked out again. You can undo this straight after.</p>
+      <p className="small quiet">A .db backup still holds what was deleted. The JSON file does not.</p>
       {effect && (needsLook(effect, today()) || effect.years.length > 0) && <EffectNote effect={effect} s={s} />}
       <SaveError error={save.error} />
     </Dialog>
@@ -107,24 +109,27 @@ interface Clash<T, R> { fields: (keyof T)[]; mine: T; there: T; raw: R }
 function useEntry<T extends object, R>(onClose: () => void, { id, path, read, fill, words }: { id: number | undefined; path: string; read: (raw: R) => T; fill: (entry: T, raw: R) => void; words: Words<T> }) {
   const s = useShop();
   const save = useSave();
-  const [effect, setEffect] = useState<Effect | null>(null);
+  const [effect, setLook] = useState<Effect | null>(null);
+  const [early, setEarly] = useState<ApiFail | null>(null);
+  const setEffect = (e: Effect | null) => { setLook(e); if (!e) setEarly(null); };
   const [clash, setClash] = useState<Clash<T, R> | null>(null);
   const [opened, setOpened] = useState<T | null>(null);
   const at = id ? `${path}/${id}` : path; const method = id ? 'PATCH' : 'POST';
   const load = () => save.run(async () => { const raw = await api.get<R>(at); const entry = read(raw); setOpened(entry); fill(entry, raw); });
   useEffect(() => { if (id) void load(); }, [id]); // eslint-disable-line
   const commit = (mine: T, { check, done }: { check: boolean; done: (next: State | null, out: { id?: number }, also: string) => void }) => save.run(async (key) => {
-    const body = opened ? { ...mine, was: opened } : mine;
+    const body = opened ? { ...mine, was: opened } : mine; const to = early ? `${at}?early=1` : at;
     try {
       if (check && !effect) {
-        const e = await api.preview(method, at, body);
+        const e = await api.preview(method, to, body);
         if (needsLook(e, today()) || (id && (path === '/batches' || path === '/purchases') && e.years.length > 0)) { setEffect(e); return; }
       }
-      const out = await api.send<{ id?: number; kept?: (keyof T)[] }>(method, at, body, key);
+      const out = await api.send<{ id?: number; kept?: (keyof T)[] }>(method, to, body, key);
       const next = await s.refresh();
       onClose();
       done(next, out, out.kept?.length ? ` What you saved elsewhere was kept too: ${out.kept.map((k) => words[k]![0].toLowerCase()).join(', ')}.` : '');
     } catch (e) {
+      if (e instanceof ApiFail && e.code === 'early') { setEarly(e); return; }
       if (!opened || !(e instanceof ApiFail) || e.code !== 'changed') throw e;
       const raw = await api.get<R>(at);
       setEffect(null); setClash({ fields: (e.field ?? '').split(',') as (keyof T)[], mine, there: read(raw), raw });
@@ -136,20 +141,21 @@ function useEntry<T extends object, R>(onClose: () => void, { id, path, read, fi
     fill(mergeEdit(opened!, mine, there, winner).entry, raw); setOpened(there); setClash(null);
     setTimeout(() => document.querySelector<HTMLElement>('dialog[open] button[form="record-form"]')?.focus(), 0);
   };
-  return { save, effect, setEffect, commit, clash, settle, words, ready: !id || !!opened, load };
+  return { save, effect, early, setEffect, commit, clash, settle, words, ready: !id || !!opened, load };
 }
 type Entry<T extends object, R> = ReturnType<typeof useEntry<T, R>>;
 
 function EntryDialog<T extends object, R>({ title, label, entry, onClose, onSubmit, children }: { title: string; label: string; entry: Entry<T, R>; onClose: () => void; onSubmit: (e: React.FormEvent) => void; children: ReactNode }) {
   const s = useShop();
-  const { save, effect, clash, settle, words, ready, load } = entry;
+  const { save, effect, early, clash, settle, words, ready, load } = entry;
   const cancel = <Cancel />;
   if (clash) return <Dialog title={title} onClose={onClose} foot={<><button key="mine" type="button" className="btn" onClick={() => settle('mine')}>Use mine</button><button type="button" className="btn plain" onClick={() => settle('saved')}>Use the saved one</button>{cancel}</>}><ClashNote clash={clash} words={words} /></Dialog>;
   return (
-    <Dialog title={title} onClose={onClose} foot={<><button key="save" type="submit" form="record-form" className="btn" disabled={save.busy || !ready}>{save.busy && ready ? 'Saving' : effect ? 'Save anyway' : label}</button>{cancel}</>}>
+    <Dialog title={title} onClose={onClose} foot={<><button key="save" type="submit" form="record-form" className="btn" disabled={save.busy || !ready}>{save.busy && ready ? 'Saving' : effect ? 'Save anyway' : early ? 'Start earlier and save' : label}</button>{cancel}</>}>
       {!ready ? (save.error ? <LoadError message={save.error.message} retry={load} /> : <Loading rows={3} />) : (
         <form id="record-form" className="stack" onSubmit={onSubmit} noValidate>
           {children}
+          {early && <EarlyNote early={early} />}
           {effect && <EffectNote effect={effect} s={s} arrive />}
           <SaveError error={save.error} />
         </form>)}
@@ -172,6 +178,8 @@ function ClashNote<T extends object, R>({ clash: { fields, mine, there }, words 
   );
 }
 
+/** The name of a product, also after it was deleted. */
+const nameOf = (s: Shop, productId: number): string => `${s.byId.get(productId)?.name ?? 'A product'} (deleted)`;
 const earlier = (date: string): boolean => date < today();
 const dateError = (d: string): string | null => (!d ? 'Pick a date.' : d > today() ? 'That date is in the future. Use today or earlier.' : d < '2000-01-01' ? 'That date is too long ago.' : null);
 
@@ -186,13 +194,15 @@ function BatchForm({ preset, onClose }: { preset: Preset; onClose: () => void })
   const [made, setMade] = useState<string | null>(null);
   const [date, setDate] = useState(today());
   const [note, setNote] = useState('');
+  /** The recipe this batch was made with, when it is deleted by now. */
+  const [gone, setGone] = useState<{ id: string; name: string } | null>(null);
   const { errors, refuse } = useErrors();
-  const entry = useEntry<BatchIn, BatchIn>(onClose, {
+  const entry = useEntry<BatchIn, BatchIn & { productId: number }>(onClose, {
     id: preset.id, path: '/batches',
     read: (b) => ({ date: b.date, recipeId: b.recipeId, planned: b.planned, made: b.made, note: b.note }),
-    fill: (b) => { setRecipe(String(b.recipeId)); setPlanned(String(b.planned)); setMade(String(b.made)); setDate(b.date); setNote(b.note); },
+    fill: (b, raw) => { if (raw.recipeId === b.recipeId && !s.recipes.some((r) => r.id === b.recipeId)) setGone({ id: String(b.recipeId), name: nameOf(s, raw.productId) }); setRecipe(String(b.recipeId)); setPlanned(String(b.planned)); setMade(String(b.made)); setDate(b.date); setNote(b.note); },
     words: {
-      recipeId: ['What you made', (b) => s.recipes.find((r) => r.id === b.recipeId)?.name ?? ''], planned: ['Set out to make', (b) => String(b.planned)], made: ['How many came out', (b) => String(b.made)],
+      recipeId: ['What you made', (b) => s.recipes.find((r) => r.id === b.recipeId)?.name ?? gone?.name ?? ''], planned: ['Set out to make', (b) => String(b.planned)], made: ['How many came out', (b) => String(b.made)],
       date: ['Date', (b) => dayText(b.date)], note: ['Note', (b) => b.note],
     },
   });
@@ -209,7 +219,7 @@ function BatchForm({ preset, onClose }: { preset: Preset; onClose: () => void })
     e.preventDefault();
     const p = readNumber(planned, 'how many you set out to make', { min: M, whole: true });
     const m = readNumber(made ?? planned, 'how many came out', { whole: true });
-    const bad = { ...(recipe ? {} : { recipe: 'Pick a recipe.' }), ...(p.error ? { planned: p.error } : {}), ...(m.error ? { made: m.error } : {}), ...(dateError(date) ? { date: dateError(date)! } : {}) } as Record<string, string>;
+    const bad = { ...(recipe || gone?.id === recipeId ? {} : { recipe: 'Pick a recipe.' }), ...(p.error ? { planned: p.error } : {}), ...(m.error ? { made: m.error } : {}), ...(dateError(date) ? { date: dateError(date)! } : {}) } as Record<string, string>;
     if (refuse(bad)) return;
     void commit({ date, recipeId: Number(recipeId), planned: p.value!, made: m.value!, note }, {
       check: !!preset.id || earlier(date),
@@ -219,6 +229,7 @@ function BatchForm({ preset, onClose }: { preset: Preset; onClose: () => void })
   return (
     <EntryDialog title={preset.id ? 'Edit batch' : 'Made a batch'} label="Save batch" entry={entry} onClose={onClose} onSubmit={submit}>
         <SelectField label="What did you make?" value={recipeId} error={errors.recipe} onChange={(v) => { setRecipe(v); setEffect(null); const r = s.recipes.find((x) => x.id === Number(v)); if (r) { setPlanned(String(r.makes)); setMade(null); } }}>
+          {gone && <option value={gone.id}>{gone.name}</option>}
           {s.recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </SelectField>
         <div className="fields">
@@ -369,6 +380,7 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
           <fieldset key={l.key} className="stack-s" style={i ? { borderTop: '1px solid var(--rule)', paddingTop: 16 } : {}}>
             <legend className="sr">Item {i + 1}</legend>
             <SelectField label="What sold?" value={l.itemId} onChange={(v) => set(l.key, { itemId: v, price: v ? priceOf(Number(v)) || l.price : l.price })}>
+              {l.itemId && !s.recipes.some((r) => String(r.productId) === l.itemId) && <option value={l.itemId}>{nameOf(s, Number(l.itemId))}</option>}
               {s.recipes.map((r) => <option key={r.id} value={r.productId}>{r.name}</option>)}
               <option value="">Something without a recipe</option>
             </SelectField>
@@ -418,13 +430,12 @@ interface BuyLine { key: number; itemId: string; name: string; packs: string; si
 function PurchaseForm({ preset, onClose }: { preset: Preset; onClose: () => void }) {
   const s = useShop();
   const toast = useToast();
-  const go = useNavigate();
   const lastPack = (id: number) => { const m = s.byId.get(id); return m ? { size: m.price ? plain(fromBase(m.price.qty, m.unit), 4) : '', unit: m.unit } : { size: '', unit: '' }; };
   const start = (id?: number): BuyLine => ({ key: ++lineKey, itemId: id ? String(id) : 'new', name: '', packs: '1', cost: '', ...(id ? { ...lastPack(id), size: '' } : { size: '', unit: '' }) });
   const [lines, setLines] = useState<BuyLine[]>([start(preset.itemId ?? s.materials[0]?.id)]);
   const [date, setDate] = useState(today()); const [supplier, setSupplier] = useState(''); const [delivery, setDelivery] = useState(''); const [note, setNote] = useState('');
   const { errors, refuse } = useErrors();
-  const [ripple, setRipple] = useState<{ name: string; before: string; after: string; payBefore: string; payAfter: string; charge: string | null }[] | null>(null);
+  const [ripple, setRipple] = useState<NewCost[] | null>(null);
   const entry = useEntry<PurchaseIn, PurchaseIn>(() => {}, {
     id: preset.id, path: '/purchases',
     read: (p) => ({ date: p.date, supplier: p.supplier, delivery: p.delivery, note: p.note, lines: p.lines.map((l) => ({ itemId: l.itemId, packs: l.packs, size: l.size, unit: l.unit, cost: l.cost })) }),
@@ -460,32 +471,17 @@ function PurchaseForm({ preset, onClose }: { preset: Preset; onClose: () => void
     const dl = readNumber(delivery, 'delivery', { blank: 0, money: true }); if (dl.error) bad.delivery = dl.error;
     const d = dateError(date); if (d) bad.date = d;
     if (refuse(bad)) return;
-    const before = new Map(s.recipes.map((r) => [r.id, viewRecipe(r, s, s.byId)]));
+    const before = costsNow(s);
     void commit({ date, supplier, delivery: dl.value!, note, lines: read.map((r) => ({ ...(r.l.itemId === 'new' ? { itemId: 0, newName: r.l.name } : { itemId: Number(r.l.itemId) }), packs: r.packs!, size: r.size!, unit: r.l.unit, cost: r.cost! })) }, {
-      check: !!preset.id || earlier(date),
+      check: true,
       done: (next, _, also) => {
-        const changed = next ? next.recipes.flatMap((r) => {
-          const b = before.get(r.id); const a = viewRecipe(r, next);
-          // A higher cost can be earned back. This is the price that pays the same an hour as before.
-          const same = b?.pay?.perHour != null && a.pay?.minutesEach && a.pay.perHour! < b.pay.perHour && b.pay.perHour > 0 ? priceFor(a.costing.each, a.fee, r.postage, a.pay.minutesEach, b.pay.perHour)?.price ?? null : null;
-          return b && b.costing.complete && a.costing.complete && s.$(b.costing.each, true) !== s.$(a.costing.each, true)
-            ? [{ name: r.name, before: s.$(b.costing.each, true), after: s.$(a.costing.each, true), payBefore: b.pay ? perHourText(b.pay.perHour, s.shop.currency) : '', payAfter: a.pay ? perHourText(a.pay.perHour, s.shop.currency) : '', charge: same !== null && same > r.price! ? `Sells for ${s.$(r.price!)}. Charge ${s.$(same)} to earn what you did before.` : null }] : [];
-        }) : [];
+        const changed = next ? newCosts(before, next, s) : [];
         toast(preset.id ? `Purchase updated.${also}` : `Purchase saved. ${read.slice(0, 2).map((r) => `+${plain(mulDiv(r.packs!, r.size!, M), 2)} ${unitName(r.l.unit)} ${r.l.itemId === 'new' ? r.l.name : s.byId.get(Number(r.l.itemId))?.name}`).join(', ')}${read.length > 2 ? ' and more' : ''}`);
         if (changed.length) setRipple(changed); else onClose();
       },
     });
   };
-  if (ripple) {
-    return (
-      <Dialog key="after" title="What the new price changes" onClose={onClose} foot={<><button type="button" className="btn" onClick={onClose}>Done</button><button type="button" className="btn plain" onClick={() => { onClose(); void go('/recipes'); }}>Look at my prices</button></>}>
-        <p>{count(ripple.length, 'recipe costs', 'recipes cost')} something different to make now.</p>
-        <table data-testid="ripple"><thead><tr><th>Recipe</th><th className="right">Cost each</th><th className="right">Pay per hour</th></tr></thead><tbody>
-          {ripple.map((r) => <tr key={r.name}><th scope="row" className="wrap-any">{r.name}{r.charge && <><br /><span className="small quiet" style={{ fontWeight: 400 }}>{r.charge}</span></>}</th><td className="right num"><span className="quiet">{r.before}</span> to <span className="strong">{r.after}</span></td><td className="right num"><span className="quiet">{r.payBefore.replace(' an hour', '')}</span>{r.payBefore && ' to '}<span className="strong">{r.payAfter.replace(' an hour', '')}</span></td></tr>)}
-        </tbody></table>
-      </Dialog>
-    );
-  }
+  if (ripple) return <Ripple list={ripple} onClose={onClose} />;
   return (
     <EntryDialog title={preset.id ? 'Edit purchase' : 'Bought supplies'} label="Save purchase" entry={entry} onClose={onClose} onSubmit={submit}>
         {lines.map((l, i) => {

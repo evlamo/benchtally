@@ -38,9 +38,11 @@ test('the button to check the count can be pressed straight after a price was ch
 test('locking a year can be pressed while the last message is still up, and messages never stack', async ({ page }) => {
   await sample(page, '/records');
   const lock = page.getByRole('button', { name: /^Lock \d{4}$/ }); const open = page.getByRole('button', { name: /^Unlock \d{4}|^Open \d{4}/ });
-  await lock.click(); await expect(said(page)).toContainText('is locked.'); expect(await under(page)).toEqual([]);
+  // The sample's year is not finished, so locking it asks first.
+  const anyway = page.getByRole('dialog').getByRole('button', { name: 'Lock it anyway' });
+  await lock.click(); await anyway.click(); await expect(said(page)).toContainText('is locked.'); expect(await under(page)).toEqual([]);
   await open.click({ timeout: 2000 }); await expect(said(page)).toContainText('is open for changes'); await expect(said(page)).toHaveCount(1);
-  await lock.click({ timeout: 2000 }); await expect(said(page)).toContainText('is locked.');
+  await lock.click({ timeout: 2000 }); await anyway.click(); await expect(said(page)).toContainText('is locked.');
 });
 
 test('an undo is offered on the page where it was done, and works there', async ({ page }) => {

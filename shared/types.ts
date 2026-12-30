@@ -25,6 +25,8 @@ export interface Item {
   value: number;
   tracked: boolean;
   lastCount: string | null;
+  /** Whether it was ever counted or given as starting stock. */
+  known: boolean;
   archived: boolean;
 }
 
@@ -78,10 +80,10 @@ export interface State {
   counts: { sales: number; purchases: number; batches: number; moves: number };
   /** `recipes` are the ones still there. `changed` is how many of those were changed since, or null when an earlier version did not write that down. */
   lastImport: { id: number; recipes: number; changed: number | null; materials: number; date: string } | null;
-  /** The last file of sales. It can be undone until the next one. */
-  lastSales: { id: number; sales: number; date: string } | null;
   /** Entries from before the first day of records that leave the starting stock out, and the earliest of them. */
   early: { entries: number; first: string } | null;
+  /** The last file of sales. It can be undone until the next one. */
+  lastSales: { id: number; sales: number; date: string } | null;
 }
 
 export interface SaleLineOut { id: number; itemId: number | null; label: string; qty: number; price: number; cost: number; missing: boolean; made: number; uses: { name: string; qty: number; unit: string; cost: number }[]; waiting: boolean }

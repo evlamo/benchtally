@@ -128,13 +128,13 @@ describe('the same order number from two places', () => {
 });
 
 describe('a workbook with more sheets than are opened', () => {
-  it('says how many were left closed', async () => {
+  it('names those that were left closed', async () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `Candle ${i + 1}`, rows: [['Makes', 6], ['Material', 'Amount'], ['Wax', '1 lb']] }));
     const hidden = { name: 'Old', hidden: true, rows: [['x', 1]] };
     const open = async (sheets: Parameters<typeof workbook>[0]) => { const b = await readXlsx(new Uint8Array(workbook(sheets))); return [b.tabs.length, b.closed]; };
-    expect(await open(many(65))).toEqual([60, 5]);
+    expect(await open(many(65))).toEqual([60, ['Candle 61', 'Candle 62', 'Candle 63', 'Candle 64', 'Candle 65']]);
     // A hidden sheet does not take the place of one that shows.
-    expect(await open([hidden, ...many(60)])).toEqual([60, 0]);
-    expect(await open(many(3))).toEqual([3, 0]);
+    expect(await open([hidden, ...many(60)])).toEqual([60, []]);
+    expect(await open(many(3))).toEqual([3, []]);
   });
 });

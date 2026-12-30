@@ -47,7 +47,7 @@ The file can hold two shops, the maker's own and the sample. Row numbers alone d
 - Replacing or deleting a shop asks about what is saved at that moment, not what the tab remembers. If the shop changes before the answer, it asks again.
 - Tabs tell each other about changes with a `BroadcastChannel`. That is only to show news early. The rule above holds without it.
 
-`tests/unit/tabs.test.ts` tries every address that changes something against a shop that was replaced or deleted. `tests/e2e/pairs.spec.ts` does the same with two real tabs that can't hear each other.
+`tests/unit/tabs.test.ts` tries every address that changes something against a shop that was replaced or deleted. `tests/e2e/pairs.spec.ts` uses two real tabs that can't hear each other. There, adding a material stands for every change, and replacing, deleting and starting a shop, the sample and the backups are tried as well.
 
 ## Money and amounts
 
@@ -64,6 +64,8 @@ Unit prices keep their millionths. Money that changes hands is rounded to the ce
 
 `replay` in `shared/engine.ts` works out every balance, cost and year from the list of entries alone. Nothing is stored that could drift away from it. The same entries always give the same answer, so a late entry or an edit needs no special case.
 
+There is one exception. Locking a year stores its figures, and those are what the page shows until it is unlocked. They travel in both kinds of backup.
+
 Stock is valued at the moving average. When an item reaches zero, its whole value leaves with it, so no stray millionths stay behind.
 
 The year is added up twice, from different parts of the replay. `yearSum` compares the two before any rounding.
@@ -78,7 +80,7 @@ The rule throughout is to ask rather than guess. A question left open blocks sav
 
 ## Privacy, enforced
 
-The build adds a content security policy that allows only the page's own address. A test in the browser also watches for requests while a file is imported.
+The build adds a content security policy that allows only the page's own address. A browser test sends something to another address and counts what arrives there: nothing, and one request once the policy is taken out. Another watches for requests while a file is imported.
 
 ## Hosting it yourself
 
@@ -99,6 +101,8 @@ Browsers keep storage per domain. Host it on a domain where you trust every othe
 | `tests/unit/arithmetic.test.ts` | Thousands of made-up cases, checked against exact fractions and a separate, plain shelf book |
 | `tests/unit/core.test.ts`, `shop.test.ts` | Worked examples by hand, and the rules of the shop |
 | `tests/unit/backup.test.ts` | A database and an export made by the paid version, opened and compared number by number |
+| `tests/unit/version-1-0-1.test.ts` | A shop, a backup and a JSON file made by version 1.0.1, compared the same way |
+| `tests/unit/early.test.ts` | Entries from before the first day of records |
 | `tests/unit/tabs.test.ts` | Two tabs on one database, and which shop a change goes into |
 | `tests/unit/cents.test.ts` | Files, screens and sums agree to the cent, apart from the rounding described above |
 | `tests/unit/shopify.test.ts` | A file with the columns Shopify publishes |

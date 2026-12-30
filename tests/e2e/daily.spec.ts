@@ -160,7 +160,9 @@ test('S11: cost follows typing, and a line that cannot convert says what to ente
 
 /** The example candle from the spec, at its exact cost of $23.62 a batch. */
 async function candle(page: Page): Promise<number> {
-  await page.goto('/calculator/candles');
+  // The worked example sells with fees. The calculator chooses none for the maker, so they are typed.
+  await page.goto('/calculator/candles'); await page.getByRole('button', { name: 'Change these' }).click();
+  await page.getByLabel('Percent of the price').fill('9.5'); await page.getByLabel('For each order').fill('0.25'); await page.getByLabel('For each item').fill('0.20');
   await page.getByRole('button', { name: 'Save as a recipe' }).click();
   await page.waitForURL(/recipes\/\d+$/);
   return Number(page.url().split('/').pop());

@@ -10,6 +10,8 @@ export interface TapeData {
   fees: number;
   /** null when no minutes have been entered. */
   time: number | null;
+  /** What an hour of it counts for. */
+  hourly?: number;
   currency: Currency;
 }
 
@@ -44,7 +46,7 @@ export function Tape({ data, pull = false, onAddTime, onAddPrice, tight = false 
   const parts = [
     { id: 'materials', name: 'Materials', amount: data.materials },
     { id: 'fees', name: 'Fees and postage', amount: data.fees },
-    { id: 'time', name: 'Your time', amount: data.time ?? 0 },
+    { id: 'time', name: data.time && data.hourly ? `Your time, at ${m(data.hourly)} an hour` : 'Your time', amount: data.time ?? 0 },
     { id: 'kept', name: data.time === null ? 'Kept, before your time' : 'Kept', amount: data.part ? 0 : Math.max(0, kept) },
   ];
   let at = 0;

@@ -1,9 +1,10 @@
 import { Link } from 'react-router';
 import { today } from '../api.ts';
+import { lastBackup } from '../drafts.ts';
 import { Page } from '../parts/shell.tsx';
 import { useRecord } from '../parts/record.tsx';
 import { Bar } from '../parts/tape.tsx';
-import { count, Empty, monthText } from '../parts/ui.tsx';
+import { count, dayText, Empty, monthText } from '../parts/ui.tsx';
 import { batchesLeft, keptWord, onShelf, perHourText, stockOf, useShop, viewRecipe, type View } from '../store.tsx';
 
 interface Todo { key: string; text: string; detail: string; to: string; bad?: boolean }
@@ -28,6 +29,7 @@ export function Bench() {
     if (state === 'below') todo.push({ key: `b${i.id}`, text: `${i.name} is below zero`, detail: i.kind === 'material' ? 'A purchase is missing. Add it or count the shelf.' : 'A batch is missing. Add it or count the shelf.', to: `/shelf/${i.id}`, bad: true });
     if (state === 'low') { const left = batchesLeft(i, s.recipes, s.byId); todo.push({ key: `l${i.id}`, text: `${i.name} is low`, detail: left ? `Enough for ${count(left.n, 'batch', 'batches')} of ${left.recipe}` : 'At or under your low mark', to: `/shelf/${i.id}` }); }
   }
+  if (s.early) todo.push({ key: 'e', text: `${count(s.early.entries, 'entry', 'entries')} from before your records start`, detail: `Your starting stock is left out of their cost. In Settings, start your records on ${dayText(s.early.first)}.`, to: '/settings', bad: true });
   if (s.unmatched) todo.push({ key: 'u', text: `${count(s.unmatched, 'sold item')} not matched to a recipe`, detail: 'Their cost is missing until you match them.', to: '/sales?show=unmatched' });
   for (const v of views) {
     if (v.recipe.waiting) todo.push({ key: `w${v.recipe.id}`, text: `${count(v.recipe.waiting, 'sale')} of ${v.recipe.name} with no cost`, detail: 'Take their materials off the shelf.', to: `/recipes/${v.recipe.id}` });
@@ -45,13 +47,14 @@ export function Bench() {
   const max = best?.pay?.perHour ?? 0;
   return (
     <Page title="Bench">
+      {!s.shop.sample && !lastBackup(s.shop.mark) && <p className="small quiet">No backup of this shop has been made yet. It is only in this browser. <Link to="/settings#data">Save a backup</Link></p>}
       <div className="bench-grid">
         <section className="sheet flush" aria-labelledby="best-h">
           <div className="sheet-head"><h2 id="best-h">What pays best</h2><Link to="/recipes">All recipes</Link></div>
           {best && (
             <div style={{ padding: '20px 16px 12px' }}>
               <p className="hero-figure" data-testid="best-pay">{s.$(best.pay!.perHour!)}</p>
-              <p className="quiet" style={{ marginTop: 6 }}>an hour for {best.recipe.name}, {best.recipe.feeId === null ? <>after materials{best.recipe.postage ? ' and postage' : ''}. No selling fees are counted for it</> : 'after materials, fees and postage'}</p>
+              <p className="quiet" style={{ marginTop: 6 }}>an hour for the time spent making {best.recipe.name}, {best.recipe.feeId === null ? <>after materials{best.recipe.postage ? ' and postage' : ''}. No selling fees are counted for it</> : 'after materials, fees and postage'}. Time spent selling is not counted.</p>
             </div>)}
           <ul className="rows">
             {ranked.slice(0, 8).map((v) => <PayRow key={v.recipe.id} v={v} max={max} text={perHourText(v.pay!.perHour, cur)} />)}

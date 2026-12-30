@@ -43,6 +43,8 @@ export interface ItemState {
   /** Bought, counted, made or given a starting amount at least once. */
   tracked: boolean;
   lastCount: string | null;
+  /** Whether the maker ever said how much there is, by a count or as starting stock. A purchase alone does not say that. */
+  known: boolean;
 }
 
 /** More left the shelf than ever arrived. A product counts even if none was ever made. A material nobody has counted or bought is only "not counted yet". */
@@ -177,7 +179,7 @@ function run(
   const states = new Map<number, ItemState>();
   // What on the shelf, and which latest price, holds only part of its cost. It stays that way until the stock is used up.
   const partStock = new Set<number>(); const partRate = new Set<number>();
-  for (const i of items) states.set(i.id, { q: 0, v: 0, last: null, tracked: false, lastCount: null });
+  for (const i of items) states.set(i.id, { q: 0, v: 0, last: null, tracked: false, lastCount: null, known: false });
   const costs = new Map<string, EntryCost>();
   const years = new Map<number, YearFlow>();
   const before = new Map<string, number>();
@@ -189,7 +191,7 @@ function run(
 
   const state = (id: number): ItemState => {
     let s = states.get(id);
-    if (!s) { s = { q: 0, v: 0, last: null, tracked: false, lastCount: null }; states.set(id, s); }
+    if (!s) { s = { q: 0, v: 0, last: null, tracked: false, lastCount: null, known: false }; states.set(id, s); }
     return s;
   };
   const totals = (): [number, number] => {
@@ -290,6 +292,7 @@ function run(
       case 'purchase': {
         const late = receive(e.item, e.qty, e.value, false, e.key);
         f.late += late;
+        if (e.type === 'opening') states.get(e.item)!.known = true;
         if (e.type === 'opening') f.opening += e.value; else f.purchases += e.value;
         costs.set(e.key, { cost: e.value, missing: false, late });
         note(e, e.type, e.item, e.qty, e.value - late);
@@ -356,7 +359,7 @@ function run(
         }
         const cost = was - s.v;
         s.tracked = true;
-        s.lastCount = e.date;
+        s.lastCount = e.date; s.known = true;
         f.countDiff += cost;
         costs.set(e.key, { cost, missing, expected, gap });
         note(e, 'count', e.item, gap, -cost);

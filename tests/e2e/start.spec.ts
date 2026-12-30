@@ -21,6 +21,9 @@ test('S2: calculator matches the worked example, keeps the recipe and shares by 
   await page.goto('/calculator/candles');
   await expect(page.getByTestId('calc-batch')).toHaveText('$23.62');
   await expect(page.getByTestId('calc-each')).toHaveText('$3.94');
+  // No fees are chosen for the maker any more: ($18.00 - $3.94) for 7.5 minutes. With the fees of the worked example it is $95.23.
+  await expect(page.getByTestId('calc-hour')).toHaveText('$112.51'); await page.getByRole('button', { name: 'Change these' }).click();
+  await page.getByLabel('Percent of the price').fill('9.5'); await page.getByLabel('For each order').fill('0.25'); await page.getByLabel('For each item').fill('0.20');
   await expect(page.getByTestId('calc-hour')).toHaveText('$95.23');
   await page.getByRole('textbox', { name: 'Product' }).fill('Cedar candle');
   await page.getByRole('textbox', { name: 'Selling price' }).fill('20');

@@ -94,7 +94,7 @@ export function itemsOut(db: Db, shopId: number, result: Result): Item[] {
     return {
       id: r.id, kind: r.kind, name: r.name, dim: r.dim, unit: r.unit, lowAt: r.low_at,
       density: r.dens_w ? { weight: r.dens_w, volume: r.dens_v } : null, price: s?.last ?? null, priceDate: priceDates.get(r.id) ?? null, priceFrom: cameFrom(s?.from), pack: packs.get(r.id) ?? null,
-      onHand: s?.q ?? 0, value: s?.v ?? 0, tracked: s?.tracked ?? false, lastCount: s?.lastCount ?? null, archived: r.archived === 1,
+      onHand: s?.q ?? 0, value: s?.v ?? 0, tracked: s?.tracked ?? false, lastCount: s?.lastCount ?? null, known: s?.known ?? false, archived: r.archived === 1,
     };
   });
 }

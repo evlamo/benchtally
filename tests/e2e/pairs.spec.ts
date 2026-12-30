@@ -51,7 +51,7 @@ const restoring = (from: Case['from'], page: string): Case => ({
 const inOwn = async (a: Page, before: Shop | null) => { await expect.poll(async () => (await call(a, 'GET', '/state')).body.shop?.sample).toBe(false); expect(await own(a)).toEqual(before); expect((await call(a, 'GET', '/state')).body).toEqual(before); };
 const inNew = async (a: Page) => { await a.waitForURL('**/recipes/new'); const now = await own(a); expect(now).toMatchObject({ recipes: [], items: [] }); };
 const inSample = async (a: Page, before: Shop | null) => { await a.waitForURL('**/bench'); expect((await call(a, 'GET', '/state')).body.shop.sample).toBe(true); expect(await own(a)).toEqual(before); };
-const file = async (a: Page, before: Shop | null) => { await expect(a.getByText(/^Last backup:/)).toBeVisible(); expect(await own(a)).toEqual(before); };
+const file = async (a: Page, before: Shop | null) => { await expect(a.getByText(/^Backup made on .*Check that the file is there/)).toBeVisible(); expect(await own(a)).toEqual(before); };
 
 const CASES: Record<string, Case> = {
   'adds to its own shop': { from: 'own', ready: addReady, go: addGo, ends: {

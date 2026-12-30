@@ -173,7 +173,7 @@ function Check({ grid, unpacked, saved, change, onDone }: { grid: Grid; unpacked
       <div className="split even">
         <div id="panel-sheet" className={tab === 'sheet' ? '' : 'desk-only'}><SheetView openPart={openPart} original={grid} draft={draft} fixes={fixes} hot={hot} onCell={(r, c) => setCell({ r, c })} /></div>
         <div id="panel-recipes" className={`stack-l${tab === 'recipes' ? '' : ' desk-only'}`}>
-          <section className="sheet flush" aria-label="Recipes found"><div className="sheet-head"><h2>Recipes</h2><span className="quiet small">Cost to make each</span></div>
+          <section className="sheet flush" aria-label="Recipes found"><div className="sheet-head"><h2>Recipes</h2><span className="quiet small">Materials for each</span></div>
             <ul className="rows" data-testid="found">{draft.recipes.slice(0, many).map((r, i) => <Found key={r.key} r={r} above={draft.recipes[i - 1]?.name ?? null} draft={draft} fixes={fixes} fix={fix} show={(cells) => { show(cells); }} seeSheet={() => setTab('sheet')} />)}</ul>
             {draft.recipes.length > many && <div style={{ padding: '8px 16px' }}><button type="button" className="link" onClick={() => setMany(many + 200)}>Show more recipes ({(draft.recipes.length - many).toLocaleString('en-US')} left)</button></div>}
             {!draft.recipes.length && <p style={{ padding: 16 }}>If this sheet does list materials and amounts, set what each part of it is, then what its columns mean. Recipes appear here as you go.</p>}

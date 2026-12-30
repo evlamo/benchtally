@@ -226,7 +226,7 @@ test('after an import, prices, minutes and fees go in together and Bench ranks t
   await page.getByLabel('Selling fees on these').selectOption({ label: 'Online shop (example, check your own)' });
   await page.getByRole('button', { name: 'Show me what pays best' }).click();
   await page.waitForURL('**/bench');
-  await expect(page.getByText('an hour for Lavender Oat Bar, after materials, fees and postage')).toBeVisible();
+  await expect(page.getByText('an hour for the time spent making Lavender Oat Bar, after materials, fees and postage')).toBeVisible();
   const { body } = await call(page, 'GET', '/state');
   expect(body.recipes.every((r: { feeId: number | null; price: number }) => r.feeId !== null && r.price > 0)).toBe(true);
 });

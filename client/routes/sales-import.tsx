@@ -5,9 +5,9 @@ import { closeness, mentions, nameKey } from '../../shared/import/names.ts';
 import { dateOrder, fingerprint, guessColumns, isPrivate, nameAsOrder, readSales, SALE_ROLES, unclearPrice, type DateOrder, type Counted, type OrderAmount, type SaleColumns, type SaleOrder, type SaleRole } from '../../shared/import/sales.ts';
 import type { DecimalMark } from '../../shared/money.ts';
 import { orderDefaults, orderFees } from '../../shared/recipe.ts';
-import { api, today } from '../api.ts';
+import { api, ApiFail, today } from '../api.ts';
 import { Page } from '../parts/shell.tsx';
-import { count, dayText, SaveError, SelectField, TextField, toFirstError, useSave, useToast } from '../parts/ui.tsx';
+import { count, dayText, EarlyNote, SaveError, SelectField, TextField, toFirstError, useSave, useToast } from '../parts/ui.tsx';
 import { feeRule, useShop } from '../store.tsx';
 import { PasteBox } from '../parts/paste.tsx';
 import { LastSales } from '../parts/undo.tsx';
@@ -119,13 +119,16 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const locked = s.shop.lockedThrough;
   const inLocked = locked ? orders.filter((o) => Number(o.date.slice(0, 4)) <= locked).length : 0;
   const setCol = (role: SaleRole, v: string) => { if (role === 'price' || role === 'total') setPriceKnown(v !== ''); setCols((c) => { const n = { ...c }; if (v !== '' && (role === 'price' || role === 'total')) delete n[role === 'price' ? 'total' : 'price']; for (const k of Object.keys(n) as SaleRole[]) if (String(n[k]) === v) delete n[k]; if (v === '') delete n[role]; else n[role] = Number(v); return n; }); };
+  const [early, setEarly] = useState<ApiFail | null>(null);
+  const first = orders.reduce((a, o) => (a && a < o.date ? a : o.date), '');
+  useEffect(() => setEarly(null), [first]);
   const confirm = () => save.run(async (key) => {
-    const r = await api.send<Result>('POST', '/imports/sales', {
+    const r = await api.send<Result>('POST', `/imports/sales${early ? '?early=1' : ''}`, {
       fingerprint: print, columns: { ...cols, ...(settled === null && order ? { dayFirst: order === 'dmy' ? 1 : 0 } : {}) }, channel, feeId: null,
       match: labels.map((l) => ({ label: l.label.slice(0, 300), itemId: Number(goesTo.get(l.key)) || null })),
       orders: orders.map((o) => { const { feeId, postagePaid } = costOf(o); return { ...o, feeId, postagePaid, lines: o.lines.map((l) => ({ ...l, label: l.label.slice(0, 300) })) }; }),
-    }, key);
-    await s.refresh(); window.scrollTo(0, 0); onDone(r);
+    }, key).catch((e: unknown) => { if (!(e instanceof ApiFail) || e.code !== 'early') throw e; setEarly(e); });
+    if (r) { await s.refresh(); window.scrollTo(0, 0); onDone(r); }
   });
   // What still has to be settled before anything can be read, in words.
   const columns = [cols.date === undefined && 'date', cols.product === undefined && 'product', priced === undefined && 'price'].filter((x) => x !== false);
@@ -193,8 +196,9 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
           {read.problems.length > 20 && <li>{read.problems.length - 20} more rows like these</li>}
         </ul></details>)}
       {inLocked > 0 && <p className="note bad">{count(inLocked, 'order is', 'orders are')} in {locked} or earlier, which you have locked. <Link to={`/records?year=${locked}`}>Unlock the year</Link> before importing them.</p>}
+      {early && <EarlyNote early={early} />}
       <SaveError error={save.error} />
-      <div className="savebar"><span className="strong">{status}</span><div className="row">{open && <button type="button" className="link" onClick={showOpen}>Show me</button>}<button type="button" className="btn" disabled={!orders.length || here === null || save.busy || inLocked > 0} onClick={confirm}>{save.busy ? 'Saving' : `Save ${count(orders.length, 'order')}`}</button></div></div>
+      <div className="savebar"><span className="strong">{status}</span><div className="row">{open && <button type="button" className="link" onClick={showOpen}>Show me</button>}<button type="button" className="btn" disabled={!orders.length || here === null || save.busy || inLocked > 0} onClick={confirm}>{save.busy ? 'Saving' : `${early ? 'Start earlier and save' : 'Save'} ${count(orders.length, 'order')}`}</button></div></div>
     </Page>
   );
 }

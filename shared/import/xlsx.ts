@@ -4,15 +4,15 @@ import { MAX_ROWS } from './grid.ts';
 // currency, percent or unit, and dates. Formulas are never run. Their last saved result is used.
 
 export interface Tab { name: string; rows: string[][] }
-/** `closed` is how many sheets that show were not opened, because a workbook had too many. */
-export interface Book { tabs: Tab[]; closed: number }
+/** `closed` names the sheets that show but were not opened, because a workbook had too many. */
+export interface Book { tabs: Tab[]; closed: string[] }
 /** Thrown with a sentence for the user. */
 export class XlsxError extends Error {}
 const BROKEN = 'That is an Excel file, but it could not be opened here. Open it in your spreadsheet, select the cells, copy them, and paste them here. Or use File, Save as, CSV.';
 
 /** The largest part of a workbook that is unpacked. A small file can hold a huge one. */
 const MAX_PART = 40_000_000;
-const MAX_TABS = 60;
+export const MAX_TABS = 60;
 const MAX_COLS = 200;
 
 export const isZip = (b: Uint8Array): boolean => b[0] === 0x50 && b[1] === 0x4b && b[2] === 3 && b[3] === 4;
@@ -144,7 +144,7 @@ async function open(bytes: Uint8Array): Promise<Book> {
   }
   if (unsaved) throw new XlsxError('That file has formulas with no saved results, so their numbers are missing. Open it in your spreadsheet, save it, and choose it again. Or copy the cells and paste them here.');
   if (!out.length) throw new XlsxError('There is nothing in that workbook yet.');
-  return { tabs: out, closed: Math.max(0, shows.length - MAX_TABS) };
+  return { tabs: out, closed: shows.slice(MAX_TABS).map((s, i) => attr(s.head, 'name') || `Sheet ${MAX_TABS + i + 1}`) };
 }
 
 const cell = (t: string): string => (/["\t\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);

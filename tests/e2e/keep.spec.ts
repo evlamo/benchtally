@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
@@ -15,7 +17,7 @@ test('a backup brings a deleted shop back exactly', async ({ page }) => {
   const before = (await call(page, 'GET', '/state')).body;
   await page.goto('/settings'); await expect(page.getByText('No backup saved yet.')).toBeVisible();
   const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save a backup' }).click()]);
-  expect(saved.suggestedFilename()).toMatch(/^benchtally-backup-\d{4}-\d\d-\d\d\.db$/); await expect(page.getByText(/^Last backup:/)).toBeVisible();
+  expect(saved.suggestedFilename()).toMatch(/^benchtally-backup-\d{4}-\d\d-\d\d\.db$/); await expect(page.getByText(/^Backup made on .*Check that the file is there/)).toBeVisible();
   const bytes = readFileSync(await saved.path());
   await page.getByRole('button', { name: 'Delete shop' }).click(); await dialog(page).getByLabel('Shop name').fill('My shop'); await dialog(page).getByRole('button', { name: 'Delete everything' }).click();
   await page.waitForURL('**/start'); expect((await call(page, 'GET', '/state')).body).toEqual({ none: true });
@@ -65,6 +67,26 @@ test('built for a folder, it runs there, survives a reload on any page, and asks
   // A recipe's own address is not a file. The host's 404 page is the app, so the page still opens.
   const { body } = await call(page, 'GET', '/state'); await page.goto(`${at}/recipes/${body.recipes[0].id}`); await expect(page.getByTestId('batch-cost')).toBeVisible();
   expect(asked.filter((r) => r.method !== 'GET' || !(r.url.startsWith(at) || /^(blob|data):/.test(r.url)))).toEqual([]);
-  // Even code that tried to send something would be stopped by the page's own rules.
-  expect(await page.evaluate(() => fetch('http://127.0.0.1:4381/').then(() => 'sent', () => 'stopped'))).toBe('stopped');
+});
+
+/** Asks an address outside the app from inside the page, and says how many times that was asked for there and whether the page's own rules stopped it. */
+async function send(page: Page): Promise<{ arrived: number; stopped: boolean }> {
+  let arrived = 0; const other = createServer((_, res) => { arrived++; res.end('here'); }); await new Promise<void>((go) => other.listen(0, '127.0.0.1', go));
+  try {
+    const stopped = await page.evaluate(async (url) => {
+      let seen = false; addEventListener('securitypolicyviolation', (e) => { if (e.blockedURI.startsWith(url)) seen = true; });
+      // An answer the page may not read would look just like a refusal, so only what arrives there counts.
+      await fetch(url, { mode: 'no-cors' }).catch(() => {}); await new Promise((go) => setTimeout(go, 200)); return seen;
+    }, `http://127.0.0.1:${(other.address() as AddressInfo).port}`);
+    return { arrived, stopped };
+  } finally { other.close(); }
+}
+
+test("even code that tried to send something would be stopped by the page's own rules", async ({ page }) => {
+  for (const at of ['http://127.0.0.1:4383/benchtally/', '/']) { await page.goto(at); await expect(page.locator('h1')).toBeVisible(); expect(await send(page), at).toEqual({ arrived: 0, stopped: true }); }
+  // A page without those rules does send it. Without this part nobody would know that the check above can fail. It comes from a
+  // server of its own, because Chrome treats an answer that a test makes up as a page from the internet, and stops that one itself.
+  const index = readFileSync('dist/index.html', 'utf8'); const bare = index.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, ''); expect(bare).not.toBe(index);
+  const server = createServer((_, res) => { res.setHeader('content-type', 'text/html'); res.end(bare); }); await new Promise<void>((go) => server.listen(0, '127.0.0.1', go));
+  try { await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`); expect(await send(page)).toEqual({ arrived: 1, stopped: false }); } finally { server.close(); }
 });

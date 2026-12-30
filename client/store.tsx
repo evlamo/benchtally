@@ -128,7 +128,7 @@ export function viewRecipe(recipe: Recipe, s: Pick<State, 'items' | 'fees' | 'sh
   const timeEach = recipe.minutes ? Math.round((recipe.minutes / recipe.makes) * s.shop.hourly / (60 * M)) : null;
   return {
     recipe, costing, fee, pay: costing.complete ? sums : null, problems,
-    tape: { price: recipe.price, materials: costing.each, part: !costing.complete, fees: sums ? sums.fees + sums.postage : recipe.postage, time: sums ? sums.time : timeEach, currency: s.shop.currency },
+    tape: { price: recipe.price, materials: costing.each, part: !costing.complete, fees: sums ? sums.fees + sums.postage : recipe.postage, time: sums ? sums.time : timeEach, hourly: s.shop.hourly, currency: s.shop.currency },
   };
 }
 /** The cost of one, or that it is not known yet. A part of it is never shown as if it were all. */
@@ -163,6 +163,8 @@ export function stockOf(item: Item, recipes: Recipe[], byId: Map<number, Item>):
   if (!item.tracked) return 'uncounted';
   if (item.kind === 'product') return 'fine';
   if (item.lowAt !== null) return item.onHand <= item.lowAt ? 'low' : 'fine';
+  // Bought but never counted: there may be more under the table, so only a mark the maker set can call it low.
+  if (!item.known) return 'fine';
   const left = batchesLeft(item, recipes, byId);
   return left && left.n < 2 ? 'low' : 'fine';
 }

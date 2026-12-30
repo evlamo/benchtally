@@ -20,8 +20,11 @@ export async function call<T = any>(page: Page, method: string, path: string, bo
 }
 export const day = (page: Page, back = 0): Promise<string> => page.evaluate((n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, back);
 
-/** An empty shop of their own. */
-export async function guest(page: Page) { await page.goto('/start'); await call(page, 'POST', '/shop'); }
+/**
+ * An empty shop of their own. Its records start on a fixed day, before every date these tests use: a shop made in January
+ * starts on January 1, and would ask about each older entry. early.spec.ts holds that question.
+ */
+export async function guest(page: Page) { await page.goto('/start'); await call(page, 'POST', '/shop'); await call(page, 'PATCH', '/shop', { recordsStart: '2026-01-01' }); }
 /** Empties this browser, as if the app had never been opened. */
 export const forget = (page: Page) => page.evaluate(() => new Promise<void>((done, fail) => {
   const open = indexedDB.open('benchtally');

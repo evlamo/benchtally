@@ -41,9 +41,10 @@ const read = (key: string): Kept | null => {
   try { const k = JSON.parse(localStorage.getItem(key) ?? 'null') as Kept | null; return k && Array.isArray(k.form?.lines) ? k : null; } catch { return null; }
 };
 export const dropDraft = (shop: string, slot: Slot): void => { try { localStorage.removeItem(prefix(shop) + slot); } catch { /* storage is off */ } };
-export function keepDraft(shop: string, slot: Slot, form: Form, base: string, mark?: string): void {
-  if (textOf(form) === base) { dropDraft(shop, slot); return; }
-  try { localStorage.setItem(prefix(shop) + slot, JSON.stringify({ form, base, mark })); } catch { /* storage is full or off */ }
+/** False when the browser could not keep it, because storage is full or off. */
+export function keepDraft(shop: string, slot: Slot, form: Form, base: string, mark?: string): boolean {
+  if (textOf(form) === base) { dropDraft(shop, slot); return true; }
+  try { localStorage.setItem(prefix(shop) + slot, JSON.stringify({ form, base, mark })); return true; } catch { return false; }
 }
 export function findDraft(s: Known, slot: Slot): Kept | null {
   const kept = read(prefix(s.shop.mark) + slot);

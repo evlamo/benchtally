@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { M, mulDiv, plain } from '../../shared/money.ts';
 import { amountText, fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
-import type { CountCheck, Item, TraceOut } from '../../shared/types.ts';
-import { api, today } from '../api.ts';
+import { needsLook } from '../../shared/edit.ts';
+import type { CountCheck, Effect, Item, TraceOut } from '../../shared/types.ts';
+import { api, type ApiFail, today } from '../api.ts';
 import { Page } from '../parts/shell.tsx';
-import { useRecord } from '../parts/record.tsx';
-import { count, dayText, Cancel, Dialog, Empty, LoadError, Loading, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, toFirstError, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
+import { EffectNote, useRecord } from '../parts/record.tsx';
+import { costsNow, type NewCost, newCosts, Ripple } from '../parts/ripple.tsx';
+import { count, dayText, Cancel, Dialog, EarlyNote, Empty, LoadError, Loading, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, toFirstError, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { batchesLeft, below, eachText, onShelf, rateText, stockOf, sumCents, useShop, viewRecipe } from '../store.tsx';
 import { WeighDialog } from './recipes.tsx';
 
@@ -99,6 +101,7 @@ export function ShelfItem() {
             {item.tracked && item.onHand > 0 && <p>Average paid: <span className="num strong" data-testid="average">{s.$(mulDiv(item.value, toBase(M, item.unit), item.onHand), true)}</span> {perOne(item.unit)} <MathButton title={`Average for ${item.name}`} steps={[{ label: 'Value on hand', value: s.$(item.value) }, { label: 'Amount on hand', value: amountText(item.onHand, item.unit) }, { label: 'Average paid', work: 'Value divided by amount', value: s.$(mulDiv(item.value, toBase(M, item.unit), item.onHand), true), strong: true }]} intro="Every purchase is added to what was already there. Using some leaves the average the same." /></p>}
             {material && <p>Latest price: <span className="strong">{rateText(item, s.$)}</span>{item.priceDate && <span className="quiet">, {dayText(item.priceDate, true)}</span>}</p>}
             {state === 'below' && <p className="note bad">More was used than you had. {material ? 'Add the missing purchase, or count what is there.' : 'Add the missing batch, or count what is there.'}</p>}
+            {material && item.tracked && !item.known && state !== 'below' && <p className="quiet">Bought, but never counted. If you had some before, count it.</p>}
             {state === 'low' && <p className="note">Running low.{left ? ` Enough for ${count(left.n, 'batch', 'batches')} of ${left.recipe}.` : ''}</p>}
             {material && <p className="quiet small">{item.lowAt === null ? 'Marked low when fewer than 2 batches are left.' : `Marked low at ${amountText(item.lowAt, item.unit)}.`}</p>}
             {item.density && <p className="quiet small">1 tbsp weighs {plain(fromBase(mulDiv(toBase(M, 'tbsp'), item.density.weight, item.density.volume), 'g'), 2)} g.</p>}
@@ -160,6 +163,8 @@ function MaterialDialog({ item: now, onClose }: { item?: Item; onClose: () => vo
   const changed = !!priced && p.value !== null && z.value !== null && (newCost || newSize);
   // A price from a purchase or from starting stock is corrected there. Changing an older typed price would change nothing here.
   const from = item?.priceFrom ?? null; const elsewhere = changed && fix && !!from;
+  const [effect, setEffect] = useState<Effect | null>(null); const [ripple, setRipple] = useState<NewCost[] | null>(null);
+  useEffect(() => { setEffect(null); }, [price, size, u, fix]);
   const go = (e: React.FormEvent) => {
     e.preventDefault();
     const l = readNumber(low, 'the low mark', { blank: null, min: 1 }); const bad: Record<string, string> = {};
@@ -174,13 +179,21 @@ function MaterialDialog({ item: now, onClose }: { item?: Item; onClose: () => vo
         if (Object.keys(rest).length) { await api.send('PATCH', `/materials/${item.id}`, rest, key); await s.refresh(); }
         onClose(); record.open(from.kind, { id: from.id }); return;
       }
-      if (item) await api.send('PATCH', `/materials/${item.id}`, { ...(name.trim() !== item.name ? { name } : {}), ...(u !== item.unit ? { unit: u } : {}), ...(low !== lowWas ? { lowAt } : {}), ...(rate && (!priced || changed) ? { price: { ...rate, fix }, date: today() } : {}) }, key);
-      else await api.send('POST', '/materials', { name, unit: u, lowAt, price: rate, date: today() }, key);
-      await s.refresh(); onClose(); toast(item ? 'Material saved.' : `${name} added.`);
+      const before = costsNow(s); const moves = !!item && !!rate && (!priced || changed);
+      if (item) {
+        const body = { ...(name.trim() !== item.name ? { name } : {}), ...(u !== item.unit ? { unit: u } : {}), ...(low !== lowWas ? { lowAt } : {}), ...(moves ? { price: { ...rate, fix }, date: today() } : {}) };
+        // A cost that was missing only fills in. A price that takes the place of another can move sales that are saved.
+        if (moves && priced && !effect) { const e = await api.preview('PATCH', `/materials/${item.id}`, body); if (needsLook(e, today()) || (fix && e.years.length > 0)) { setEffect(e); return; } }
+        await api.send('PATCH', `/materials/${item.id}`, body, key);
+      } else await api.send('POST', '/materials', { name, unit: u, lowAt, price: rate, date: today() }, key);
+      const next = await s.refresh(); toast(item ? 'Material saved.' : `${name} added.`);
+      const changes = moves && next ? newCosts(before, next, s) : [];
+      if (changes.length) setRipple(changes); else onClose();
     });
   };
+  if (ripple) return <Ripple list={ripple} onClose={onClose} />;
   return (
-    <Dialog title={item ? `Edit ${item.name}` : 'Add a material'} onClose={onClose} foot={<><button type="submit" form="mat" className="btn" disabled={save.busy}>{!elsewhere ? 'Save' : from.kind === 'purchase' ? 'Open the purchase' : 'Open the starting stock'}</button><Cancel /></>}>
+    <Dialog title={item ? `Edit ${item.name}` : 'Add a material'} onClose={onClose} foot={<><button type="submit" form="mat" className="btn" disabled={save.busy}>{!elsewhere ? (effect ? 'Save anyway' : 'Save') : from.kind === 'purchase' ? 'Open the purchase' : 'Open the starting stock'}</button><Cancel /></>}>
       <form id="mat" className="stack" onSubmit={go} noValidate>
         <TextField label="Name" value={name} error={errors.name ?? (save.error?.field === 'name' ? save.error : null)} onChange={setName} />
         <div className="fields">
@@ -189,9 +202,10 @@ function MaterialDialog({ item: now, onClose }: { item?: Item; onClose: () => vo
           <NumField label={u ? `For this many ${unitName(u)}` : 'For how much'} value={size} error={errors.size} onChange={setSize} />
         </div>
         {changed && <fieldset className="choice"><legend className="label">What changed?</legend>
-          <label><input type="radio" name="fix" checked={!fix} onChange={() => setFix(false)} /><span><span className="strong">The price went up or down</span><br /><span className="small quiet">Counts from today. Older costs stay as they were.</span></span></label>
+          <label><input type="radio" name="fix" checked={!fix} onChange={() => setFix(false)} /><span><span className="strong">The price went up or down</span><br /><span className="small quiet">Counts from today, so sales from today can still move. Earlier costs stay as they were.</span></span></label>
           <label><input type="radio" name="fix" checked={fix} onChange={() => setFix(true)} /><span><span className="strong">It was typed wrong</span><br /><span className="small quiet">{from ? `This price came from ${from.kind === 'purchase' ? 'something you bought' : 'your starting stock'}, so it is corrected there.` : 'Corrects the last typed price wherever it was used.'}</span></span></label></fieldset>}
         <NumField label={u ? `Tell me when I'm down to (${unitName(u)})` : "Tell me when I'm down to"} value={low} error={errors.low} onChange={setLow} hint="Optional. Left empty, it counts as low when fewer than 2 batches are left." />
+        {effect && <EffectNote effect={effect} s={s} arrive />}
         <SaveError error={save.error} />
       </form>
     </Dialog>
@@ -213,7 +227,9 @@ export function Count() {
   const [review, setReview] = useState(false);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [tried, setTried] = useState(false);
-  useEffect(() => { try { if (Object.keys(typed).length) localStorage.setItem(store, JSON.stringify(typed)); else localStorage.removeItem(store); } catch { /* storage is off */ } }, [typed, store]);
+  /** What was typed could not be kept, because storage is full or off. */
+  const [loose, setLoose] = useState(false);
+  useEffect(() => { try { if (Object.keys(typed).length) localStorage.setItem(store, JSON.stringify(typed)); else localStorage.removeItem(store); setLoose(false); } catch { setLoose(true); } }, [typed, store]);
   const items = s.items.filter((i) => onShelf(i) && (only ? i.id === only : true));
   const done = Object.values(typed).filter((v) => v.trim()).length;
   const rows = useMemo(() => s.items.flatMap((i) => {
@@ -234,15 +250,16 @@ export function Count() {
   const body = JSON.stringify({ date, lines });
   // The review is worked out with the same steps that will save it, then throws them away.
   const [check, setCheck] = useState<{ body: string; out: CountCheck } | null>(null);
-  const [fail, setFail] = useState(''); const [again, setAgain] = useState(0);
+  const [fail, setFail] = useState<ApiFail | null>(null); const [again, setAgain] = useState(0);
+  const [early, setEarly] = useState(false); const from = early ? '?early=1' : '';
   useEffect(() => {
     if (!review) return;
     let on = true;
-    const t = setTimeout(() => { setFail(''); api.send<CountCheck>('POST', '/counts/check', JSON.parse(body)).then((out) => { if (on) setCheck({ body, out }); }, (e: Error) => { if (on) setFail(e.message); }); }, check ? 250 : 0);
+    const t = setTimeout(() => { setFail(null); api.send<CountCheck>('POST', `/counts/check${from}`, JSON.parse(body)).then((out) => { if (on) setCheck({ body, out }); }, (e: ApiFail) => { if (on) setFail(e); }); }, check ? 250 : 0);
     return () => { on = false; clearTimeout(t); };
-  }, [review, body, again]); // eslint-disable-line
+  }, [review, body, again, from]); // eslint-disable-line
   const apply = () => save.run(async (key) => {
-    await api.send('POST', '/counts', { date, lines }, key);
+    await api.send('POST', `/counts${from}`, { date, lines }, key);
     setTyped({});
     try { localStorage.removeItem(store); } catch { /* storage is off */ }
     await s.refresh();
@@ -267,7 +284,7 @@ export function Count() {
           {other !== 0 && <tr><th scope="row">Corrections to earlier costs</th><td className="desk-only" /><td className="desk-only" /><td className="right num">{s.$(other)}</td></tr>}
           <tr><th scope="row" className="strong">{check && check.out.total < 0 ? 'Taken off cost of goods' : 'Added to cost of goods'}</th><td className="desk-only" /><td className="desk-only" /><td className="right num strong" data-testid="count-total">{check ? s.$(Math.abs(check.out.total)) : 'Working it out'}</td></tr>
         </tbody></table></div>
-        {fail && <LoadError message={fail} retry={() => setAgain(again + 1)} />}
+        {fail && (fail.code === 'early' ? <><EarlyNote early={fail} /><button type="button" className="btn plain" onClick={() => setEarly(true)}>Start earlier</button></> : <LoadError message={fail.message} retry={() => setAgain(again + 1)} />)}
         {seen.some((l) => l.start > 0) && <p className="quiet">You had more than your records show, so the first count adds that as starting stock. It isn't a loss or a gain.</p>}
         {needPrice.length > 0 && <section className="sheet stack"><h2>What did these cost?</h2><p className="quiet">They have no price yet, so their value would be $0.</p><div className="fields">{needPrice.map((r) => <MoneyField key={r.i.id} currency={s.shop.currency} label={`${r.i.name}, for 1 ${unitName(r.i.unit, M)}`} value={prices[r.i.id] ?? ''} onChange={(v) => setPrices({ ...prices, [r.i.id]: v })} />)}</div></section>}
         <SaveError error={save.error} />
@@ -277,7 +294,8 @@ export function Count() {
   }
   return (
     <Page title="Count the shelf" record={false}>
-      <div className="between"><p className="measure">Type what is really there. Leave the rest empty. It saves as you go, so you can put the phone down.</p><div style={{ width: 200 }}><TextField label="Counted on" type="date" value={date} max={today()} onChange={setDate} /></div></div>
+      <div className="between"><p className="measure">Type what is really there. Leave the rest empty.{!loose && ' It saves as you go, so you can put the phone down.'}</p><div style={{ width: 200 }}><TextField label="Counted on" type="date" value={date} max={today()} onChange={(v) => { setDate(v); setEarly(false); }} /></div></div>
+      {loose && <p className="note bad" role="status">This browser can't keep what you type here. Finish the count before you close the page.</p>}
       {(['material', 'product'] as const).map((k) => {
         const list = items.filter((i) => i.kind === k);
         return list.length ? (

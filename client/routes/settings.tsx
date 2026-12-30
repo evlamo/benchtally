@@ -49,7 +49,7 @@ function ShopForm() {
         <TextField label="Shop name" value={name} error={errors.name} onChange={setName} />
         <MoneyField currency={s.shop.currency} label="Your time is worth, per hour" value={hourly} error={errors.hourly} onChange={setHourly} hint="Used on the tape. It never counts in year-end records" />
         <SelectField label="Currency" value={currency} onChange={setCurrency} hint="Changes the symbol only. Amounts are not converted">{Object.entries(CURRENCIES).map(([k, v]) => <option key={k} value={k}>{NAMES[k as Currency]} ({v})</option>)}</SelectField>
-        <SelectField label="Usual units" value={units} onChange={setUnits} hint="Where new lines start. You can always mix"><option value="us">Ounces and pounds</option><option value="metric">Grams and kilograms</option></SelectField>
+        <SelectField label="Usual units" value={units} onChange={setUnits} hint="The first choice when an import asks what a batch weighs"><option value="us">Ounces and pounds</option><option value="metric">Grams and kilograms</option></SelectField>
         <TextField label="Records start on" type="date" value={start} max={today()} error={errors.start} onChange={setStart} hint="Starting stock is dated this day" />
       </div>
       <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /><span><span className="strong">Make what is missing when something sells</span><br /><span className="small quiet">If you sell more than you have, the rest counts as made for that sale and its materials come off. Turned off, finished goods drop below zero and are flagged.</span></span></label>
@@ -115,9 +115,9 @@ function Data() {
   const file = (path: string) => save.run(() => download(path));
   return (
     <section className="sheet stack" id="data" aria-labelledby="data-h" style={{ scrollMarginTop: 16 }}><h2 id="data-h">Your data</h2>
-      <p>Your shop is kept in this browser, on this device. Clearing the browser's data erases it, so save a backup now and then.</p>
+      <p>Your shop is kept in this browser, on this device. Clearing the browser's data erases it. Some browsers also clear a site's data by themselves when it hasn't been opened for a while, or when the disk is nearly full. A backup kept somewhere else is the only sure protection.</p>
       <div className="row"><button type="button" className="btn plain" disabled={save.busy} onClick={keep}>Save a backup</button><OpenBackup /></div>
-      {!s.shop.sample && <p className="small quiet">{last ? `Last backup: ${dayText(last)}.` : 'No backup saved yet.'}</p>}
+      {!s.shop.sample && <p className="small quiet">{last ? `Backup made on ${dayText(last)}. Check that the file is there.` : 'No backup saved yet.'}</p>}
       <h3>Download as files</h3>
       <div className="row">{FILES.map(([f, n]) => <button key={f} type="button" className="link" disabled={save.busy} onClick={() => file(`${f}.csv`)}>{n}</button>)}<button type="button" className="link" disabled={save.busy} onClick={() => file('everything.json')}>Everything (JSON)</button></div>
       <SaveError error={save.error} />

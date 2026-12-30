@@ -45,9 +45,9 @@ function failure(e: { code: string; message: string; field?: string } | undefine
 export const api = {
   get: <T>(path: string) => call<T>('GET', path),
   send: <T = { ok: true }>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body: unknown = {}, key = newKey()) => call<T>(method, path, body, key),
-  preview: (method: 'POST' | 'PATCH' | 'DELETE', path: string, body: unknown = {}) => call<{ effect: Effect }>(method, `${path}?preview=1`, body).then((r) => r.effect),
-  /** What a sale would cost and keep, worked out by saving it and throwing it away again. */
-  trySale: (body: unknown) => call<{ sale: SaleOut }>('POST', '/sales?preview=1', body).then((r) => r.sale),
+  preview: (method: 'POST' | 'PATCH' | 'DELETE', path: string, body: unknown = {}) => call<{ effect: Effect }>(method, `${path}${path.includes('?') ? '&' : '?'}preview=1`, body).then((r) => r.effect),
+  /** What a sale would cost and keep, worked out by saving it and throwing it away again. For an old one, as it will be once the records start earlier. */
+  trySale: (body: unknown) => call<{ sale: SaleOut }>('POST', '/sales?early=1&preview=1', body).then((r) => r.sale),
 };
 
 /** Hands a file to the browser to save. */

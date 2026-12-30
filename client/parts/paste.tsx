@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { splitText, MAX_BYTES } from '../../shared/import/grid.ts';
-import { isZip, readXlsx, tabsText, type Book, type Tab } from '../../shared/import/xlsx.ts';
+import { isZip, readXlsx, tabsText, MAX_TABS, type Book, type Tab } from '../../shared/import/xlsx.ts';
+import { listed } from '../../shared/recipe.ts';
 import { count } from './ui.tsx';
 
 export const PASTE_KEY = 'bt-paste';
@@ -19,7 +20,7 @@ async function readFile(file: File): Promise<string | Book> {
 export function PasteBox({ start = '', error, onText, label = 'Paste cells from your spreadsheet', action = 'Read my sheet', oneSheet = false, secondary }: { start?: string; error?: string | undefined; onText: (text: string) => void; label?: string; action?: string; /** Only one sheet of a workbook can be read at a time. */ oneSheet?: boolean; secondary?: ReactNode }) {
   const [text, setText] = useState(start);
   const [problem, setProblem] = useState(error ?? '');
-  const [tabs, setTabs] = useState<{ list: Tab[]; closed: number; on: number[] } | null>(null);
+  const [tabs, setTabs] = useState<{ list: Tab[]; closed: string[]; on: number[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null); const pick = useRef<HTMLFieldSetElement>(null);
   useEffect(() => { if (error) setProblem(error); }, [error]);
@@ -34,7 +35,7 @@ export function PasteBox({ start = '', error, onText, label = 'Paste cells from 
     try {
       const r = await readFile(f);
       if (typeof r === 'string') useText(r);
-      else if (r.tabs.length === 1 && !r.closed) useText(tabsText(r.tabs));
+      else if (r.tabs.length === 1 && !r.closed.length) useText(tabsText(r.tabs));
       else { setTabs({ list: r.tabs, closed: r.closed, on: oneSheet ? [0] : r.tabs.map((_, i) => i) }); setTimeout(() => pick.current?.focus(), 0); }
     } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
   };
@@ -55,8 +56,8 @@ export function PasteBox({ start = '', error, onText, label = 'Paste cells from 
       </div>
       {tabs && (
         <fieldset className="note stack-s" ref={pick} tabIndex={-1} data-testid="tabs"><legend className="sr">Sheets in that file</legend>
-          <p className="strong">That file has {count(tabs.list.length + tabs.closed, 'sheet')}. {oneSheet ? 'Which one has your sales?' : 'Which ones have recipes or prices?'}</p>
-          {tabs.closed > 0 && <p>Only the first {tabs.list.length} are shown here. For the other {tabs.closed}, copy their cells and paste them, or save them as a file of their own.</p>}
+          <p className="strong">That file has {count(tabs.list.length + tabs.closed.length, 'sheet')}. {oneSheet ? 'Which one has your sales?' : 'Which ones have recipes or prices?'}</p>
+          {tabs.closed.length > 0 && <p className="wrap-any" data-testid="closed-sheets">Only the first {MAX_TABS} are read. Not read: {listed(tabs.closed)}. Copy their cells and paste them here, or save them as a file of their own.</p>}
           {tabs.list.map((t, i) => <label className="check" key={i}><input type={oneSheet ? 'radio' : 'checkbox'} name={`${id}-tab`} checked={tabs.on.includes(i)} onChange={(e) => setTabs({ ...tabs, on: oneSheet ? [i] : e.target.checked ? [...tabs.on, i].sort((a, b) => a - b) : tabs.on.filter((x) => x !== i) })} /><span className="wrap-any">{t.name} <span className="small quiet">{count(t.rows.length, 'row')}</span></span></label>)}
           <div><button type="button" className="btn" disabled={!tabs.on.length} onClick={() => useText(tabsText(tabs.on.map((i) => tabs.list[i]!)))}>{tabs.on.length === 1 ? 'Read this sheet' : `Read these ${tabs.on.length} sheets`}</button></div>
         </fieldset>)}

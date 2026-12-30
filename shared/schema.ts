@@ -8,7 +8,7 @@ z.config({ jitless: true });
 // One set of rules for what can be saved. Messages are plain sentences because people see them.
 
 const MAX = 9_000_000_000_000; // nine million units of money, or nine tonnes
-const text = (max: number, what: string) => z.string().transform((s) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).pipe(z.string().max(max, `${what} is too long.`));
+const text = (max: number, what: string) => z.string().transform((s) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).pipe(z.string().max(max, `${what} is too long. It can have ${max} characters.`));
 const name = (what: string) => text(120, what).pipe(z.string().min(1, `${what} needs a name.`));
 const int = (what: string) => z.number(`${what} needs a number.`).int(`${what} needs a number.`);
 export const moneyIn = (what: string) => int(what).min(0, `${what} can't be negative.`).max(MAX, `${what} is too large.`);
@@ -53,7 +53,7 @@ export const recipeIn = z.object({
   makes: int('Batch size').min(1, 'A batch has to make at least 1.').max(1_000_000, 'That batch size is too large.'),
   waste: int('Waste').min(0, "Waste can't be negative.").max(900_000, 'Waste has to be 90% or less.'),
   minutes: moneyIn('Minutes').nullable(), price: cashIn('The price').nullable(), postage: cashIn('Postage'),
-  feeId: id.nullable(), note: text(2000, 'The note'), lines: z.array(recipeLine).max(200, 'That is over 200 materials.'),
+  feeId: id.nullable(), note: text(2000, 'The note'), lines: z.array(recipeLine).max(400, 'That is over 400 materials.'),
   /** The recipe as it was when it was opened for changing. A save over a newer one is refused. */
   was: z.string().max(40_000).optional(),
 });

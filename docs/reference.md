@@ -22,7 +22,7 @@ Every screen, setting, unit, limit and rule. For a guided tour, read the [walk-t
 | **Recipes** | One recipe for each product. **Check all prices** tests every price against the pay you want |
 | **Shelf** | Materials and finished goods, what they are worth, and what is low. **What to buy** and **Count the shelf** start here |
 | **Sales** | Every order by month, and **Import a file** |
-| **History** | Everything recorded, newest first. Edit or delete it here |
+| **History** | Everything recorded, newest first. Edit or delete batches, sales, purchases and shelf entries here |
 | **Year-end records** | Cost of goods for a year |
 | **Settings** | Your shop, selling fees, your data |
 | **Calculator** | One batch, with nothing saved. **Copy a link** puts the numbers in the link itself |
@@ -41,6 +41,12 @@ On a phone, History, Year-end records and Settings are under **Menu**.
 
 An entry with an earlier date changes what came after it. When that moves numbers you have already seen, Benchtally says so before it saves.
 
+An entry from before the day your records start would leave your starting stock out of its cost. So Benchtally asks whether to start your records earlier, and saves nothing until you answer. A file of sales asks once, for its oldest row. The day never moves into a locked year.
+
+A batch or sale whose cost can't be worked out yet says **Cost missing**, on the entry, in the lists, in the files and in the year. It fills in by itself once you give the missing price, weight or unit, except in a locked year.
+
+Closing a form after you typed something asks first.
+
 If the same entry was changed in two tabs, both changes are kept where they don't touch. Where they do, it asks which one to use.
 
 A change only goes into the shop its tab shows. If that shop was replaced, deleted or closed in another tab, nothing is saved, what you typed stays, and the page says what happened. The sample shop belongs to the tab you opened it in.
@@ -52,11 +58,11 @@ A change only goes into the shop its tab shows. If that shop was replaced, delet
 | **Shop name** | Shown on the printed year-end page |
 | **Your time is worth, per hour** | Splits prices into time and what you keep. Never part of year-end records |
 | **Currency** | US dollar, British pound, euro, Canadian, Australian or New Zealand dollar. Changes the symbol only. Nothing is converted |
-| **Usual units** | Which units a new line starts with |
-| **Records start on** | The day starting stock is dated |
+| **Usual units** | Whether ounces or grams come first when an import asks what a batch weighs. Nothing else uses it |
+| **Records start on** | The day starting stock is dated. Entries from before this day are asked about |
 | **Make what is missing when something sells** | On: selling more than you have counts the rest as made for that sale, and takes the materials off. Off: finished goods go below zero and are flagged |
 
-A **fee set** is a percent of the order plus an amount for each order and each item. The percent is taken from what the buyer paid: items and postage, less the discount. The rates that come with a new shop are a starting point only. Copy yours from the place where you sell. Changing a fee set doesn't change old sales.
+A **fee set** is a percent of the order plus an amount for each order and each item. The percent is taken from what the buyer paid: items and postage, less the discount. The rates that come with a new shop are a starting point only. Copy yours from the place where you sell. Changing a fee set doesn't change old sales. Deleting one names the recipes that use it first.
 
 ## Importing recipes
 
@@ -69,7 +75,7 @@ It can read:
 - one row for each product, with Material 1, Material 2 and so on
 - groups inside a recipe, such as oils and packaging
 - prices by the pound or "per 10 lb", amounts by the ounce or in percent
-- fractions, and commas for cents
+- fractions, and commas for cents. A number that starts with "0," is always a decimal, so 0,250 is a quarter
 
 It does not run formulas. It reads the results your spreadsheet saved.
 
@@ -88,11 +94,16 @@ You say which column is which. Only the date and the product name are needed.
 | How many | Counts as 1 |
 | Price each, or total for the line | One of the two is needed to know what was paid |
 | Order number | Each row is its own order, and repeats are spotted by date, item, number and price |
+| Where these sold (typed, not a column) | Two orders with the same number count as one |
 | Postage charged, discount, refund | Counts as 0 |
 | Selling fee | The fee set you choose is used |
 | Canceled or status | Nothing is skipped |
 
-Columns that look like they are about the buyer are never offered or saved. Importing the same file twice adds nothing twice.
+Columns that look like they are about the buyer are never offered or saved. Importing the same file twice adds nothing twice. The same order number from two places is two orders, when both places are named.
+
+A row with an amount or a number below zero is not saved. It is listed under **Left out** with the reason, and the order it belongs to keeps its amount. Take a refund off that sale yourself.
+
+The last import can be undone on the import page until you make the next one. Undo also forgets the columns and matches that import taught.
 
 **Shopify.** The columns in [Shopify's published list](https://help.shopify.com/en/manual/fulfillment/managing-orders/exporting-orders), checked December 29, 2026, are matched for you. This was tested with a made-up file that has every column in that list. The list says what each column means, not exactly how each cell is written, and no real export has been tried. "Checkout fees" in that file are charges the buyer paid, so they are not taken for selling fees.
 
@@ -141,7 +152,9 @@ The page works it out a second way, from what was sold, thrown away, given away 
 
 **Four totals.** For a year you didn't track, type the four numbers above. A typed end value becomes the next year's start, unless that year has its own.
 
-**Lock.** Nothing dated in a locked year, or before it, can be added, changed or deleted. You can unlock it.
+**Lock.** Nothing dated in a locked year, or before it, can be added, changed or deleted. Locking also stores the figures of that year as they are at that moment, and the page and the files keep showing those. A cost that is still missing stays out of them, so a year that isn't finished asks before it is locked. Backups and the JSON file carry the stored figures along. A JSON file made before version 1.1.0 doesn't have them, so there they are worked out again when it is opened.
+
+**Unlock.** A year can only move when every later one can too. So unlocking a year also unlocks the locked years after it. The page names them first.
 
 **First count.** The first time you count a material, what can't be explained by your records is treated as stock you had at the start.
 
@@ -152,10 +165,12 @@ Stock is valued at the average price paid. Whether that suits you is a question 
 | File | What it is |
 |---|---|
 | **Save a backup** | Everything in your shop, as one SQLite database ending in `.db` |
-| **Everything (JSON)** | The same records in a form other programs can read |
+| **Everything (JSON)** | The same records in a form other programs can read, without what you deleted |
 | **Recipes, Materials, Shelf, Purchases, Batches, Sales** | One CSV file each, for a spreadsheet |
 
 **Open a backup** takes the first two, including files from the older versions. It replaces the shop in this browser. It asks first, and names what is in the shop at that moment. If that shop changes before you answer, it asks again. If an old database holds several shops, you choose one.
+
+Benchtally can tell that it made a file, not that your browser kept it. Look for it after you save. A `.db` backup still holds entries you deleted, with their notes. The JSON file does not.
 
 ## Limits
 
@@ -163,15 +178,15 @@ Stock is valued at the average price paid. Whether that suits you is a question 
 |---|---|
 | Workbook | 15 MB |
 | Text or pasted cells | 2 MB |
-| Rows in one import | 5,000 |
-| Tabs in a workbook | 60 |
-| Orders in one import | 5,000 |
+| Rows in one import, the heading included | 5,000 |
+| Tabs read from a workbook | The first 60. The others are named |
 | Items in one order | 200 |
-| Materials in one recipe | 200 |
+| Materials in one recipe | 400 |
 | Pieces in one batch | 1,000,000 |
 | Waste | 90% |
 | Name | 120 characters |
-| Note | 2,000 characters |
+| Note on a recipe | 2,000 characters |
+| Any other note | 500 characters |
 | Dates | From January 1, 2000 to today |
 
 ## Keyboard and screen readers

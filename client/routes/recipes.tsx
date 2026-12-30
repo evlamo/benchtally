@@ -10,7 +10,7 @@ import { Page } from '../parts/shell.tsx';
 import { useRecord } from '../parts/record.tsx';
 import { BarKey, isLoss, MiniTape, Tape } from '../parts/tape.tsx';
 import { Cross, count, Cancel, Dialog, Empty, inField, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
-import { batchSteps, below, eachText, keptWord, paySteps, perHourText, rateText, useShop, type View, viewRecipe } from '../store.tsx';
+import { batchSteps, below, eachText, feeRule, keptWord, paySteps, perHourText, rateText, useShop, type View, viewRecipe } from '../store.tsx';
 
 export function Recipes() {
   const s = useShop();
@@ -112,7 +112,7 @@ function Detail({ recipe }: { recipe: Recipe }) {
                   return <tr key={i}><th scope="row" className="wrap-any"><Link to={`/shelf/${l.line.itemId}`}>{item?.name}</Link><div className="small quiet">{item ? rateText(item, s.$) : ''}</div></th><td className="right num nowrap">{plain(l.line.amount, 4)} {unitName(l.line.unit, l.line.amount)}</td><td className={l.problem ? 'right' : 'right num nowrap'}>{l.problem ? <span className="tag low">{l.problem === 'price' ? 'Needs a price' : l.problem === 'weigh' ? 'Needs a weight' : 'Units differ'}</span> : s.$(l.cost, true)}</td></tr>;
                 })}
                 <tr><th scope="row" className="strong">One batch{recipe.waste ? `, with ${plain(recipe.waste * 100, 2)}% waste` : ''}</th><td colSpan={2} className={`right strong${v.costing.complete ? ' num' : ''}`} data-testid="batch-cost">{v.costing.complete ? s.$(v.costing.batch) : 'Part missing'}</td></tr>
-                <tr><th scope="row" className="strong">Cost to make each</th><td colSpan={2} className={`right strong${v.costing.complete ? ' num' : ''}`} data-testid="cost-each">{eachText(v, s.$)}</td></tr>
+                <tr><th scope="row" className="strong">Materials for each</th><td colSpan={2} className={`right strong${v.costing.complete ? ' num' : ''}`} data-testid="cost-each">{eachText(v, s.$)}</td></tr>
               </tbody></table></div>)}
             {!v.costing.complete && recipe.lines.length > 0 && <p className="note">{v.costing.batch > 0 && `The rest comes to ${s.$(v.costing.batch)} for one batch. `}{v.problems[0]}.</p>}
             {recipe.note && <p className="quiet wrap-any">{recipe.note}</p>}
@@ -157,6 +157,9 @@ function PriceFinder({ v }: { v: View }) {
   const minutesEach = v.recipe.minutes ? Math.round(v.recipe.minutes / v.recipe.makes) : null;
   const { value: target, error: wrongPay } = readNumber(want, 'an amount', { blank: null, money: true });
   const found = minutesEach && target !== null ? priceFor(v.costing.each, v.fee, v.recipe.postage, minutesEach, target) : null;
+  // The same pay wanted everywhere this could be sold: one price for each set of fees, this recipe's own first.
+  const places = [{ id: null as number | null, name: 'No fees' }, ...s.fees].sort((a, b) => Number(b.id === v.recipe.feeId) - Number(a.id === v.recipe.feeId))
+    .map((f) => ({ ...f, found: minutesEach && target !== null ? priceFor(v.costing.each, feeRule(s.fees, f.id), v.recipe.postage, minutesEach, target) : null }));
   const { value: tried, error: wrongPrice } = readNumber(price, 'a price', { blank: null, money: true });
   const test = tried !== null ? viewRecipe({ ...v.recipe, price: tried }, s, s.byId) : null;
   // A shop that sells it on commonly pays half. There are no marketplace fees then, and one parcel holds many.
@@ -169,6 +172,9 @@ function PriceFinder({ v }: { v: View }) {
       {!minutesEach ? <p>Add how many minutes a batch takes, and this works out what to charge for the pay you want.</p> : (
         <>
           <MoneyField currency={s.shop.currency} label="Pay I want per hour" value={want} onChange={setWant} error={wrongPay} />
+          {target !== null && places.length > 1 && <ul className="rows" aria-label="What to charge with each set of fees" data-testid="price-by-fee">{places.map((f) => (
+            <li key={f.id ?? 0} className="between" style={{ padding: '8px 0' }}><span className="wrap-any" style={{ flex: 1 }}>{f.name}{f.id === v.recipe.feeId && <span className="under small quiet">This recipe uses these</span>}</span>
+              <span className="right num">{f.found ? s.$(f.found.price) : 'No price covers these fees'}</span></li>))}</ul>}
           {found && <div className="between"><p>Charge <span className="strong num" data-testid="found-price">{s.$(found.price)}</span></p><button type="button" className="btn plain small" onClick={() => setPrice(plain(found.price, 2))}>Try it</button></div>}
         </>)}
       <MoneyField currency={s.shop.currency} label="Try a price" value={price} onChange={setPrice} error={wrongPrice} hint="Nothing changes until you choose it" />
@@ -212,7 +218,9 @@ function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDo
   const [mark] = useState(() => (recipe ? (kept && kept.base !== textOf(start) ? kept.mark ?? '' : recipeMark(recipe)) : undefined));
   const [began] = useState<Form>(() => (kept ? JSON.parse(kept.base) as Form : start));
   const [newer, setNewer] = useState<Recipe | null>(null);
-  useEffect(() => { if (!finished.current) keepDraft(s.shop.mark, slot, form, textOf(began), mark); }, [form]); // eslint-disable-line
+  /** What was typed could not be kept, because storage is full or off. */
+  const [loose, setLoose] = useState(false);
+  useEffect(() => { if (!finished.current) setLoose(!keepDraft(s.shop.mark, slot, form, textOf(began), mark)); }, [form]); // eslint-disable-line
   const forget = () => { finished.current = true; dropDraft(s.shop.mark, slot); };
   const { name, makes, minutes, price, waste, postage, fee, note, lines } = form;
   const put = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }));
@@ -230,7 +238,7 @@ function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDo
         const cost = inField(l.price); const size = inField(l.size);
         itemId = -(i + 1);
         const by = l.priceUnit || l.unit; if (!by) return [];
-        byId.set(itemId, { id: itemId, kind: 'material', name: l.name || 'New material', dim: unit(by).dim, unit: by, lowAt: null, density: null, price: cost !== null && size && l.priceUnit ? { cost, qty: toBase(size, by) } : null, priceDate: null, priceFrom: null, pack: null, onHand: 0, value: 0, tracked: false, lastCount: null, archived: false });
+        byId.set(itemId, { id: itemId, kind: 'material', name: l.name || 'New material', dim: unit(by).dim, unit: by, lowAt: null, density: null, price: cost !== null && size && l.priceUnit ? { cost, qty: toBase(size, by) } : null, priceDate: null, priceFrom: null, pack: null, onHand: 0, value: 0, tracked: false, lastCount: null, known: false, archived: false });
       }
       const amount = inField(l.amount);
       return itemId && amount && amount > 0 && l.unit ? [{ key: l.key, id: 0, itemId, amount, unit: l.unit }] : [];
@@ -351,6 +359,7 @@ function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDo
             {v.recipe.price !== null && v.costing.lines.length > 0 && <Tape data={{ ...v.tape, part: !whole }} />}
             {whole && v.pay?.perHour != null && <p>Pays <span className="strong num">{perHourText(v.pay.perHour, s.shop.currency)}</span></p>}
           </section>
+          {loose && <p className="note bad" role="status">This browser can't keep what you type here. Save the recipe before you close the page.</p>}
           <SaveError error={save.error} />
           <div className="row"><button type="submit" className="btn" disabled={save.busy}>{save.busy ? 'Saving' : 'Save recipe'}</button>{copy && <button type="button" className="btn plain" disabled={save.busy} onClick={() => void submit(null, { again: true })}>Save and copy again</button>}<button type="button" className="btn plain" onClick={leave}>Cancel</button></div>
         </div>

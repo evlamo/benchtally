@@ -96,7 +96,7 @@ export function yearCsv(db: Db, shopId: number, year: number, today: string): st
     ['Second way', 'Amount'],
     ['Used in goods sold', cash(s.other.sold)], ['Thrown away', cash(s.other.waste)], ['Given away', cash(s.other.gift)], ['Count differences', cash(s.other.countDiff)],
     ['Late-price corrections', cash(s.other.late)], ['Typed totals', cash(s.other.lumps)], ...(s.other.rounding ? [['Rounding each line to the cent', cash(s.other.rounding)]] : []), ['Cost of goods', cash(s.other.cost)], [],
-    ['Item sales before fees, postage and refunds', cash(r.salesTotal)], [],
+    ['Item sales before fees, postage, refunds and discounts', cash(r.salesTotal)], [],
     [r.status === 'missing' ? 'Not finished. Still missing:' : r.status === 'sofar' ? 'The year is still open.' : r.status === 'ready' ? 'Nothing is missing.' : 'Nothing recorded.'],
     ...r.checks.filter((c) => c.blocking).map((c) => [c.text]),
   ]);

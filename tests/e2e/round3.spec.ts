@@ -51,12 +51,13 @@ Hoops|Wire|3|0.50|Bead|4|0.25|1`);
 test('F4: a refused save in every record form goes to the first field that needs fixing', async ({ page }) => {
   await guest(page); await recipes(page, ['Fig candle']); await page.goto('/bench');
   const box = dialog(page);
-  const refuse = async (what: string, field: Locator, words: string | RegExp) => {
+  const refuse = async (what: string, field: Locator, words: string | RegExp, typed = true) => {
     await box.evaluate((d) => { d.scrollTop = d.scrollHeight; });
     await box.getByRole('button', { name: /^Save/ }).click();
     await expect(field, what).toBeFocused(); await expect(field).toHaveAttribute('aria-invalid', 'true');
     await inSight(field, what); await inSight(box.getByText(words).first(), `${what} message`);
-    await page.keyboard.press('Escape'); await expect(box).toHaveCount(0);
+    // Escape asks first once something was typed. In the last two forms nothing was typed, so they just close.
+    await page.keyboard.press('Escape'); if (typed) await box.getByRole('button', { name: 'Throw it away' }).click(); await expect(box).toHaveCount(0);
   };
   await record(page, /Made a batch/); await box.getByLabel('Set out to make').fill('');
   await refuse('batch', box.getByLabel('Set out to make'), /Enter how many you set out to make/);
@@ -68,10 +69,10 @@ test('F4: a refused save in every record form goes to the first field that needs
   await refuse('hidden sale field', box.getByLabel('Discount'), /"lots" isn't a number/);
 
   await record(page, /Bought supplies/); await box.getByRole('button', { name: 'Add another line' }).click();
-  await refuse('purchase', box.getByLabel('Total paid').first(), 'Enter what you paid.');
+  await refuse('purchase', box.getByLabel('Total paid').first(), 'Enter what you paid.', false);
 
   await record(page, /Threw away/);
-  await refuse('waste', box.getByLabel('Amount'), 'Enter the amount.');
+  await refuse('waste', box.getByLabel('Amount'), 'Enter the amount.', false);
 });
 
 for (const size of [null, { width: 320, height: 700 }]) {

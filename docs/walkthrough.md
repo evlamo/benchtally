@@ -41,7 +41,7 @@ If you sell in two places with different fees, add two sets.
 
 ![Checking what was read. Each column with its meaning, and one line of the sheet worked out as an example.](images/import.png)
 
-Nothing is saved before that last press. If you change your mind, open **Import a spreadsheet** again and press **Undo that import**.
+Nothing is saved before that last press. If you change your mind, open **Import a spreadsheet** again and press **Undo that import**. It says what goes before it does it.
 
 ### By hand
 
@@ -56,11 +56,11 @@ Two fields are easy to skip and worth filling in:
 
 ![One recipe, with the bar, the pay per hour, and a tool to find a price.](images/recipe.png)
 
-The bar splits the selling price into materials, fees and postage, your time, and what you keep. The pay per hour is what is left after materials, fees and postage, divided by the time one takes.
+The bar splits the selling price into materials, fees and postage, your time, and what you keep. The pay per hour is what is left after materials, fees and postage, divided by the time one takes to make. Time you spend selling is not counted.
 
 In the list under **Recipes**, each small bar is one whole price split the same way. The bars don't compare products with each other. For that, look at the pay per hour beside them, or at **Bench**.
 
-If it is too low, use **Find a price**. Type the pay you want per hour and it gives the lowest price that reaches it. Press **Try it** to see the effect, and **Use this price** to keep it. Change it where you sell, too: Benchtally can't do that for you.
+If it is too low, use **Find a price**. Type the pay you want per hour and it gives the lowest price that reaches it. If you have fee sets, there is one line for each, by name. Press **Try it** to see the effect, and **Use this price** to keep it. Change it where you sell, too: Benchtally can't do that for you.
 
 ## 5. Count what you have
 
@@ -84,7 +84,7 @@ You don't have to do this on the first day. Until then, items say they are not c
 
 If some of a batch failed, set **How many came out** to the good ones. They carry the cost of the whole batch, which is what they really cost you.
 
-Forgot something? Record it with its real date. Everything after it is worked out again. To fix a mistake, open **History** and press **Edit**.
+Forgot something? Record it with its real date. Everything after it is worked out again. If that date is from before your records start, Benchtally asks whether to start them earlier. Say yes, or your starting stock would be left out. To fix a mistake, open **History** and press **Edit**.
 
 ## 7. Bring in sales from a file
 
@@ -96,6 +96,8 @@ Forgot something? Record it with its real date. Everything after it is worked ou
 
 Buyers' names, emails and addresses are never saved. Importing the same file twice adds nothing twice.
 
+Rows with an amount below zero, such as refunds, are left out and listed. Take a refund off the sale it belongs to with **Edit**.
+
 ## 8. Plan what to buy
 
 On **Shelf**, press **What to buy**. Say how many batches you plan to make. It lists what is missing after counting what you have. **Copy the list** puts it on your clipboard.
@@ -106,7 +108,7 @@ On **Shelf**, press **What to buy**. Say how many batches you plan to make. It l
 2. Open **Year-end records**. Work through **Still to do** until nothing is left.
 3. Compare the two totals. They are added up in two different ways and should match.
 4. Print the page, or download the CSV files, for whoever does your taxes.
-5. After filing, press **Lock** so later changes can't move the numbers.
+5. After filing, press **Lock** so later changes can't move the numbers. Do it when nothing is left to do: a cost that is missing at that moment stays out of the year.
 
 ![Year-end records, with the cost of goods and a list of what is still to do.](images/records.png)
 
@@ -116,6 +118,6 @@ These are records, not tax advice.
 
 ## 10. Save a backup
 
-Open **Settings** and press **Save a backup**. Keep the file somewhere other than this device. Do it after every serious session. Your records exist only in this browser, and clearing its data erases them.
+Open **Settings** and press **Save a backup**. Check that the file is there, and keep it somewhere other than this device. Do it after every serious session. Your records exist only in this browser, and clearing its data erases them.
 
 To move to another computer or browser, open Benchtally there and choose **Open a backup**.
