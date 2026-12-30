@@ -38,7 +38,7 @@ export function Recipes() {
               <span className="between"><span className="name">{v.recipe.name}</span>{v.problems.length > 0 && <span className="tag low">{v.problems[0]}</span>}</span>
               <MiniTape data={v.tape} max={max} />
               <span className="recline small">
-                <span className="quiet">Costs <span className="num strong" style={{ color: 'var(--ink)' }}>{v.costing.complete ? s.$(v.costing.each, true) : 'not finished'}</span>{v.recipe.price !== null && <>, sells for <span className="num strong" style={{ color: 'var(--ink)' }}>{s.$(v.recipe.price)}</span></>}</span>
+                <span className="quiet">Materials <span className="num strong" style={{ color: 'var(--ink)' }}>{v.costing.complete ? s.$(v.costing.each, true) : 'not finished'}</span>{v.recipe.price !== null && <>, sells for <span className="num strong" style={{ color: 'var(--ink)' }}>{s.$(v.recipe.price)}</span></>}</span>
                 <span className={`num strong${v.pay?.perHour != null && v.pay.perHour < 0 ? ' loss' : ''}`}>{v.pay?.perHour != null ? perHourText(v.pay.perHour, s.shop.currency) : ''}</span>
               </span>
             </Link></li>))}

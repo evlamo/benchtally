@@ -27,10 +27,14 @@ test('S2: calculator matches the worked example, keeps the recipe and shares by 
   const hour = await page.getByTestId('calc-hour').textContent();
   await page.getByRole('button', { name: 'Copy a link' }).click();
   const link = await page.getByLabel('Link to these numbers').inputValue();
+  // The numbers sit after the #, which a browser never sends to the website.
+  expect(link).toContain('/calculator/candles#b='); expect(new URL(link).search).toBe('');
   const other = await context.browser()!.newPage();
   await other.goto(link);
   await expect(other.getByRole('textbox', { name: 'Product' })).toHaveValue('Cedar candle');
   await expect(other.getByTestId('calc-hour')).toHaveText(hour!);
+  // A link made by the paid version had them after the ?.
+  await other.goto(link.replace('#b=', '?b=')); await expect(other.getByRole('textbox', { name: 'Product' })).toHaveValue('Cedar candle');
   await other.close();
   await page.getByRole('button', { name: 'Save as a recipe' }).click();
   await page.waitForURL('**/recipes/*');

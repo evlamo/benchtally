@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { M, money, mulDiv, plain } from '../../shared/money.ts';
 import { nameKey } from '../../shared/import/names.ts';
 import { costRecipe, payFor, type MaterialLike } from '../../shared/recipe.ts';
@@ -87,10 +87,15 @@ export function Calculator() {
 
 function Sheet({ craft }: { craft: string }) {
   const { title, intro, calc, story } = CRAFTS[craft]!;
-  const [params, setParams] = useSearchParams();
-  const [c, setC] = useState<Calc>(() => unpack(params.get('b')) ?? calc);
+  const [params] = useSearchParams();
+  const { hash } = useLocation();
+  // After the #, a browser keeps the numbers to itself. Older links had them after the ?, where the website could see them.
+  const sent = new URLSearchParams(hash.slice(1)).get('b') ?? params.get('b');
+  const [c, setC] = useState<Calc>(() => unpack(sent) ?? calc);
   const [link, setLink] = useState('');
-  const shared = useMemo(() => !!unpack(params.get('b')), []); // eslint-disable-line
+  const shared = useMemo(() => !!unpack(sent), [sent]);
+  // Another link opened in the same tab changes only the part after the #, which loads no new page.
+  useEffect(() => { const next = unpack(sent); if (next) setC(next); }, [sent]);
   const { mine, refresh } = useStore();
   const go = useNavigate();
   const save = useSave();
@@ -130,8 +135,8 @@ function Sheet({ craft }: { craft: string }) {
     ...(out.pay?.perHour != null ? [{ label: 'Pay per hour', work: `${money(out.pay.kept)} x 60 / ${plain(out.pay.minutesEach!, 2)} minutes each`, value: money(out.pay.perHour), strong: true }] : []),
   ];
   const share = async () => {
-    const b = pack(c); const url = `${location.origin}${import.meta.env.BASE_URL}calculator${craft ? `/${craft}` : ''}?b=${b}`;
-    setParams({ b }, { replace: true }); setLink(url);
+    const b = pack(c); const url = `${location.origin}${import.meta.env.BASE_URL}calculator${craft ? `/${craft}` : ''}#b=${b}`;
+    history.replaceState(history.state, '', url); setLink(url);
     try { await navigator.clipboard.writeText(url); toast('Link copied. The numbers travel inside it, and nothing is stored.'); } catch { toast('Copy the link below.'); }
   };
   const keep = () => save.run(async (key) => {

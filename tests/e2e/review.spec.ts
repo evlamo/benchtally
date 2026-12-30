@@ -17,7 +17,7 @@ test('the sale form shows what the saved sale will say', async ({ page }) => {
   await guest(page); await recipes(page, ['Fig candle']);
   const wax = (await call(page, 'GET', '/state')).body.items.find((i: { name: string }) => i.name === 'Soy wax').id;
   await call(page, 'POST', '/purchases', { date: await day(page, 3), supplier: '', delivery: 3.33 * M, note: '', lines: [{ itemId: wax, packs: M, size: 7 * M, unit: 'lb', cost: 47.77 * M }] });
-  await page.goto('/sales'); await record(page, /Sold something/);
+  await page.goto('/bench'); await record(page, /Sold something/);
   await dialog(page).getByLabel('How many').fill('7');
   const sum = page.getByTestId('sale-sum');
   await expect(sum).not.toContainText('about');

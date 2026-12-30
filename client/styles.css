@@ -124,6 +124,7 @@ input.num { text-align: right; }
 .rowlink:hover { background: #F6FAF8; }
 .rowlink:focus-visible { outline-offset: -3px; }
 .rowlink .name { font-weight: 600; overflow-wrap: anywhere; }
+.ways .name { color: var(--mat); text-decoration: underline; text-underline-offset: 3px; }
 .buyrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 12px 0; align-items: baseline; }
 .buyrow > :nth-child(even) { text-align: right; }
 table { border-collapse: collapse; width: 100%; }
