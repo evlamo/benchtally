@@ -1,0 +1,111 @@
+import type { YearFlow } from './engine.ts';
+
+export type LumpKind = 'opening' | 'purchases' | 'personal' | 'closing';
+export interface Lump { year: number; kind: LumpKind; value: number; extraOk?: boolean }
+
+export interface YearSum {
+  year: number;
+  start: number;
+  purchases: number;
+  personal: number;
+  end: number;
+  /** Stock used that was never bought or counted. Zero once everything has been counted. */
+  unrecorded: number;
+  cost: number;
+  other: {
+    sold: number; waste: number; gift: number; countDiff: number; late: number; lumps: number; cost: number;
+  };
+  lumps: Partial<Record<LumpKind, number>>;
+  /** True when the first and second sums agree exactly. */
+  matches: boolean;
+}
+
+/**
+ * A typed end value becomes the next year's start value unless that year has its own.
+ * Both sums come from separate parts of the replay, which is why showing both means something.
+ */
+export function yearSum(year: number, flows: Map<number, YearFlow>, lumps: Lump[]): YearSum {
+  const flow = flows.get(year) ?? carried(year, flows);
+  const typed: Partial<Record<LumpKind, number>> = {};
+  for (const l of lumps) if (l.year === year) typed[l.kind] = l.value;
+  const lastEnd = lumps.find((l) => l.year === year - 1 && l.kind === 'closing')?.value ?? 0;
+  const lumpStart = typed.opening ?? lastEnd;
+  const lumpBuys = typed.purchases ?? 0;
+  const lumpOwn = typed.personal ?? 0;
+  const lumpEnd = typed.closing ?? 0;
+
+  const start = flow.startValue + flow.opening + lumpStart;
+  const purchases = flow.purchases + lumpBuys;
+  const personal = flow.personal + lumpOwn;
+  const end = flow.endValue + lumpEnd;
+  const unrecorded = flow.startBelow - flow.endBelow;
+  const cost = start + purchases + unrecorded - personal - end;
+  const lumpNet = lumpStart + lumpBuys - lumpOwn - lumpEnd;
+  const other = {
+    sold: flow.sold, waste: flow.waste, gift: flow.gift, countDiff: flow.countDiff, late: flow.late, lumps: lumpNet,
+    cost: flow.sold + flow.waste + flow.gift + flow.countDiff + flow.late + lumpNet,
+  };
+  return { year, start, purchases, personal, end, unrecorded, cost, other, lumps: typed, matches: other.cost === cost };
+}
+
+function carried(year: number, flows: Map<number, YearFlow>): YearFlow {
+  const earlier = [...flows.values()].filter((f) => f.year < year).sort((a, b) => b.year - a.year)[0];
+  const v = earlier?.endValue ?? 0;
+  const b = earlier?.endBelow ?? 0;
+  return {
+    year, startValue: v, startBelow: b, opening: 0, purchases: 0, personal: 0, sold: 0, waste: 0, gift: 0,
+    countDiff: 0, late: 0, endValue: v, endBelow: b,
+  };
+}
+
+export interface CheckItem { id: string; blocking: boolean; text: string; detail?: string; to: string; action: string }
+
+export interface CheckInput {
+  year: number;
+  today: string;
+  sum: YearSum;
+  empty: boolean;
+  hasStart: boolean;
+  uncounted: string[];
+  neverRecorded: string[];
+  belowZero: string[];
+  noPrice: string[];
+  missingCostSales: number;
+  unmatchedSales: number;
+  detailedPurchases: number;
+  extraOk: boolean;
+  itemsEndValue: number;
+}
+
+const list = (names: string[]): string => (names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`);
+const s = (n: number): string => (n === 1 ? '' : 's');
+
+export function checklist(c: CheckInput): CheckItem[] {
+  const out: CheckItem[] = [];
+  const add = (id: string, text: string, to: string, action: string, detail?: string, blocking = true) => out.push({ id, blocking, text, detail, to, action });
+  if (c.empty) return out;
+  if (!c.hasStart) add('start', `Say what you had on the shelf at the start of ${c.year}.`, '#catch-up', 'Add starting value', 'If you started with nothing, enter 0.');
+  if (c.sum.lumps.closing === undefined) {
+    if (c.neverRecorded.length) add('never', `${c.neverRecorded.length} material${s(c.neverRecorded.length)} used but never bought or counted.`, '/count', 'Count the shelf', list(c.neverRecorded));
+    if (c.uncounted.length) add('uncounted', `${c.uncounted.length} item${s(c.uncounted.length)} not counted in December ${c.year}.`, '/count', 'Count the shelf', list(c.uncounted));
+    if (c.sum.lumps.purchases !== undefined && c.itemsEndValue === 0 && !c.uncounted.length) add('end', `Say what was left at the end of ${c.year}.`, '#catch-up', 'Add end value', 'Type one total, or count the shelf.');
+  } else if (c.itemsEndValue > 0) {
+    add('endtwice', 'You typed an end value and the shelf also has counted stock. The two are being added together.', '#catch-up', 'Keep only one', 'Remove the typed end value if the shelf count covers everything.');
+  }
+  if (c.belowZero.length) add('below', `${c.belowZero.length} item${s(c.belowZero.length)} below zero, so a purchase or batch is missing.`, '/shelf?show=below', 'See them', list(c.belowZero));
+  if (c.noPrice.length) add('price', `${c.noPrice.length} material${s(c.noPrice.length)} used with no price.`, '/shelf?show=noprice', 'Add prices', list(c.noPrice));
+  if (c.unmatchedSales) add('unmatched', `${c.unmatchedSales} sold item${s(c.unmatchedSales)} not matched to a recipe.`, '/sales?show=unmatched', 'Match them');
+  if (c.missingCostSales > c.unmatchedSales) add('nocost', `${c.missingCostSales - c.unmatchedSales} sold item${s(c.missingCostSales - c.unmatchedSales)} with no cost worked out.`, '/sales?show=missing', 'See them');
+  if (c.sum.lumps.purchases !== undefined && c.detailedPurchases > 0 && !c.extraOk) {
+    add('twice', 'You typed a purchase total and also recorded purchases one by one. They may be counted twice.', '#catch-up', 'Check the total', 'Remove the typed total, or confirm it leaves out the recorded ones.');
+  }
+  if (c.year >= Number(c.today.slice(0, 4))) add('open', `${c.year} isn't over yet. Come back after December 31 to finish.`, '', '', undefined, false);
+  return out;
+}
+
+export type YearStatus = 'empty' | 'missing' | 'sofar' | 'ready';
+export function yearStatus(c: CheckInput, items: CheckItem[]): YearStatus {
+  if (c.empty) return 'empty';
+  if (items.some((i) => i.blocking)) return 'missing';
+  return c.year >= Number(c.today.slice(0, 4)) ? 'sofar' : 'ready';
+}

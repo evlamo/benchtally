@@ -1,0 +1,210 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { splitText, type Grid } from '../../shared/import/grid.ts';
+import { closeness, mentions, nameKey } from '../../shared/import/names.ts';
+import { dateOrder, fingerprint, guessColumns, isPrivate, readSales, SALE_ROLES, unclearPrice, type DateOrder, type Counted, type OrderAmount, type SaleColumns, type SaleOrder, type SaleRole } from '../../shared/import/sales.ts';
+import type { DecimalMark } from '../../shared/money.ts';
+import { orderDefaults, orderFees } from '../../shared/recipe.ts';
+import { api, today } from '../api.ts';
+import { Page } from '../parts/shell.tsx';
+import { count, dayText, SaveError, SelectField, TextField, toFirstError, useSave, useToast } from '../parts/ui.tsx';
+import { feeRule, useShop } from '../store.tsx';
+import { PasteBox } from '../parts/paste.tsx';
+
+interface Sheet { grid: Grid; mark: DecimalMark }
+const AMOUNT_NAMES: Record<OrderAmount, string> = { postage: 'Postage', discount: 'Discounts', fee: 'Selling fees', refund: 'Refunds' };
+interface Result { importId: number; added: number; repeats: number }
+
+export function ImportSales() {
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<Result | null>(null);
+  const read = (text: string) => {
+    const r = splitText(text);
+    if (!r.ok) { setError(r.reason); return; }
+    if (r.grid.length < 2) { setError('That has no rows under its headings. Include the heading row and at least one sale.'); return; }
+    setError(''); setSheet({ grid: r.grid, mark: r.mark });
+  };
+  if (result) return <Finished result={result} again={() => { setResult(null); setSheet(null); }} />;
+  if (!sheet) {
+    return (
+      <Page title="Import sales" record={false}>
+        <div className="split">
+          <section className="sheet"><PasteBox label="Paste your sales, headings included" action="Read my sales" oneSheet error={error} onText={read} /></section>
+          <section className="stack">
+            <h2>Before you start</h2>
+            <p className="note" data-testid="honest">This has not been tested on real Etsy or Shopify export files. It should cope with any table that has a date, a product and a price, but check the preview before you save.</p>
+            <ul className="ticks"><li>You match the columns once. The same kind of file is remembered.</li><li>Importing the same file twice adds nothing twice.</li><li>Names, emails and addresses of your buyers are never sent or saved.</li></ul>
+          </section>
+        </div>
+      </Page>);
+  }
+  return <Match sheet={sheet} back={() => setSheet(null)} onDone={setResult} />;
+}
+
+function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone: (r: Result) => void }) {
+  const s = useShop();
+  const save = useSave();
+  const { grid, mark } = sheet;
+  const heading = grid[0]!;
+  const print = useMemo(() => fingerprint(heading), [heading]);
+  const [cols, setCols] = useState<SaleColumns>(() => guessColumns(heading));
+  const [remembered, setRemembered] = useState(false);
+  const [known, setKnown] = useState<Map<string, number>>(new Map());
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const settled = useMemo(() => dateOrder(cols.date === undefined ? [] : grid.slice(1).map((r) => r[cols.date!] ?? '')), [grid, cols.date]);
+  const [order, setOrder] = useState<DateOrder | null>(null);
+  const usualFee = s.fees.find((f) => f.isDefault)?.id ?? null;
+  const [fee, setFee] = useState(String(usualFee ?? ''));
+  const [ownPostage, setOwnPostage] = useState(true);
+  const [channel, setChannel] = useState('');
+  /** Set once the user has said what the price column holds, or picked it by hand. */
+  const [priceKnown, setPriceKnown] = useState(false);
+  const [addUp, setAddUp] = useState<OrderAmount[]>([]);
+  useEffect(() => {
+    api.get<{ columns: SaleColumns | null }>(`/column-map/${print}`).then((r) => { if (r.columns) { setCols(r.columns); setRemembered(true); setPriceKnown(true); } }, () => {});
+    api.get<{ known: { label_key: string; item_id: number }[] }>('/listings').then((r) => setKnown(new Map(r.known.map((k) => [k.label_key, k.item_id]))), () => {});
+  }, [print]);
+  const use = order ?? settled;
+  const priced = cols.price ?? cols.total;
+  const unclear = useMemo(() => unclearPrice(grid, cols, mark), [grid, cols, mark]);
+  const ask = !priceKnown && unclear !== null;
+  const ready = cols.date !== undefined && cols.product !== undefined && priced !== undefined && use !== null && !ask;
+  const read = useMemo(() => (ready ? readSales(grid, cols, use!, mark, addUp) : null), [ready, grid, cols, use, mark, addUp]);
+  const future = read ? read.orders.filter((o) => o.date > today()) : [];
+  const dated = read ? read.orders.filter((o) => o.date <= today()) : [];
+  // Which of them are here from an earlier import. Null until the server has said.
+  const [here, setHere] = useState<Set<string> | null>(null);
+  const keys = dated.map((o) => o.key).join('\n');
+  useEffect(() => {
+    if (!keys) return;
+    let live = true; setHere(null);
+    // If the check fails, saving still leaves repeats alone.
+    api.send<{ known: string[] }>('POST', '/imports/sales/check', { keys: keys.split('\n').slice(0, 5000) }).then((r) => { if (live) setHere(new Set(r.known)); }, () => { if (live) setHere(new Set()); });
+    return () => { live = false; };
+  }, [keys]);
+  const orders = dated.filter((o) => !here?.has(o.key)); const repeats = dated.filter((o) => here?.has(o.key));
+  const labels = useMemo(() => {
+    const by = new Map<string, { label: string; qty: number }>();
+    for (const o of orders) for (const l of o.lines) { const k = nameKey(l.label); const x = by.get(k); if (x) x.qty += l.qty; else by.set(k, { label: l.label, qty: l.qty }); }
+    return [...by].map(([key, v]) => ({ key, ...v })).sort((a, b) => b.qty - a.qty);
+  }, [read, here]); // eslint-disable-line
+  const sure = (key: string): string | null => {
+    if (picked[key] !== undefined) return picked[key];
+    const k = known.get(key); if (k && s.byId.has(k)) return String(k);
+    const exact = s.recipes.find((r) => nameKey(r.name) === key);
+    return exact ? String(exact.productId) : null;
+  };
+  const guess = (key: string, label: string): string => {
+    const known = sure(key); if (known !== null) return known;
+    const inside = s.recipes.filter((r) => mentions(label, r.name)).sort((a, b) => b.name.length - a.name.length)[0];
+    const near = s.recipes.find((r) => closeness(r.name, label) !== null);
+    return String((inside ?? near)?.productId ?? '');
+  };
+  const goesTo = useMemo(() => new Map(labels.map((l) => [l.key, guess(l.key, l.label)])), [labels, picked, known, s.recipes]); // eslint-disable-line
+  /** What each order costs to sell: the amount in the file, or the fees and postage picked on this page. */
+  const costOf = (o: SaleOrder) => {
+    const own = orderDefaults(o.lines.flatMap((l) => s.recipes.find((r) => String(r.productId) === goesTo.get(nameKey(l.label))) ?? []), usualFee);
+    const feeId = fee === 'own' ? own.feeId : fee ? Number(fee) : null;
+    const paid = o.lines.reduce((a, l) => a + l.qty * l.price, 0) + o.postage - o.discount;
+    return { paid, feeId, fee: o.fee ?? orderFees(paid, o.lines.reduce((a, l) => a + l.qty, 0), feeRule(s.fees, feeId)), postagePaid: ownPostage ? own.postage : 0 };
+  };
+  const sums = orders.map(costOf).reduce((a, c) => ({ paid: a.paid + c.paid, fee: a.fee + c.fee, postage: a.postage + c.postagePaid }), { paid: 0, fee: 0, postage: 0 });
+  const anyPostage = s.recipes.some((r) => r.postage > 0); const anyFee = s.recipes.some((r) => r.feeId !== null);
+  const unmatched = labels.filter((l) => !goesTo.get(l.key)).length;
+  const locked = s.shop.lockedThrough;
+  const inLocked = locked ? orders.filter((o) => Number(o.date.slice(0, 4)) <= locked).length : 0;
+  const setCol = (role: SaleRole, v: string) => { if (role === 'price' || role === 'total') setPriceKnown(v !== ''); setCols((c) => { const n = { ...c }; if (v !== '' && (role === 'price' || role === 'total')) delete n[role === 'price' ? 'total' : 'price']; for (const k of Object.keys(n) as SaleRole[]) if (String(n[k]) === v) delete n[k]; if (v === '') delete n[role]; else n[role] = Number(v); return n; }); };
+  const confirm = () => save.run(async (key) => {
+    const r = await api.send<Result>('POST', '/imports/sales', {
+      fingerprint: print, columns: cols, channel, feeId: null,
+      match: labels.map((l) => ({ label: l.label.slice(0, 300), itemId: Number(goesTo.get(l.key)) || null })),
+      orders: orders.map((o) => { const { feeId, postagePaid } = costOf(o); return { ...o, feeId, postagePaid, lines: o.lines.map((l) => ({ ...l, label: l.label.slice(0, 300) })) }; }),
+    }, key);
+    await s.refresh(); window.scrollTo(0, 0); onDone(r);
+  });
+  // What still has to be settled before anything can be read, in words.
+  const columns = [cols.date === undefined && 'date', cols.product === undefined && 'product', priced === undefined && 'price'].filter((x) => x !== false);
+  const questions = [use === null && 'the dates', ask && 'the price'].filter((x) => x !== false);
+  const status = columns.length ? `Pick the ${columns.length > 1 ? `${columns.slice(0, -1).join(', ')} and ${columns.at(-1)} columns` : `${columns[0]} column`}`
+    : questions.length ? `${questions.length > 1 ? 'Two questions' : 'One question'} about ${questions.join(' and ')}`
+      : here === null && dated.length ? 'Checking for repeats' : !orders.length && repeats.length ? 'Nothing new in this file' : `${count(orders.length, 'order')}${unmatched ? `, ${count(unmatched, 'name')} without a recipe` : ''}`;
+  const open = columns.length + questions.length > 0;
+  const colsRef = useRef<HTMLElement>(null);
+  const showOpen = () => {
+    if (columns.length) return toFirstError();
+    const el = colsRef.current?.querySelector<HTMLElement>(use === null ? '[name="order"]' : '[data-testid="ask-price"] button');
+    el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'center' });
+  };
+  const secret = heading.filter((h) => h && isPrivate(h)).length;
+  return (
+    <Page title="Check your sales" record={false}>
+      <div className="between"><p className="measure">{remembered ? 'You have imported a file like this before, so its columns are filled in. ' : ''}Nothing is saved yet.</p><button type="button" className="link" onClick={back}>Use another file</button></div>
+      <p className="note">Not tested on real Etsy or Shopify export files. Check the dates, prices and amounts below against your own file.</p>
+      <section className="sheet stack" aria-labelledby="cols-h" ref={colsRef}><h2 id="cols-h">Which column is which?</h2>
+        <div className="fields">{SALE_ROLES.map((r) => (
+          <SelectField key={r.role} label={`${r.name}${r.needed || r.role === 'price' || r.role === 'total' ? '' : ' (optional)'}`} hint={r.hint || undefined} value={cols[r.role] === undefined ? '' : String(cols[r.role])} error={r.needed && cols[r.role] === undefined ? `Pick the ${r.name.toLowerCase()} column.` : r.role === 'price' && priced === undefined ? 'Pick this one, or the total for the line.' : null} onChange={(v) => setCol(r.role, v)}>
+            <option value="">{r.needed ? 'Pick a column' : 'Not in this file'}</option>
+            {heading.map((h, i) => (isPrivate(h) ? null : <option key={i} value={i}>{h || `Column ${i + 1}`}{grid[1]?.[i] ? `: ${grid[1][i].slice(0, 24)}` : ''}</option>))}
+          </SelectField>))}</div>
+        {secret > 0 && <p className="small quiet">{count(secret, 'column')} about your buyers left out. They stay on your device.</p>}
+        {settled === null && <fieldset><legend className="label">Is {grid.slice(1).map((r) => r[cols.date!] ?? '').find((t) => dateOrder([t]) === null)} month first or day first?</legend><div className="row"><label className="check"><input type="radio" name="order" checked={order === 'mdy'} onChange={() => setOrder('mdy')} />Month first</label><label className="check"><input type="radio" name="order" checked={order === 'dmy'} onChange={() => setOrder('dmy')} />Day first</label></div></fieldset>}
+        {ask && <fieldset className="note stack-s" data-testid="ask-price"><legend className="sr">What the {heading[priced!]} column holds</legend>
+          <p><span className="strong">Is "{heading[priced!]}" the price of one, or the total for the line?</span> Row {unclear.row + 1} has {unclear.qty} of {grid[unclear.row]![cols.product ?? -1]?.slice(0, 50) || 'one product'} and {s.$(unclear.amount)}.</p>
+          <div className="row"><button type="button" className="btn plain" onClick={() => setCol('total', String(priced))}>Total for the line: {unclear.qty} for {s.$(unclear.amount)}</button><button type="button" className="btn plain" onClick={() => setCol('price', String(priced))}>Price of one: {unclear.qty} for {s.$(unclear.amount * unclear.qty)}</button></div></fieldset>}
+        <div className="fields">
+          {cols.fee === undefined && <SelectField label="Selling fees to use" value={fee} onChange={setFee} hint={<Link to="/settings#fees">Change fee rates</Link>}><option value="">No fees</option>{anyFee && <option value="own">The fees set on each recipe</option>}{s.fees.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</SelectField>}
+          <TextField label="Where these sold (optional)" value={channel} onChange={setChannel} />
+        </div>
+        {anyPostage && <label className="check"><input type="checkbox" checked={ownPostage} onChange={(e) => setOwnPostage(e.target.checked)} /><span>Take off the postage you pay, as set on each recipe<br /><span className="small quiet">Once for each order. An order with several products uses the highest.</span></span></label>}
+      </section>
+      {read && (Object.keys(read.repeated).length > 0 || Object.keys(read.added).length > 0) && (
+        <section className="sheet stack" aria-labelledby="count-h" data-testid="how-counted"><h2 id="count-h">How order amounts were counted</h2>
+          {(Object.entries(read.repeated) as [OrderAmount, Counted][]).map(([k, x]) => (
+            <label className="check" key={k}><input type="checkbox" checked={addUp.includes(k)} onChange={(e) => setAddUp(e.target.checked ? [...addUp, k] : addUp.filter((o) => o !== k))} />
+              <span><span className="strong">{AMOUNT_NAMES[k]}: {addUp.includes(k) ? 'every line added up' : 'counted once for each order'}.</span> {x.orders === 1 ? 'One order repeats' : `${x.orders} orders repeat`} the same amount on every line{x.example.order ? `, such as ${s.$(x.example.amounts[0]!)} on all ${x.example.amounts.length} lines of order ${x.example.order}` : ''}. Tick this if each line has its own.</span></label>))}
+          {(Object.entries(read.added) as [OrderAmount, Counted][]).map(([k, x]) => <p key={k}><span className="strong">{AMOUNT_NAMES[k]}: added up.</span> {x.orders === 1 ? 'One order has' : `${x.orders} orders have`} different amounts on their lines{x.example.order ? `, such as ${x.example.amounts.slice(0, 3).map((n) => s.$(n)).join(' and ')} on order ${x.example.order}` : ''}.</p>)}
+        </section>)}
+      {read && labels.length > 0 && (
+        <section className="sheet stack" aria-labelledby="lab-h"><div><h2 id="lab-h">Which recipe is each listing?</h2><p className="quiet">Matched once and remembered. Anything left unmatched counts as a sale with its cost marked missing.</p></div>
+          <div className="fields">{labels.slice(0, 60).map((l) => <SelectField key={l.key} label={l.label.slice(0, 90)} hint={`${count(l.qty, 'sold', 'sold')}${sure(l.key) === null && guess(l.key, l.label) ? '. Our guess from the name, so check it' : ''}`} value={guess(l.key, l.label)} onChange={(v) => setPicked({ ...picked, [l.key]: v })}><option value="">No recipe yet</option>{s.recipes.map((r) => <option key={r.id} value={r.productId}>{r.name}</option>)}</SelectField>)}</div>
+          {labels.length > 60 && <p className="quiet">{labels.length - 60} more names use the closest recipe, or stay unmatched. You can match them on the Sales page.</p>}
+        </section>)}
+      {read && (
+        <section className="sheet flush" aria-labelledby="pre-h"><div className="sheet-head"><h2 id="pre-h">{count(orders.length, 'order')} to add</h2><span className="quiet small">{dated.length > 6 ? 'First 6 shown' : ''}</span></div>
+          {repeats.length > 0 && <p className="note" style={{ margin: '12px 16px 0' }} data-testid="repeats">{count(repeats.length, 'order is', 'orders are')} already here from an earlier import, so {repeats.length === 1 ? 'it is' : 'they are'} left out of these totals and won't be added again.</p>}
+          <p style={{ padding: '12px 16px' }} data-testid="sales-totals">Buyers paid <span className="num strong">{s.$(sums.paid)}</span>. Fees <span className="num strong">{s.$(sums.fee)}</span>.{anyPostage && <> Postage you pay <span className="num strong">{s.$(sums.postage)}</span>.</>}</p>
+          <div className="scroll" tabIndex={0} role="region" aria-label="Orders to add"><table className="orders" data-testid="sales-preview"><thead><tr><th>Date</th><th>Order</th><th>Items</th><th className="right">Buyer paid</th><th className="right">Fee</th>{anyPostage && <th className="right">Postage you pay</th>}</tr></thead><tbody>
+            {[...orders, ...repeats].slice(0, 6).map((o) => { const c = costOf(o); return <tr key={o.key}><td className="nowrap">{dayText(o.date)}</td><td className={o.order ? 'numbered' : undefined}>{o.order}{here?.has(o.key) && <> <span className="tag">Already here</span></>}</td><td className="wrap-any">{o.lines.map((l) => `${l.qty} x ${l.label.slice(0, 50)}`).join(', ')}{o.refund > 0 && <span className="quiet"> (refund {s.$(o.refund)})</span>}</td><td className="right num">{s.$(c.paid)}</td><td className="right num">{s.$(c.fee)}</td>{anyPostage && <td className="right num">{s.$(c.postagePaid)}</td>}</tr>; })}
+          </tbody></table></div></section>)}
+      {read && (read.canceled.length > 0 || read.problems.length > 0 || future.length > 0) && (
+        <details className="sheet" open><summary className="strong">Left out</summary><ul className="ticks">
+          {read.canceled.length > 0 && <li>{count(read.canceled.length, 'canceled order')}: {read.canceled.slice(0, 12).join(', ')}{read.canceled.length > 12 ? ' and more' : ''}</li>}
+          {future.length > 0 && <li>{count(future.length, 'order')} dated in the future: {future.slice(0, 5).map((o) => o.date).join(', ')}</li>}
+          {read.problems.slice(0, 20).map((p, i) => <li key={i}>Row {p.row + 1}: {p.reason}</li>)}
+          {read.problems.length > 20 && <li>{read.problems.length - 20} more rows like these</li>}
+        </ul></details>)}
+      {inLocked > 0 && <p className="note bad">{count(inLocked, 'order is', 'orders are')} in {locked} or earlier, which you have locked. <Link to={`/records?year=${locked}`}>Unlock the year</Link> before importing them.</p>}
+      <SaveError error={save.error} />
+      <div className="savebar"><span className="strong">{status}</span><div className="row">{open && <button type="button" className="link" onClick={showOpen}>Show me</button>}<button type="button" className="btn" disabled={!orders.length || here === null || save.busy || inLocked > 0} onClick={confirm}>{save.busy ? 'Saving' : `Save ${count(orders.length, 'order')}`}</button></div></div>
+    </Page>
+  );
+}
+
+function Finished({ result, again }: { result: Result; again: () => void }) {
+  const s = useShop();
+  const save = useSave();
+  const toast = useToast();
+  const undo = () => save.run(async (key) => { await api.send('POST', `/imports/${result.importId}/undo`, {}, key); await s.refresh(); toast('Import undone.'); again(); });
+  return (
+    <Page title={result.added ? `${count(result.added, 'sale')} added` : 'Nothing new in that file'} record={false}>
+      <div className="sheet stack measure">
+        {result.repeats > 0 && <p>{count(result.repeats, 'order was', 'orders were')} already here, so {result.repeats === 1 ? 'it was' : 'they were'} left alone.</p>}
+        {result.added > 0 && <p>Finished goods and materials have come off your shelf.</p>}
+        {s.unmatched > 0 && <p><Link to="/sales?show=unmatched">Match {count(s.unmatched, 'sold item')}</Link> to a recipe so their cost counts.</p>}
+        <div className="row"><Link to="/sales" className="btn">See my sales</Link><button type="button" className="btn plain" onClick={again}>Import another file</button>{result.added > 0 && <button type="button" className="link" disabled={save.busy} onClick={undo}>Undo this import</button>}</div>
+        <SaveError error={save.error} />
+      </div>
+    </Page>
+  );
+}

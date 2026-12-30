@@ -1,0 +1,133 @@
+import { z } from 'zod';
+import { CURRENCIES, type Currency } from './money.ts';
+import { isUnit } from './units.ts';
+
+// One set of rules for what the server accepts. Messages are plain sentences because people see them.
+
+const MAX = 9_000_000_000_000; // nine million units of money, or nine tonnes
+const text = (max: number, what: string) => z.string().transform((s) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).pipe(z.string().max(max, `${what} is too long.`));
+const name = (what: string) => text(120, what).pipe(z.string().min(1, `${what} needs a name.`));
+const int = (what: string) => z.number(`${what} needs a number.`).int(`${what} needs a number.`);
+export const moneyIn = (what: string) => int(what).min(0, `${what} can't be negative.`).max(MAX, `${what} is too large.`);
+const amount = (what: string) => int(what).positive(`${what} needs to be more than 0.`).max(MAX, `${what} is too large.`);
+const id = z.number().int().positive();
+const unitId = z.string().refine(isUnit, 'Pick a unit.');
+
+export const day = z.string().superRefine((s, ctx) => {
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00Z`) : null;
+  if (!t || Number.isNaN(t.getTime()) || t.toISOString().slice(0, 10) !== s) ctx.addIssue({ code: 'custom', message: 'Enter a real date.' });
+  else if (s < '2000-01-01') ctx.addIssue({ code: 'custom', message: 'That date is too long ago. Use 2000 or later.' });
+  else if (t.getTime() > Date.now() + 36 * 3_600_000) ctx.addIssue({ code: 'custom', message: 'That date is in the future. Use today or earlier.' });
+});
+
+/** Several selling prices at once. Null takes a price away, which undoing a first price needs. */
+export const pricesIn = z.object({ prices: z.array(z.object({ id, price: moneyIn('The price').nullable() })).min(1).max(5000) });
+
+const rate = z.object({ cost: moneyIn('The price'), qty: amount('The pack size') });
+const density = z.object({ weight: amount('The weight'), volume: amount('The volume') });
+
+export const credentials = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email('Enter a full email address, like sam@example.com.')).pipe(z.string().max(200)),
+  password: z.string().min(8, 'Use at least 8 characters.').max(200, 'That password is too long.'),
+});
+export const loginIn = z.object({ email: z.string().trim().toLowerCase().max(200), password: z.string().max(200) });
+
+export const shopIn = z.object({
+  name: name('Your shop'), currency: z.enum(Object.keys(CURRENCIES) as [Currency, ...Currency[]]), units: z.enum(['us', 'metric']),
+  hourly: moneyIn('Your hourly rate'), autoMake: z.boolean(), recordsStart: day,
+}).partial();
+
+export const materialIn = z.object({
+  name: name('The material'), unit: unitId, lowAt: amount('The low mark').nullable().optional(), density: density.nullable().optional(),
+  price: rate.nullable().optional(), date: day.optional(),
+});
+export const materialEdit = z.object({
+  name: name('The material'), unit: unitId, lowAt: amount('The low mark').nullable(), density: density.nullable(),
+  price: rate.extend({ fix: z.boolean() }).nullable(), date: day,
+}).partial();
+
+const recipeLine = z.object({ itemId: id, amount: amount('The amount'), unit: unitId });
+export const recipeIn = z.object({
+  name: name('The product'),
+  makes: int('Batch size').min(1, 'A batch has to make at least 1.').max(1_000_000, 'That batch size is too large.'),
+  waste: int('Waste').min(0, "Waste can't be negative.").max(900_000, 'Waste has to be 90% or less.'),
+  minutes: moneyIn('Minutes').nullable(), price: moneyIn('The price').nullable(), postage: moneyIn('Postage'),
+  feeId: id.nullable(), note: text(2000, 'The note'), lines: z.array(recipeLine).max(200, 'That is over 200 materials.'),
+  status: z.enum(['working', 'paused']).optional(),
+  /** The recipe as it was when it was opened for changing. A save over a newer one is refused. */
+  was: z.string().max(40_000).optional(),
+});
+
+export const feeIn = z.object({
+  name: name('The fee set'), pct: int('The percent').min(0, "The percent can't be negative.").max(900_000, 'The percent has to be 90% or less.'),
+  perOrder: moneyIn('The order fee'), perItem: moneyIn('The item fee'), isDefault: z.boolean().optional(),
+});
+
+export const purchaseIn = z.object({
+  date: day, supplier: text(120, 'The shop name'), delivery: moneyIn('Delivery'), note: text(500, 'The note'),
+  /** `newName` is a material that is not on the shelf yet. It is added with the purchase or not at all, and its `itemId` is 0. */
+  lines: z.array(z.object({ itemId: id.or(z.literal(0)), newName: name('The material').optional(), packs: amount('Packs'), size: amount('The pack size'), unit: unitId, cost: moneyIn('The cost') })).min(1, 'Add at least one thing you bought.').max(100),
+});
+export const batchIn = z.object({
+  date: day, recipeId: id, planned: int('The amount').min(1, 'Make at least 1.').max(1_000_000), made: int('The number made').min(0, "The number made can't be negative.").max(1_000_000), note: text(500, 'The note'),
+});
+export const saleIn = z.object({
+  date: day, orderNo: text(80, 'The order number'), channel: text(80, 'Where it sold'), note: text(500, 'The note'),
+  postageCharged: moneyIn('Postage charged'), postagePaid: moneyIn('Postage paid'), discount: moneyIn('The discount'), refund: moneyIn('The refund'),
+  feeId: id.nullable(), fee: moneyIn('The fee').nullable(),
+  lines: z.array(z.object({ id: id.optional(), itemId: id.nullable(), label: text(300, 'The product'), qty: int('How many').min(1, 'Sell at least 1.').max(100_000), price: moneyIn('The price') })).min(1, 'Add at least one thing you sold.').max(200),
+});
+export const countIn = z.object({
+  date: day, lines: z.array(z.object({ itemId: id, qty: int('The count').min(0, "A count can't be negative.").max(MAX), rate: rate.nullable().optional() })).min(1, 'Count at least one thing.').max(2000),
+});
+export const moveIn = z.object({ type: z.enum(['waste', 'gift', 'personal']), date: day, itemId: id, qty: amount('The amount'), note: text(500, 'The note') });
+export const openingIn = z.object({ itemId: id, qty: amount('The amount'), value: moneyIn('The value') });
+export const lumpIn = z.object({ kind: z.enum(['opening', 'purchases', 'personal', 'closing']), value: moneyIn('The total').nullable(), extraOk: z.boolean().optional() });
+
+/**
+ * An edit can also carry the entry as it was when it was opened, so a tab left open for a day never undoes what was saved since.
+ * Without one it is written as it is.
+ */
+export const purchaseEdit = purchaseIn.extend({ was: purchaseIn.optional().catch(undefined) });
+export const batchEdit = batchIn.extend({ was: batchIn.optional().catch(undefined) });
+export const saleEdit = saleIn.extend({ was: saleIn.optional().catch(undefined) });
+const moveFields = z.object({ date: day, qty: int('The amount').min(0).max(MAX), note: text(500, 'The note'), value: moneyIn('The value') }).partial();
+export const moveEdit = moveFields.extend({ was: moveFields.optional().catch(undefined) });
+
+export const importIn = z.object({
+  date: day,
+  /** A material the shop already has keeps its price unless `replace` asks for the one in the sheet. */
+  materials: z.array(z.object({ key: z.string().max(200), name: name('The material'), unit: unitId, price: rate.nullable(), density: density.nullable(), replace: z.boolean().optional() })).max(2000),
+  recipes: z.array(z.object({
+    name: name('The product'), makes: int('Batch size').min(1).max(1_000_000), minutes: moneyIn('Minutes').nullable(), price: moneyIn('The price').nullable(),
+    waste: int('Waste').min(0).max(900_000).optional(), postage: moneyIn('Postage').optional(), fee: feeIn.nullable().optional(),
+    working: z.boolean(), lines: z.array(z.object({ key: z.string().max(200), amount: amount('The amount'), unit: unitId })).max(400),
+  })).min(1, 'There are no recipes to save.').max(1000),
+  /** What the maker confirmed the columns mean, by a fingerprint of the headings. None of the sheet's text is kept. */
+  columns: z.record(z.string().regex(/^r-[0-9a-z]{4,40}$/), z.object({
+    kind: z.enum(['recipes', 'grid', 'gridRows', 'prices']), roles: z.array(z.string().max(20)).max(500), units: z.array(z.string().max(20).nullable()).max(500),
+    lots: z.record(z.string().regex(/^\d{1,3}$/), z.number().int().positive()).optional(), sets: z.array(z.number().int().nullable()).max(500).optional(), packs: z.literal(true).optional(), out: z.array(z.number().int().min(0).max(500)).max(500).optional(),
+  })).optional(),
+  /** What the sheet says is on the shelf, sent only when the user asked for it. */
+  stock: z.array(z.object({ key: z.string().max(200), qty: int('The count').min(0, "A count can't be negative.").max(MAX) })).max(2000).optional(),
+});
+export const salesImportIn = z.object({
+  fingerprint: z.string().max(80), columns: z.record(z.string().max(20), z.number().int().min(0).max(500)), channel: text(80, 'Where it sold'), feeId: id.nullable(),
+  match: z.array(z.object({ label: text(300, 'The product'), itemId: id.nullable() })).max(3000),
+  orders: z.array(z.object({
+    key: z.string().min(1).max(120), order: text(80, 'The order number'), date: day,
+    lines: z.array(z.object({ label: text(300, 'The product'), qty: int('How many').min(1).max(100_000), price: moneyIn('The price') })).min(1).max(200),
+    postage: moneyIn('Postage'), discount: moneyIn('The discount'), refund: moneyIn('The refund'), fee: moneyIn('The fee').nullable(),
+    /** Fees and postage for this order alone. Without them it uses the fee set above and no postage. */
+    feeId: id.nullable().optional(), postagePaid: moneyIn('Postage paid').optional(),
+  })).max(5000),
+});
+
+export type RecipeIn = z.infer<typeof recipeIn>;
+export type PurchaseIn = z.infer<typeof purchaseIn>;
+export type BatchIn = z.infer<typeof batchIn>;
+export type SaleIn = z.infer<typeof saleIn>;
+export type ImportIn = z.infer<typeof importIn>;
+export type SalesImportIn = z.infer<typeof salesImportIn>;
+export type MaterialIn = z.infer<typeof materialIn>;
+export type FeeIn = z.infer<typeof feeIn>;

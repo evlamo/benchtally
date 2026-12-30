@@ -1,0 +1,196 @@
+{
+ "sheets": {
+  "1-soap-blocks.csv": [
+   {
+    "name": "Lavender Oat Bar",
+    "makes": 10,
+    "lines": {
+     "Olive oil": "4.4800",
+     "Coconut oil": "1.5200",
+     "Lye": "1.3640",
+     "Lavender EO": "2.9000",
+     "Colloidal oats": "0.6300",
+     "Label": "1.2000"
+    },
+    "batch_cost": "12.0940",
+    "unit_cost": "1.2094"
+   },
+   {
+    "name": "Charcoal Bar",
+    "makes": 8,
+    "lines": {
+     "Olive oil": "3.3600",
+     "Coconut oil": "1.5200",
+     "Lye": "1.1160",
+     "Activated charcoal": "0.5500",
+     "Label": "0.9600"
+    },
+    "batch_cost": "7.5060",
+    "unit_cost": "0.9382"
+   }
+  ],
+  "2-candle-long.csv": [
+   {
+    "name": "Fig & Cedar 8oz",
+    "makes": 6,
+    "lines": {
+     "Soy wax": "7.0000",
+     "Fig fragrance oil": "6.0000",
+     "Cotton wick": "0.7200",
+     "8oz amber jar": "9.3000",
+     "Warning sticker": "0.2160"
+    },
+    "batch_cost": "23.2360",
+    "unit_cost": "3.8727"
+   },
+   {
+    "name": "Sea Salt Tin 4oz",
+    "makes": 12,
+    "lines": {
+     "Soy wax": "6.3000",
+     "Sea salt fragrance oil": "4.7031",
+     "Cotton wick": "1.4400",
+     "4oz tin": "8.4000",
+     "Warning sticker": "0.4320"
+    },
+    "batch_cost": "21.2751",
+    "unit_cost": "1.7729"
+   }
+  ],
+  "3-jewelry-grid.csv": [
+   {
+    "name": "Dewdrop Necklace",
+    "makes": 1,
+    "lines": {
+     "Silver chain": "2.7750",
+     "Jump ring": "0.1600",
+     "Lobster clasp": "0.6500",
+     "Glass drop bead": "0.9500",
+     "Gift box": "0.7200"
+    },
+    "batch_cost": "5.2550",
+    "unit_cost": "5.2550"
+   },
+   {
+    "name": "Dewdrop Earrings",
+    "makes": 1,
+    "lines": {
+     "Jump ring": "0.3200",
+     "Ear wire": "0.4400",
+     "Glass drop bead": "1.9000",
+     "Gift box": "0.7200"
+    },
+    "batch_cost": "3.3800",
+    "unit_cost": "3.3800"
+   },
+   {
+    "name": "Chain Bracelet",
+    "makes": 1,
+    "lines": {
+     "Silver chain": "1.0792",
+     "Jump ring": "0.1600",
+     "Lobster clasp": "0.6500",
+     "Gift box": "0.7200"
+    },
+    "batch_cost": "2.6092",
+    "unit_cost": "2.6092"
+   }
+  ],
+  "4-balm-euro.csv": [
+   {
+    "name": "Ringelblumen Balsam",
+    "makes": 20,
+    "lines": {
+     "Bienenwachs": "2.2680",
+     "Sonnenblumenoel": "3.3300",
+     "Ringelblumen": "1.8750",
+     "Dose 30ml": "7.6000"
+    },
+    "batch_cost": "15.0730",
+    "unit_cost": "0.7536"
+   },
+   {
+    "name": "Lippenpflege",
+    "makes": 40,
+    "lines": {
+     "Bienenwachs": "0.9450",
+     "Kakaobutter": "1.7400",
+     "Sonnenblumenoel": "0.6660",
+     "Huelse": "8.4000"
+    },
+    "batch_cost": "11.7510",
+    "unit_cost": "0.2938"
+   }
+  ],
+  "5-body-butter-two-tables.csv": [
+   {
+    "name": "Whipped Shea 4oz",
+    "makes": 8,
+    "lines": {
+     "Shea butter": "9.6000",
+     "Mango butter": "4.8750",
+     "Jojoba oil": "3.0938",
+     "Vanilla fragrance": "2.1000",
+     "4oz jar": "7.0400"
+    },
+    "batch_cost": "26.7088",
+    "unit_cost": "3.3386"
+   },
+   {
+    "name": "Body Balm Stick",
+    "makes": 10,
+    "lines": {
+     "Shea butter": "2.8219",
+     "Beeswax pellets": "1.1111",
+     "Jojoba oil": "4.1250",
+     "Twist tube": "5.4000"
+    },
+    "batch_cost": "13.4580",
+    "unit_cost": "1.3458"
+   }
+  ]
+ },
+ "sheet_5_question": "How much does 1 tbsp of Beeswax pellets weigh? Answer used here: 9 g",
+ "ledger": {
+  "wax_average_per_lb": "3.1333",
+  "batch_cost": "23.6200",
+  "unit_cost": "3.9367",
+  "sale_of_4_cost": "15.7467",
+  "sale_of_4_fees": "7.8900",
+  "sale_of_4_kept_before_time": "48.3633",
+  "sale_of_5_cost": "19.6833",
+  "sale_of_5_fees": "9.8000",
+  "auto_made_units": 3,
+  "count_difference": "1.5667",
+  "opening": "15.0000",
+  "purchases": "104.0000",
+  "closing": "82.0033",
+  "cost_of_goods": "36.9967"
+ },
+ "tape": {
+  "price": "18.00",
+  "materials": "3.9367",
+  "fees": "2.1600",
+  "kept_before_time": "11.9033",
+  "minutes_each": "7.5000",
+  "pay_per_hour": "95.2267",
+  "own_time_at_20_per_hour": "2.5000",
+  "left_after_time": "9.4033",
+  "price_needed_for_60_per_hour": "13.1344"
+ },
+ "shortfall": {
+  "use_cost": "5.0000",
+  "on_hand_after_use": "-3",
+  "on_hand_after_buying": "7",
+  "value_after_buying": "14.0000",
+  "late_purchase_adjustment": "3.0000",
+  "cost_of_goods": "8.0000"
+ },
+ "catch_up": {
+  "opening": "210.0000",
+  "purchases_total": "1846.3000",
+  "personal_use": "35.0000",
+  "closing_count": "388.7500",
+  "cost_of_goods": "1632.5500"
+ }
+}

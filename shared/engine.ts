@@ -1,0 +1,365 @@
+import { mulDiv } from './money.ts';
+
+/** What something costs: `cost` money for `qty` of it. */
+export interface Rate { cost: number; qty: number }
+export interface Use { item: number; qty: number }
+
+export interface ItemInfo { id: number; kind: 'material' | 'product' }
+
+interface Base { key: string; date: string; seq: number }
+export type Entry = Base & (
+  | { type: 'opening' | 'purchase'; item: number; qty: number; value: number }
+  | { type: 'price'; item: number; rate: Rate }
+  /**
+   * incomplete: the recipe had a line that could not be worked out, so the cost is too low.
+   * A qty of 0 is a batch that failed completely: its materials are gone and count as thrown away.
+   */
+  | { type: 'batch'; item: number; qty: number; uses: Use[]; incomplete?: boolean }
+  /**
+   * auto: a shortage is made from `recipe` first. stock: finished goods may go below zero.
+   * none: nothing leaves the shelf and the cost is reported as missing.
+   */
+  | { type: 'sale'; item: number | null; qty: number; mode: 'auto' | 'stock' | 'none'; recipe: { makes: number; uses: Use[]; incomplete?: boolean } | null }
+  | { type: 'waste' | 'gift' | 'personal'; item: number; qty: number }
+  | { type: 'count'; item: number; qty: number }
+);
+export type EntryType = Entry['type'];
+
+export interface Settings {
+  /** First day of the shop's records. A starting stock worked out from a count is dated here. */
+  recordsStart: string;
+  /** Years where the user typed a starting value, so counts there are differences, not starting stock. */
+  declaredYears: ReadonlySet<number>;
+  /** Starting stock is never placed before this day, so a locked year cannot move. */
+  openingFloor?: string;
+}
+
+export interface ItemState {
+  q: number;
+  v: number;
+  last: Rate | null;
+  /** Bought, counted, made or given a starting amount at least once. */
+  tracked: boolean;
+  lastCount: string | null;
+}
+
+/** More left the shelf than ever arrived. A product counts even if none was ever made. A material nobody has counted or bought is only "not counted yet". */
+export const belowZero = (kind: ItemInfo['kind'], s: { q: number; tracked: boolean }): boolean => s.q < 0 && (s.tracked || kind === 'product');
+
+export interface EntryCost {
+  /** Cost that left the shelf. Negative for a count that found more than expected. */
+  cost: number;
+  missing: boolean;
+  made?: number;
+  /** Quantity expected just before a count, and the gap found. */
+  expected?: number;
+  gap?: number;
+  late?: number;
+  uses?: { item: number; qty: number; cost: number }[];
+}
+
+export interface YearFlow {
+  year: number;
+  startValue: number;
+  startBelow: number;
+  opening: number;
+  purchases: number;
+  personal: number;
+  sold: number;
+  waste: number;
+  gift: number;
+  countDiff: number;
+  late: number;
+  endValue: number;
+  /** Stock used that was never bought or counted, held as a negative value. */
+  endBelow: number;
+}
+
+export interface TraceRow {
+  key: string; date: string; type: EntryType | 'made' | 'used' | 'start';
+  qty: number; value: number; q: number; v: number; note?: string;
+}
+
+export interface Result {
+  items: Map<number, ItemState>;
+  costs: Map<string, EntryCost>;
+  years: Map<number, YearFlow>;
+  /** Starting stock worked out backward from first counts. */
+  inferred: Map<number, { date: string; qty: number; value: number }>;
+  trace: TraceRow[];
+}
+
+const RANK: Record<EntryType, number> = {
+  opening: 0, purchase: 1, price: 1, batch: 2, sale: 3, waste: 4, gift: 4, personal: 4, count: 5,
+};
+
+export const sortEntries = (entries: Entry[]): Entry[] =>
+  [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : RANK[a.type] - RANK[b.type] || a.seq - b.seq));
+
+export const yearOf = (date: string): number => Number(date.slice(0, 4));
+
+export function atRate(qty: number, rate: Rate | null): number {
+  return rate && rate.qty > 0 ? mulDiv(qty, rate.cost, rate.qty) : 0;
+}
+
+/** The same price, give or take what rounding does to it. */
+export const sameRate = (a: Rate, b: Rate): boolean => Math.abs(a.cost / a.qty - b.cost / b.qty) <= (b.cost / b.qty) * 0.001;
+
+interface Opening { item: number; date: string; qty: number; value: number }
+
+/** Works out every balance and cost from the entries alone. Same entries in, same answer out. */
+export function replay(items: ItemInfo[], entries: Entry[], settings: Settings, traceItem?: number): Result {
+  const sorted = sortEntries(entries);
+  const kinds = new Map(items.map((i) => [i.id, i.kind]));
+  const earliest = earliestRates(sorted);
+  const wanted = firstCounts(sorted, kinds, settings);
+  let openings: Opening[] = [];
+  if (wanted.size > 0) {
+    const first = run(items, sorted, earliest, [], wanted);
+    openings = [...wanted.entries()].flatMap(([item, w]) => {
+      const before = first.before.get(w.key);
+      if (before === undefined) return [];
+      const qty = Math.max(0, w.counted - before);
+      return qty === 0 ? [] : [{ item, date: w.date, qty, value: atRate(qty, earliest.get(item) ?? null) }];
+    });
+  }
+  const out = run(items, sorted, earliest, openings, new Map(), traceItem);
+  return {
+    items: out.items, costs: out.costs, years: out.years, trace: out.trace,
+    inferred: new Map(openings.map((o) => [o.item, { date: o.date, qty: o.qty, value: o.value }])),
+  };
+}
+
+function earliestRates(sorted: Entry[]): Map<number, Rate> {
+  const found = new Map<number, Rate>();
+  for (const e of sorted) {
+    if ((e.type === 'purchase' || e.type === 'opening') && e.qty > 0 && !found.has(e.item)) found.set(e.item, { cost: e.value, qty: e.qty });
+    if (e.type === 'price' && !found.has(e.item)) found.set(e.item, e.rate);
+  }
+  return found;
+}
+
+function firstCounts(sorted: Entry[], kinds: Map<number, string>, settings: Settings) {
+  const opened = new Set<number>();
+  const touched = new Map<number, string>();
+  const wanted = new Map<number, { key: string; date: string; counted: number }>();
+  for (const e of sorted) if (e.type === 'opening') opened.add(e.item);
+  const touch = (item: number, date: string) => { if (!touched.has(item)) touched.set(item, date); };
+  for (const e of sorted) {
+    if (e.type === 'count') {
+      const isFirst = !wanted.has(e.item) && !opened.has(e.item);
+      // Finished goods the app has already been tracking are a difference, not starting stock.
+      const eligible = kinds.get(e.item) === 'material' || !touched.has(e.item);
+      if (isFirst && eligible && !settings.declaredYears.has(yearOf(e.date))) {
+        let date = touched.get(e.item) ?? e.date;
+        if (settings.recordsStart < date) date = settings.recordsStart;
+        if (settings.openingFloor && date < settings.openingFloor) date = settings.openingFloor;
+        if (date > e.date) date = e.date;
+        wanted.set(e.item, { key: e.key, date, counted: e.qty });
+      }
+      opened.add(e.item);
+      touch(e.item, e.date);
+    } else if (e.type !== 'price' && e.item !== null) {
+      if (e.type !== 'batch' || e.qty > 0) touch(e.item, e.date);
+      const uses = e.type === 'batch' ? e.uses : e.type === 'sale' && e.mode === 'auto' ? e.recipe?.uses : undefined;
+      for (const use of uses ?? []) touch(use.item, e.date);
+    }
+  }
+  return wanted;
+}
+
+function run(
+  items: ItemInfo[], sorted: Entry[], earliest: Map<number, Rate>, openings: Opening[],
+  watch: Map<number, { key: string }>, traceItem?: number,
+) {
+  const states = new Map<number, ItemState>();
+  for (const i of items) states.set(i.id, { q: 0, v: 0, last: null, tracked: false, lastCount: null });
+  const costs = new Map<string, EntryCost>();
+  const years = new Map<number, YearFlow>();
+  const before = new Map<string, number>();
+  const trace: TraceRow[] = [];
+  const watched = new Set([...watch.values()].map((w) => w.key));
+  const starts = [...openings].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.item - b.item));
+  let nextStart = 0;
+  let flow: YearFlow | null = null;
+
+  const state = (id: number): ItemState => {
+    let s = states.get(id);
+    if (!s) { s = { q: 0, v: 0, last: null, tracked: false, lastCount: null }; states.set(id, s); }
+    return s;
+  };
+  const totals = (): [number, number] => {
+    let above = 0; let below = 0;
+    for (const s of states.values()) if (s.v >= 0) above += s.v; else below += s.v;
+    return [above, below];
+  };
+  const close = () => { if (flow) [flow.endValue, flow.endBelow] = totals(); };
+  const open = (year: number): YearFlow => {
+    if (flow && flow.year === year) return flow;
+    if (flow) {
+      close();
+      for (let y = flow.year + 1; y < year; y++) years.set(y, blank(y, flow.endValue, flow.endBelow));
+    }
+    const [above, below] = totals();
+    flow = blank(year, above, below);
+    years.set(year, flow);
+    return flow;
+  };
+  const note = (e: { key: string; date: string }, type: TraceRow['type'], item: number, qty: number, value: number) => {
+    if (item !== traceItem) return;
+    const s = state(item);
+    trace.push({ key: e.key, date: e.date, type, qty, value, q: s.q, v: s.v });
+  };
+  const rateFor = (id: number, s: ItemState): Rate | null => s.last ?? earliest.get(id) ?? null;
+
+  /** Takes stock at average cost. Anything beyond what is on hand is costed at the last known price. */
+  const take = (id: number, qty: number): { cost: number; missing: boolean } => {
+    const s = state(id);
+    if (qty <= 0) return { cost: 0, missing: false };
+    let cost: number;
+    let missing = false;
+    if (qty <= s.q) {
+      cost = qty === s.q ? s.v : mulDiv(s.v, qty, s.q);
+    } else {
+      const have = Math.max(0, s.q);
+      const rate = rateFor(id, s);
+      missing = rate === null;
+      cost = (s.q > 0 ? s.v : 0) + atRate(qty - have, rate);
+    }
+    s.q -= qty;
+    s.v -= cost;
+    return { cost, missing };
+  };
+  /** Adds stock. Returns the correction needed when it arrives after the shelf went below zero. */
+  const receive = (id: number, qty: number, value: number): number => {
+    const s = state(id);
+    s.tracked = true;
+    if (qty > 0) s.last = { cost: value, qty };
+    if (s.q < 0) {
+      const q = s.q + qty;
+      const v = qty > 0 ? mulDiv(q, value, qty) : s.v + value;
+      const late = s.v + value - v;
+      s.q = q; s.v = v;
+      return late;
+    }
+    s.q += qty; s.v += value;
+    return 0;
+  };
+  const make = (e: { key: string; date: string }, item: number, qty: number, uses: Use[]) => {
+    const used: { item: number; qty: number; cost: number }[] = [];
+    let total = 0; let missing = false;
+    for (const use of uses) {
+      const t = take(use.item, use.qty);
+      total += t.cost;
+      missing ||= t.missing;
+      used.push({ item: use.item, qty: use.qty, cost: t.cost });
+      note(e, 'used', use.item, -use.qty, -t.cost);
+    }
+    const late = qty > 0 ? receive(item, qty, total) : 0;
+    if (qty > 0) note(e, 'made', item, qty, total - late);
+    return { used, total, missing, late };
+  };
+  const placeStarts = (through: string) => {
+    while (nextStart < starts.length && starts[nextStart]!.date <= through) {
+      const o = starts[nextStart++]!;
+      const f = open(yearOf(o.date));
+      f.late += receive(o.item, o.qty, o.value);
+      f.opening += o.value;
+      note({ key: `start-${o.item}`, date: o.date }, 'start', o.item, o.qty, o.value);
+    }
+  };
+
+  for (const e of sorted) {
+    placeStarts(e.date);
+    if (e.type === 'price') {
+      if (e.rate.qty > 0) state(e.item).last = e.rate;
+      note(e, 'price', e.item, 0, 0);
+      continue;
+    }
+    const f = open(yearOf(e.date));
+    switch (e.type) {
+      case 'opening':
+      case 'purchase': {
+        const late = receive(e.item, e.qty, e.value);
+        f.late += late;
+        if (e.type === 'opening') f.opening += e.value; else f.purchases += e.value;
+        costs.set(e.key, { cost: e.value, missing: false, late });
+        note(e, e.type, e.item, e.qty, e.value - late);
+        break;
+      }
+      case 'batch': {
+        const m = make(e, e.item, e.qty, e.uses);
+        f.late += m.late;
+        if (e.qty === 0) f.waste += m.total;
+        costs.set(e.key, { cost: m.total, missing: m.missing || e.incomplete === true, uses: m.used, late: m.late });
+        break;
+      }
+      case 'sale': {
+        if (e.mode === 'none' || e.item === null) {
+          costs.set(e.key, { cost: 0, missing: true });
+          break;
+        }
+        const s = state(e.item);
+        const short = e.qty - Math.max(0, s.q);
+        let made = 0; let missing = false;
+        let used: EntryCost['uses'];
+        let late = 0;
+        if (short > 0 && e.mode === 'auto' && e.recipe && e.recipe.makes > 0) {
+          const makes = e.recipe.makes;
+          const m = make(e, e.item, short, e.recipe.uses.map((use) => ({ item: use.item, qty: mulDiv(use.qty, short, makes) })));
+          made = short; missing = m.missing || e.recipe.incomplete === true; used = m.used; late = m.late;
+          f.late += late;
+        }
+        if (e.qty > s.q && !rateFor(e.item, s) && e.recipe && e.recipe.makes > 0) {
+          // Never made and never priced: the recipe is the best known cost.
+          s.last = { cost: e.recipe.uses.reduce((a, use) => a + atRate(use.qty, rateFor(use.item, state(use.item))), 0), qty: e.recipe.makes };
+        }
+        const t = take(e.item, e.qty);
+        f.sold += t.cost;
+        costs.set(e.key, { cost: t.cost, missing: missing || t.missing, made, uses: used, late });
+        note(e, 'sale', e.item, -e.qty, -t.cost);
+        break;
+      }
+      case 'waste':
+      case 'gift':
+      case 'personal': {
+        const t = take(e.item, e.qty);
+        f[e.type] += t.cost;
+        costs.set(e.key, { cost: t.cost, missing: t.missing });
+        note(e, e.type, e.item, -e.qty, -t.cost);
+        break;
+      }
+      case 'count': {
+        const s = state(e.item);
+        if (watched.has(e.key)) before.set(e.key, s.q);
+        const expected = s.q;
+        const gap = e.qty - s.q;
+        const was = s.v;
+        let missing = false;
+        if (gap < 0 && s.q > 0) {
+          take(e.item, -gap);
+        } else if (gap !== 0 || s.q < 0) {
+          const rate = rateFor(e.item, s);
+          missing = rate === null && e.qty > 0 && s.q <= 0;
+          s.v = s.q > 0 ? s.v + mulDiv(s.v, gap, s.q) : atRate(e.qty, rate);
+          s.q = e.qty;
+        }
+        const cost = was - s.v;
+        s.tracked = true;
+        s.lastCount = e.date;
+        f.countDiff += cost;
+        costs.set(e.key, { cost, missing, expected, gap });
+        note(e, 'count', e.item, gap, -cost);
+        break;
+      }
+    }
+  }
+  placeStarts('9999');
+  close();
+  return { items: states, costs, years, before, trace };
+}
+
+const blank = (year: number, startValue: number, startBelow: number): YearFlow => ({
+  year, startValue, startBelow, opening: 0, purchases: 0, personal: 0, sold: 0, waste: 0, gift: 0,
+  countDiff: 0, late: 0, endValue: startValue, endBelow: startBelow,
+});

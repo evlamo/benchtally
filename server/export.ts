@@ -1,0 +1,108 @@
+import { plain } from '../shared/money.ts';
+import { fromBase, unitName } from '../shared/units.ts';
+import type { Db } from './db.ts';
+import { itemsOut, linesBySale, load, recipesOut, recordsOut, saleOut } from './ledger.ts';
+
+type CellOut = string | number | null;
+
+/** Text that a spreadsheet would run as a formula gets a leading apostrophe. Our own numbers do not need it. */
+export function csvCell(v: CellOut): string {
+  if (v === null) return '';
+  if (typeof v === 'number') return String(v);
+  const safe = /^[\s]*[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+export const toCsv = (rows: CellOut[][]): string => `﻿${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
+
+const cash = (micros: number): number => Number(plain(Math.round(micros / 10_000) * 10_000, 2));
+const fine = (micros: number): number => Number(plain(micros, 4));
+const count = (qty: number, unit: string): number => Number(plain(fromBase(qty, unit), 4));
+
+const NOTE = (currency: string): CellOut[][] => [
+  ['Cost method: average cost of what was on hand'], ['Your own time is left out'], ['Records, not tax advice'], [`Currency: ${currency}`], [],
+];
+
+export const FILES = ['materials', 'recipes', 'purchases', 'batches', 'sales', 'stock'] as const;
+export type FileName = (typeof FILES)[number];
+
+export function exportFile(db: Db, shopId: number, file: FileName, today: string, year?: number): string {
+  const shop = db.get('SELECT currency FROM shops WHERE id = ?', shopId)!;
+  const loaded = load(db, shopId);
+  const items = itemsOut(db, shopId, loaded.result);
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const inYear = (date: string) => year === undefined || date.startsWith(`${year}-`);
+  const head = year === undefined ? [] : [[`Benchtally ${file} for ${year}`], ...NOTE(shop.currency)];
+  switch (file) {
+    case 'materials':
+      return toCsv([['Material', 'Unit', 'On hand', 'Value', 'Latest price', 'Price is for', 'Price date', 'Low mark', 'Last counted'],
+        ...items.filter((i) => i.kind === 'material' && !i.archived).map((i) => [i.name, unitName(i.unit), i.tracked ? count(i.onHand, i.unit) : 'Not counted yet', i.tracked ? cash(i.value) : '',
+          i.price ? fine(i.price.cost) : '', i.price ? `${count(i.price.qty, i.unit)} ${unitName(i.unit)}` : '', i.priceDate ?? '', i.lowAt === null ? '' : count(i.lowAt, i.unit), i.lastCount ?? ''])]);
+    case 'recipes':
+      return toCsv([['Product', 'Makes', 'Minutes a batch', 'Waste percent', 'Price', 'Postage you pay', 'Status', 'Material', 'Amount', 'Unit', 'Note'],
+        ...recipesOut(db, shopId).flatMap((r) => (r.lines.length ? r.lines : [null]).map((l) => [r.name, r.makes, r.minutes === null ? '' : Number(plain(r.minutes, 2)), Number(plain(r.waste * 100, 2)), r.price === null ? '' : cash(r.price), cash(r.postage), r.status,
+          l ? byId.get(l.itemId)?.name ?? '' : '', l ? Number(plain(l.amount, 6)) : '', l ? unitName(l.unit) : '', r.note]))]);
+    case 'purchases': {
+      const lines = Map.groupBy(db.all('SELECT * FROM purchase_lines WHERE shop_id = ? ORDER BY pos', shopId), (l) => l.purchase_id as number);
+      const rows = db.all('SELECT * FROM purchases WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).filter((p) => inYear(p.date)).flatMap((p) =>
+        (lines.get(p.id) ?? []).map((l): CellOut[] => [p.date, p.supplier, byId.get(l.item_id)?.name ?? '', Number(plain(l.packs, 4)), Number(plain(l.size, 4)), unitName(l.unit), cash(l.cost), fine(l.delivered - l.cost), fine(l.delivered), p.note]));
+      return toCsv([...head, ['Date', 'Bought from', 'Material', 'Packs', 'Pack size', 'Unit', 'Cost', 'Share of delivery', 'Delivered cost', 'Note'], ...rows]);
+    }
+    case 'batches':
+      return toCsv([...head, ['Date', 'Product', 'Planned', 'Made', 'Batch cost', 'Cost each', 'Note'],
+        ...db.all('SELECT * FROM batches WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).filter((b) => inYear(b.date)).map((b): CellOut[] => {
+          const c = loaded.result.costs.get(`b${b.id}`)?.cost ?? 0;
+          return [b.date, byId.get(b.product_id)?.name ?? '', b.planned, b.made, fine(c), b.made ? fine(c / b.made) : '', b.note];
+        })]);
+    case 'sales': {
+      const lines = linesBySale(db, shopId);
+      const rows = db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).filter((s) => inYear(s.date)).flatMap((s) => {
+        const o = saleOut(s, lines.get(s.id) ?? [], loaded, byId);
+        return o.lines.map((l, i): CellOut[] => [o.date, o.orderNo, o.channel, l.itemId ? byId.get(l.itemId)?.name ?? '' : l.label, l.qty, fine(l.price), l.missing ? 'missing' : fine(l.cost), l.made,
+          ...(i === 0 ? [cash(o.postageCharged), cash(o.postagePaid), cash(o.discount), cash(o.refund), cash(o.fee), o.missing ? 'missing' : cash(o.kept)] : ['', '', '', '', '', '']), i === 0 ? o.note : '']);
+      });
+      return toCsv([...head, ['Date', 'Order', 'Sold on', 'Product', 'Quantity', 'Price each', 'Cost of goods', 'Made for this sale', 'Postage charged', 'Postage paid', 'Discount', 'Refund', 'Selling fees', 'Kept before your time', 'Note'], ...rows]);
+    }
+    case 'stock': {
+      const y = year ?? Number(today.slice(0, 4));
+      const r = recordsOut(db, shopId, y, today);
+      return toCsv([[`Benchtally stock at the end of ${y}`], ...NOTE(shop.currency), ['Item', 'Kind', 'Amount', 'Value'], ...r.stock.map((s): CellOut[] => [s.name, s.kind, s.amount, fine(s.value)]), ['Total', '', '', cash(r.stock.reduce((a, s) => a + s.value, 0))]]);
+    }
+  }
+}
+
+export function yearCsv(db: Db, shopId: number, year: number, today: string): string {
+  const shop = db.get('SELECT name, currency FROM shops WHERE id = ?', shopId)!;
+  const r = recordsOut(db, shopId, year, today);
+  const s = r.sum;
+  return toCsv([
+    [`${shop.name}: cost of goods for ${year}`], ...NOTE(shop.currency),
+    ['First way', 'Amount'],
+    ['Stock at the start', cash(s.start)], ['Purchases', cash(s.purchases)],
+    ...(s.unrecorded ? [['Stock used with no purchase recorded', cash(s.unrecorded)]] : []),
+    ['Less: taken for personal use', cash(-s.personal)], ['Less: stock at the end', cash(-s.end)], ['Cost of goods', cash(s.cost)], [],
+    ['Second way', 'Amount'],
+    ['Used in goods sold', cash(s.other.sold)], ['Thrown away', cash(s.other.waste)], ['Given away', cash(s.other.gift)], ['Count differences', cash(s.other.countDiff)],
+    ['Late-price corrections', cash(s.other.late)], ['Typed totals', cash(s.other.lumps)], ['Cost of goods', cash(s.other.cost)], [],
+    ['Item sales before fees, postage and refunds', cash(r.salesTotal)], [],
+    [r.status === 'missing' ? 'Not finished. Still missing:' : r.status === 'sofar' ? 'The year is still open.' : r.status === 'ready' ? 'Nothing is missing.' : 'Nothing recorded.'],
+    ...r.checks.filter((c) => c.blocking).map((c) => [c.text]),
+  ]);
+}
+
+/** Everything we hold for the shop, as plain readable JSON. */
+export function exportAll(db: Db, shopId: number, email: string | null) {
+  const { currency, name, units, hourly, auto_make, records_start } = db.get('SELECT * FROM shops WHERE id = ?', shopId)!;
+  const loaded = load(db, shopId);
+  const items = itemsOut(db, shopId, loaded.result);
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const lines = linesBySale(db, shopId);
+  const table = (t: string) => db.all(`SELECT * FROM ${t} WHERE shop_id = ?`, shopId).map(({ shop_id: _, ...r }) => r);
+  return {
+    about: 'Everything Benchtally holds for this shop. Money is in millionths of the currency unit. Quantities are in millionths of a gram, millilitre, metre or piece.',
+    exported: new Date().toISOString(), account: email, shop: { name, currency, units, hourly, autoMake: auto_make === 1, recordsStart: records_start },
+    items, recipes: recipesOut(db, shopId),
+    sales: db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).map((s) => saleOut(s, lines.get(s.id) ?? [], loaded, byId)),
+    purchases: table('purchases').filter((r) => !r.deleted), purchaseLines: table('purchase_lines'), batches: table('batches').filter((r) => !r.deleted).map((b) => ({ ...b, uses: JSON.parse(b.uses) })),
+    shelfEntries: table('moves').filter((r) => !r.deleted), prices: table('price_notes'), fees: table('fee_sets'), yearTotals: table('lumps'), listingNames: table('listing_names'), lockedYears: table('year_locks').map((l) => ({ year: l.year, locked: l.locked })),
+  };
+}
