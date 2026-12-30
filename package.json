@@ -1,6 +1,6 @@
 {
   "name": "benchtally",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Works out what handmade products really cost to make, batch by batch.",

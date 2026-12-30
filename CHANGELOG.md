@@ -2,6 +2,54 @@
 
 What changed in Benchtally, newest first.
 
+## 1.1.0, December 30, 2026
+
+This version corrects numbers that could be wrong without a word. If you use figures for a year, read the first list. Shops and backups from earlier versions open with the same figures.
+
+### Wrong numbers
+
+- A batch, sale or purchase from before the day your records start was costed as if your starting stock did not exist. Benchtally now asks whether to start your records earlier. If an earlier version saved such entries, **Bench** and the page for the year say how many. Nothing moves until you change **Records start on** in **Settings**.
+- A batch or sale whose cost could not be worked out looked finished once it was saved. Now it says **Cost missing** on the entry, in the lists, in the files and in the year. It fills in by itself when you give the missing price, weight or unit, except in a locked year.
+- 0,250 was read as 250. A number that starts with "0," is now always a decimal.
+- A row of a sales file with an amount below zero was saved as a sale. It is now left out and listed with the reason.
+- In a sales file, a column called Name was always taken as the order number, so two sales to the same person became one. Now that happens only in files from Shopify.
+- The same order number from two shops was taken as a repeat. It is two orders when both places are named.
+- A workbook with more than 60 tabs now names the ones that are not read.
+- A locked year keeps its stored figures when the JSON file is opened. A JSON file made by an earlier version does not hold them, so there they are still worked out again.
+
+### Saved means saved
+
+- Changing a setting twice in a row keeps the second value.
+- When a recipe with a new material can't be saved, neither is saved, so a corrected price is not lost.
+- "I typed it wrong" on a price that came from a purchase corrects that purchase.
+- Saving a new low mark no longer rounds a price with more decimals than the form shows.
+- A recipe or a count that this browser can't keep while you type says so.
+
+### It asks first
+
+- Escape, the cross and **Cancel** ask before they throw away what you typed.
+- An import can be undone until the next one, and forgets what it taught. Undo of recipes says how many you changed since. It respects a locked year.
+- Deleting a fee set names the recipes that use it.
+- Locking a year that isn't finished asks. Unlocking names every year that opens.
+- An entry dated in another year, or a dearer price from today, shows which numbers it moves.
+- Opening a backup says how new each side is.
+
+### Words and defaults
+
+- The first page says that this is about what an hour of work pays you. **Bench** says that the hour is the time spent making.
+- The calculator starts without selling fees and shows the fees and the hourly rate beside the result. Saving from it never changes an hourly rate you chose.
+- **Find a price** has a line for each fee set, by name.
+- Changing a price with **Edit** shows the same list of new costs as a purchase does.
+- **Settings** says when a backup was made and asks you to check that the file is there. It also says that some browsers clear a site's data by themselves.
+- A material you bought but never counted is no longer called low, unless you set the mark yourself.
+- A batch or sale of a deleted recipe keeps its name when you edit it.
+- The year file says its sales are before discounts too. A note that is too long says how long it can be. A recipe can have 400 materials, typed or imported.
+- The privacy page says that other pages on the same domain could read a shop.
+
+### Not tested
+
+- Firefox, Safari, real phones and screen readers were not run for this version. No real makers have tried it yet.
+
 ## 1.0.1, December 30, 2026
 
 ### Changed
