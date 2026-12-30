@@ -17,13 +17,13 @@ export const SALE_ROLES: { role: SaleRole; name: string; needed: boolean; hint: 
 ];
 export type SaleColumns = Partial<Record<SaleRole, number>>;
 
-const PRIVATE = /e-?mail|buyer|customer|phone|address|street|\bcity\b|\bzip\b|postcode|postal|province|\bstate\b|country|company|billing|ship(ping)? (name|address|company|method|zip|city|province|country|phone|street)|full name|first name|last name|user ?name|recipient|ship to|card (type|number|last)|\bnote|gift message|\bip\b|vendor|token/i;
+const PRIVATE = /e-?mail|buyer|customer|\bclient\b|purchaser|sold to|\bcontact\b|\btown\b|\bcounty\b|\btel\b|\bmobile\b|phone|address|street|\bcity\b|\bzip\b|postcode|postal|province|\bstate\b|country|company|billing|ship(ping)? (name|address|company|method|zip|city|province|country|phone|street)|full name|first name|last name|user ?name|recipient|ship to|card (type|number|last)|\bnote|gift message|\bip\b|vendor|token/i;
 /** Columns about the buyer. They are never offered, sent or saved. */
 export const isPrivate = (heading: string): boolean => PRIVATE.test(heading);
 
 const RULES: Record<SaleRole, RegExp[]> = {
   date: [/^(sale|order) date$/i, /^date$/i, /created at|date (sold|paid|ordered)|sold on/i, /\bdate\b|paid at|^day$|datum/i],
-  order: [/^order ?(id|no\.?|number|#|name)$/i, /^(receipt|sale|transaction) ?(id|no\.?|number|#)$/i, /^order$/i, /^name$/i],
+  order: [/^order ?(id|no\.?|number|#|name)$/i, /^(receipt|sale|transaction) ?(id|no\.?|number|#)$/i, /^order$/i],
   product: [/^line ?item name$/i, /^(item|product|listing) ?(name|title)$/i, /^(item|product|listing|title)$/i, /description|what sold/i],
   qty: [/^line ?item quantity$/i, /^(qty|quantity)( sold)?$/i, /^(units|number sold|items|count|how many|pieces)$/i],
   price: [/^line ?item price$/i, /^(item|unit|sale) price$/i, /^(price( each| per item)?|each)$/i],
@@ -36,6 +36,16 @@ const RULES: Record<SaleRole, RegExp[]> = {
   canceled: [/cancel/i, /^(order |financial )?status$/i],
 };
 
+/** Shopify calls its order number "Name". Anywhere else a column called that holds a person or a product. */
+const isShopify = (heading: string[]): boolean => heading.some((h) => /^line ?item (name|price|quantity)$/i.test(h.trim()));
+const nameColumn = (heading: string[]): number => heading.findIndex((h) => /^name$/i.test(h.trim()));
+
+/** The column headed "Name", when the person has to say what it is: nothing else in the file is an order number. */
+export function nameAsOrder(heading: string[], cols: SaleColumns): number | null {
+  const i = nameColumn(heading);
+  return i < 0 || isShopify(heading) || cols.product === i || (cols.order !== undefined && cols.order !== i) ? null : i;
+}
+
 export function guessColumns(heading: string[]): SaleColumns {
   const out: SaleColumns = {};
   const taken = new Set<number>();
@@ -47,6 +57,8 @@ export function guessColumns(heading: string[]): SaleColumns {
       if (i >= 0) { out[role] = i; taken.add(i); break; }
     }
   }
+  const name = nameColumn(heading);
+  if (out.order === undefined && name >= 0 && !taken.has(name) && isShopify(heading)) out.order = name;
   return out;
 }
 
@@ -66,6 +78,9 @@ function money(text: string, mark: DecimalMark): number | null {
   const c = readCell(text.trim().replace(/^\((.*)\)$/, '-$1').replace(/^-\s*(\D)/, '$1'), mark);
   return c.kind === 'money' || c.kind === 'number' ? Math.abs(c.n) : null;
 }
+
+/** Whether an amount is written as less than nothing, as "-5.00", "$-5.00" or "(5.00)". */
+const belowZero = (text: string, mark: DecimalMark): boolean => /^\(.*\)$|^[^\d.,]*-\s*[^\d-]*[\d.,]/.test(text.trim()) && !!money(text, mark);
 
 /** Shares a line total between its items to the cent, so the parts always add up to it. */
 function share(label: string, qty: number, total: number): SaleLine[] {
@@ -173,6 +188,9 @@ export function readSales(grid: Grid, cols: SaleColumns, order: DateOrder, mark:
       if (number) byOrder.set(number, g);
     }
     last = g;
+    const byLine = cols.price === undefined; const rawPrice = get(r, byLine ? 'total' : 'price');
+    // Money given back is not a sale. Nothing on such a row may change the order it stands on.
+    if (belowZero(rawPrice, mark)) { out.problems.push({ row: r, reason: `${rawPrice.trim()} for ${label || 'a row with no product name'} is below zero. If it is a refund, type it on the sale it belongs to` }); continue; }
     if (date && !g.date) g.date = date;
     if (rawDate && !date) out.problems.push({ row: r, reason: `"${rawDate}" is not a date` });
     if (isCanceled(get(r, 'canceled').trim())) g.canceled = true;
@@ -180,7 +198,6 @@ export function readSales(grid: Grid, cols: SaleColumns, order: DateOrder, mark:
       const n = money(get(r, k), mark);
       if (n !== null) g.extra[k].push(n);
     }
-    const byLine = cols.price === undefined; const rawPrice = get(r, byLine ? 'total' : 'price');
     if (!label) { if (rawPrice) out.problems.push({ row: r, reason: 'No product name' }); continue; }
     const price = money(rawPrice, mark);
     const rawQty = get(r, 'qty').trim();

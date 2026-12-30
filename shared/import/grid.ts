@@ -108,7 +108,7 @@ export function decimalMark(grid: Grid): { mark: DecimalMark; mixedMarks: boolea
   for (const row of grid) {
     for (const cell of row) {
       if (!/^[^\p{L}]{0,3}[\d.]/u.test(cell) || /\d[./-]\d+[./-]\d/.test(cell) && !/[.,]\d{3}[.,]/.test(cell)) continue;
-      if (/\d,\d{1,2}(?!\d)/.test(cell) || /\d\.\d{3},\d/.test(cell)) comma++;
+      if (/\d,\d{1,2}(?!\d)/.test(cell) || /\d\.\d{3},\d/.test(cell) || /^\D*0,\d{3,}(?![\d,.])/.test(cell)) comma++;
       if (/(^|\D)\.\d/.test(cell) || /\d\.\d{1,2}(?!\d)/.test(cell) || /\d,\d{3}\.\d/.test(cell)) point++;
     }
   }

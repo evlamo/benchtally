@@ -237,8 +237,8 @@ export function createApp(db: Db): Hono {
   write('/imports/recipes', 'post', (s, b) => s.importRecipes(read(S.importIn, b)));
   write('/imports/sales', 'post', (s, b, c) => s.importSales(read(S.salesImportIn, b), today(c)));
   api.post('/imports/sales/check', async (c) => {
-    const { shop } = need(c); const { keys } = read(z.object({ keys: z.array(z.string().max(120)).max(5000) }), await body(c));
-    return c.json({ known: new Service(db, shop.id).knownOrders(keys) });
+    const { shop } = need(c); const q = read(z.object({ keys: z.array(z.string().max(120)).max(5000), channel: z.string().max(80).optional(), paid: z.array(z.number()).max(5000).optional(), dates: z.array(z.string().max(10)).max(5000).optional() }), await body(c));
+    return c.json(new Service(db, shop.id).knownOrders(q.keys, q.channel, q.paid, q.dates));
   });
   write('/imports/:id/undo', 'post', (s, _, c) => s.undoImport(num(c)));
 

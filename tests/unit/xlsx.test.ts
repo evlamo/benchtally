@@ -4,7 +4,7 @@ import { NO_FIXES, readSheet } from '../../shared/import/read.ts';
 import { lookOf, readXlsx, tabsText } from '../../shared/import/xlsx.ts';
 import { SHOP, workbook, zip } from '../xlsx.ts';
 
-const read = async (b: Buffer) => readXlsx(new Uint8Array(b));
+const read = async (b: Buffer) => (await readXlsx(new Uint8Array(b))).tabs;
 
 describe('Excel files', () => {
   it('reads what each sheet shows, and leaves hidden ones out', async () => {

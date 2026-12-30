@@ -4,6 +4,8 @@ import { MAX_ROWS } from './grid.ts';
 // currency, percent or unit, and dates. Formulas are never run. Their last saved result is used.
 
 export interface Tab { name: string; rows: string[][] }
+/** `closed` is how many sheets that show were not opened, because a workbook had too many. */
+export interface Book { tabs: Tab[]; closed: number }
 /** Thrown with a sentence for the user. */
 export class XlsxError extends Error {}
 const BROKEN = 'That is an Excel file, but it could not be opened here. Open it in your spreadsheet, select the cells, copy them, and paste them here. Or use File, Save as, CSV.';
@@ -96,11 +98,11 @@ function shown(value: string, look: Look, from1904: boolean): string {
 const colOf = (ref: string): number => [...ref.replace(/\d+/g, '').toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
 
 /** Every sheet that is not hidden and has something in it. */
-export async function readXlsx(bytes: Uint8Array): Promise<Tab[]> {
+export async function readXlsx(bytes: Uint8Array): Promise<Book> {
   try { return await open(bytes); } catch (e) { throw e instanceof XlsxError ? e : new XlsxError(BROKEN); }
 }
 
-async function open(bytes: Uint8Array): Promise<Tab[]> {
+async function open(bytes: Uint8Array): Promise<Book> {
   const parts = partsOf(bytes);
   const get = async (path: string): Promise<string | null> => { const p = parts.get(path); return p ? textOf(bytes, p) : null; };
   const book = await get('xl/workbook.xml'); const links = await get('xl/_rels/workbook.xml.rels');
@@ -113,8 +115,8 @@ async function open(bytes: Uint8Array): Promise<Tab[]> {
   const looks = tags(tags(styles, 'cellXfs')[0]?.body ?? '', 'xf').map((x) => { const id = Number(attr(x.head, 'numFmtId') ?? 0); return lookOf(id, codes.get(id)); });
 
   const out: Tab[] = []; let unsaved = 0;
-  for (const s of tags(book, 'sheet').slice(0, MAX_TABS)) {
-    if (/hidden/i.test(attr(s.head, 'state') ?? '')) continue;
+  const shows = tags(book, 'sheet').filter((s) => !/hidden/i.test(attr(s.head, 'state') ?? ''));
+  for (const s of shows.slice(0, MAX_TABS)) {
     const xml = await get(target.get(attr(s.head, 'id')) ?? '');
     if (xml === null) continue; // a chart on a sheet of its own
     const rows: string[][] = []; let last = 0;
@@ -142,7 +144,7 @@ async function open(bytes: Uint8Array): Promise<Tab[]> {
   }
   if (unsaved) throw new XlsxError('That file has formulas with no saved results, so their numbers are missing. Open it in your spreadsheet, save it, and choose it again. Or copy the cells and paste them here.');
   if (!out.length) throw new XlsxError('There is nothing in that workbook yet.');
-  return out;
+  return { tabs: out, closed: Math.max(0, shows.length - MAX_TABS) };
 }
 
 const cell = (t: string): string => (/["\t\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);

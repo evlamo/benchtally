@@ -67,7 +67,8 @@ function guessMark(t: string): DecimalMark {
   const dot = t.lastIndexOf('.');
   const comma = t.lastIndexOf(',');
   if (dot >= 0 && comma >= 0) return dot > comma ? '.' : ',';
-  if (comma >= 0 && !/^-?\d{1,3}(,\d{3})+$/.test(t)) return ',';
+  // Nobody writes a thousand as "0,250", so a number that starts with "0," is a decimal.
+  if (comma >= 0 && (/^-?0,\d+$/.test(t) || !/^-?\d{1,3}(,\d{3})+$/.test(t))) return ',';
   return '.';
 }
 

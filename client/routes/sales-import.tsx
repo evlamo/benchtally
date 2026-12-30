@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { splitText, type Grid } from '../../shared/import/grid.ts';
 import { closeness, mentions, nameKey } from '../../shared/import/names.ts';
-import { dateOrder, fingerprint, guessColumns, isPrivate, readSales, SALE_ROLES, unclearPrice, type DateOrder, type Counted, type OrderAmount, type SaleColumns, type SaleOrder, type SaleRole } from '../../shared/import/sales.ts';
+import { dateOrder, fingerprint, guessColumns, isPrivate, nameAsOrder, readSales, SALE_ROLES, unclearPrice, type DateOrder, type Counted, type OrderAmount, type SaleColumns, type SaleOrder, type SaleRole } from '../../shared/import/sales.ts';
 import type { DecimalMark } from '../../shared/money.ts';
 import { orderDefaults, orderFees } from '../../shared/recipe.ts';
 import { api, today } from '../api.ts';
@@ -74,14 +74,17 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const dated = read ? read.orders.filter((o) => o.date <= today()) : [];
   // Which of them are here from an earlier import. Null until that has been looked up.
   const [here, setHere] = useState<Set<string> | null>(null);
-  const keys = dated.map((o) => o.key).join('\n');
+  const [apart, setApart] = useState<{ differ: Map<string, number>; twins: number }>({ differ: new Map(), twins: 0 });
+  /** What the buyer paid in the end, worked out as saving does. */
+  const net = (o: SaleOrder) => { const all = o.lines.reduce((a, l) => a + l.qty * l.price, 0) + o.postage; const left = all - Math.min(o.discount, all); return left - Math.min(o.refund, left); };
+  const asked = JSON.stringify({ keys: dated.map((o) => o.key), paid: dated.map(net), dates: dated.map((o) => o.date), channel: channel.trim() });
   useEffect(() => {
-    if (!keys) return;
+    if (!dated.length) return;
     let live = true; setHere(null);
     // If the check fails, saving still leaves repeats alone.
-    api.send<{ known: string[] }>('POST', '/imports/sales/check', { keys: keys.split('\n').slice(0, 5000) }).then((r) => { if (live) setHere(new Set(r.known)); }, () => { if (live) setHere(new Set()); });
+    api.send<{ known: string[]; differ: { key: string; paid: number }[]; twins: number }>('POST', '/imports/sales/check', JSON.parse(asked)).then((r) => { if (live) { setHere(new Set(r.known)); setApart({ differ: new Map(r.differ.map((d) => [d.key, d.paid])), twins: r.twins }); } }, () => { if (live) setHere(new Set()); });
     return () => { live = false; };
-  }, [keys]);
+  }, [asked]); // eslint-disable-line
   const orders = dated.filter((o) => !here?.has(o.key)); const repeats = dated.filter((o) => here?.has(o.key));
   const labels = useMemo(() => {
     const by = new Map<string, { label: string; qty: number }>();
@@ -135,6 +138,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
     const el = colsRef.current?.querySelector<HTMLElement>(use === null ? '[name="order"]' : '[data-testid="ask-price"] button');
     el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'center' });
   };
+  const named = nameAsOrder(heading, cols); const other = repeats.filter((o) => apart.differ.has(o.key));
   const secret = heading.filter((h) => h && isPrivate(h)).length;
   return (
     <Page title="Check your sales" record={false}>
@@ -146,6 +150,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
             <option value="">{r.needed ? 'Pick a column' : 'Not in this file'}</option>
             {heading.map((h, i) => (isPrivate(h) ? null : <option key={i} value={i}>{h || `Column ${i + 1}`}{grid[1]?.[i] ? `: ${grid[1][i].slice(0, 24)}` : ''}</option>))}
           </SelectField>))}</div>
+        {named !== null && <p className="note" data-testid="name-column">{cols.order === named ? <>The column "{heading[named]}" is read as the order number. If it holds the names of your buyers, set Order number to Not in this file: sales to one buyer would be joined into one order, and the name saved.</> : <>The column "{heading[named]}" is left out, because it could hold the names of your buyers. If it holds order numbers or products, pick it above.</>}</p>}
         {secret > 0 && <p className="small quiet">{count(secret, 'column')} about your buyers left out. They stay on your device.</p>}
         {settled === null && <fieldset><legend className="label">Is {grid.slice(1).map((r) => r[cols.date!] ?? '').find((t) => dateOrder([t]) === null)} month first or day first?</legend><div className="row"><label className="check"><input type="radio" name="order" checked={order === 'mdy'} onChange={() => setOrder('mdy')} />Month first</label><label className="check"><input type="radio" name="order" checked={order === 'dmy'} onChange={() => setOrder('dmy')} />Day first</label></div></fieldset>}
         {ask && <fieldset className="note stack-s" data-testid="ask-price"><legend className="sr">What the {heading[priced!]} column holds</legend>
@@ -172,6 +177,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
       {read && (
         <section className="sheet flush" aria-labelledby="pre-h"><div className="sheet-head"><h2 id="pre-h">{count(orders.length, 'order')} to add</h2><span className="quiet small">{dated.length > 6 ? 'First 6 shown' : ''}</span></div>
           {repeats.length > 0 && <p className="note" style={{ margin: '12px 16px 0' }} data-testid="repeats">{count(repeats.length, 'order is', 'orders are')} already here from an earlier import, so {repeats.length === 1 ? 'it is' : 'they are'} left out of these totals and won't be added again.</p>}
+          {other.length > 0 && <div className="note bad stack-s" style={{ margin: '12px 16px 0' }} data-testid="differ"><p><span className="strong">Same number, different amount.</span> {other.slice(0, 5).map((o) => `Order ${o.order} is ${s.$(apart.differ.get(o.key)!)} in your sales and ${s.$(net(o))} in this file`).join('. ')}.{other.length > 5 ? ` So are ${other.length - 5} more.` : ''}</p><p>If this file is from another shop, say where these sold above, and on the sales from the first shop too. If there was a refund, type it on the sale yourself.</p></div>}
+          {apart.twins > 0 && <p className="note" style={{ margin: '12px 16px 0' }} data-testid="twins">{count(apart.twins, 'order has', 'orders have')} the same number, date and amount as a sale from another place. If it is the same shop, type its name as you did before, or {apart.twins === 1 ? 'it' : 'they'} will count twice.</p>}
           <p style={{ padding: '12px 16px' }} data-testid="sales-totals">Buyers paid <span className="num strong">{s.$(sums.paid)}</span>. Fees <span className="num strong">{s.$(sums.fee)}</span>.{anyPostage && <> Postage you pay <span className="num strong">{s.$(sums.postage)}</span>.</>}</p>
           <div className="scroll" tabIndex={0} role="region" aria-label="Orders to add"><table className="orders" data-testid="sales-preview"><thead><tr><th>Date</th><th>Order</th><th>Items</th><th className="right">Buyer paid</th><th className="right">Fee</th>{anyPostage && <th className="right">Postage you pay</th>}</tr></thead><tbody>
             {[...orders, ...repeats].slice(0, 6).map((o) => { const c = costOf(o); return <tr key={o.key}><td className="nowrap">{dayText(o.date)}</td><td className={o.order ? 'numbered' : undefined}>{o.order}{here?.has(o.key) && <> <span className="tag">Already here</span></>}</td><td className="wrap-any">{o.lines.map((l) => `${l.qty} x ${l.label.slice(0, 50)}`).join(', ')}{o.refund > 0 && <span className="quiet"> (refund {s.$(o.refund)})</span>}</td><td className="right num">{s.$(c.paid)}</td><td className="right num">{s.$(c.fee)}</td>{anyPostage && <td className="right num">{s.$(c.postagePaid)}</td>}</tr>; })}

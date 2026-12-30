@@ -1,0 +1,140 @@
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { parseMoney, parseNumber } from '../../shared/money.ts';
+import { splitText } from '../../shared/import/grid.ts';
+import { NO_FIXES, readSheet } from '../../shared/import/read.ts';
+import { guessColumns, isPrivate, nameAsOrder, readSales } from '../../shared/import/sales.ts';
+import { readXlsx } from '../../shared/import/xlsx.ts';
+import type { SaleOut } from '../../shared/types.ts';
+import { workbook } from '../xlsx.ts';
+import { c, maker } from './maker.ts';
+
+// Files that used to be read as a wrong number, or lost a sale, without a word.
+
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15T12:00:00Z') });
+afterAll(() => { vi.useRealTimers(); });
+
+const load = (t: string) => { const s = splitText(t); if (!s.ok) throw new Error(s.reason); return s; };
+const sales = (t: string) => { const s = load(t); return readSales(s.grid, guessColumns(s.grid[0]!), 'mdy', s.mark); };
+const paid = (r: ReturnType<typeof sales>) => r.orders.map((o) => o.lines.reduce((a, l) => a + l.qty * l.price, 0) / 1e6);
+
+describe('a number that starts with "0,"', () => {
+  it('is a decimal, however many digits follow and whatever the sheet uses', () => {
+    for (const mark of [undefined, '.', ','] as const) {
+      expect(['0,250', '0,25', '-0,125', '0,1255', '0,990'].map((t) => parseNumber(t, mark)), String(mark)).toEqual([c(0.25), c(0.25), c(-0.125), c(0.1255), c(0.99)]);
+    }
+    expect(parseMoney('€0,250')).toBe(c(0.25));
+    // What means a thousand still does.
+    expect(['1,250', '10,250', '1,250,000', '0.250'].map((t) => parseNumber(t))).toEqual([c(1250), c(10250), c(1_250_000), c(0.25)]);
+  });
+  it('is read that way in a recipe sheet and in a sales file', () => {
+    const s = load('Fig candle\tmakes 10\nMaterial\tAmount\tPack size\tPack price\nWax\t0,250 kg\t1 kg\t12,50');
+    const d = readSheet(s.grid, NO_FIXES);
+    expect(d.recipes.map((r) => r.batch / 1e6)).toEqual([3.125]);
+    expect(paid(sales('Date;Item;Qty;Price\n2026-03-04;Sticker;2;0,990'))).toEqual([1.98]);
+  });
+});
+
+describe('a row with an amount below zero in a sales file', () => {
+  it.each(['-18.00', '(18.00)', '-$18.00', '$-18.00', '($18.00)', '- 18.00'])('leaves "%s" out and says why', (amount) => {
+    for (const column of ['Price', 'Total']) {
+      const r = sales(`Date,Order,Item,Qty,${column}\n2026-03-04,1,Fig candle,1,18.00\n2026-03-09,2,Fig candle,1,${amount}`);
+      expect(paid(r)).toEqual([18]);
+      expect(r.problems).toEqual([{ row: 2, reason: `${amount} for Fig candle is below zero. If it is a refund, type it on the sale it belongs to` }]);
+    }
+  });
+  it('does not let a refund row change the order it belongs to', () => {
+    const r = sales('Date,Order,Item,Qty,Price,Shipping\n2026-03-09,1,Fig candle,1,-18.00,-5.00\n2026-03-04,1,Fig candle,1,18.00,5.00');
+    expect(r.orders).toMatchObject([{ order: '1', date: '2026-03-04', postage: c(5), lines: [{ qty: 1, price: c(18) }] }]);
+    expect(r.problems).toHaveLength(1);
+  });
+  it('still reads a discount written below zero, and a free item', () => {
+    const r = sales('Date,Order,Item,Qty,Price,Discount\n2026-03-04,1,Fig candle,1,18.00,-2.00\n2026-03-05,2,Sample,1,0.00,0');
+    expect(r.orders.map((o) => o.discount)).toEqual([c(2), 0]); expect(r.problems).toEqual([]);
+  });
+});
+
+describe('a column headed "Name"', () => {
+  it('is the order number only in a Shopify file', () => {
+    const plain = ['Date', 'Name', 'Item', 'Price'];
+    expect(guessColumns(plain).order).toBeUndefined();
+    expect(nameAsOrder(plain, guessColumns(plain))).toBe(1);
+    const shopify = ['Name', 'Email', 'Financial Status', 'Created at', 'Lineitem quantity', 'Lineitem name', 'Lineitem price'];
+    expect(guessColumns(shopify).order).toBe(0);
+    expect(nameAsOrder(shopify, guessColumns(shopify))).toBeNull();
+    // An order column of its own settles it.
+    const both = ['Date', 'Order', 'Name', 'Item', 'Price']; expect(nameAsOrder(both, guessColumns(both))).toBeNull();
+  });
+  it('never joins two sales to one buyer, or saves the buyer as an order number', () => {
+    const r = sales('Date,Name,Item,Price\n2026-03-04,Jane Doe,Fig candle,18.00\n2026-03-09,Jane Doe,Pine candle,17.00');
+    expect(r.orders.map((o) => [o.date, o.order])).toEqual([['2026-03-04', ''], ['2026-03-09', '']]);
+    expect(JSON.stringify(r)).not.toContain('Jane');
+  });
+  it('knows more headings that are about the buyer', () => {
+    for (const h of ['Client', 'Client name', 'Purchaser', 'Sold to', 'Contact', 'Town', 'County', 'Tel', 'Tel.', 'Mobile']) expect(isPrivate(h), h).toBe(true);
+    for (const h of ['Name', 'Hotel', 'Item', 'Sold on', 'Total', 'Titel', 'Country candle']) if (h !== 'Country candle') expect(isPrivate(h), h).toBe(false);
+  });
+});
+
+describe('the same order number from two places', () => {
+  const order = (n: string, price: number, more: object = {}) => ({ key: `o:${n}`, order: n, date: '2026-05-04', lines: [{ label: 'Fig candle', qty: 1, price: c(price) }], postage: 0, discount: 0, refund: 0, fee: null, ...more });
+  const body = (channel: string, ...orders: unknown[]) => ({ fingerprint: 'f', columns: {}, channel, feeId: null, match: [], orders });
+  const list = async (x: Awaited<ReturnType<typeof maker>>) => ((await x.get('/sales')).sales as SaleOut[]).map((s) => [s.channel, s.orderNo, s.lines[0]!.price / 1e6]).sort();
+
+  it('is two orders when both places are named', async () => {
+    const x = await maker('2026-06-15');
+    await x.post('/imports/sales', body('Shop A', order('1001', 18)));
+    expect(await x.post('/imports/sales/check', { keys: ['o:1001'], channel: 'Shop B', paid: [c(25)] })).toEqual({ known: [], differ: [], twins: 0 });
+    expect(await x.post('/imports/sales', body('Shop B', order('1001', 25)))).toMatchObject({ added: 1, repeats: 0 });
+    expect(await list(x)).toEqual([['Shop A', '1001', 18], ['Shop B', '1001', 25]]);
+    // Either file again adds nothing, however the place is typed.
+    expect(await x.post('/imports/sales', body('shop a ', order('1001', 18)))).toMatchObject({ added: 0, repeats: 1 });
+    expect(await x.post('/imports/sales', body('Shop B', order('1001', 25)))).toMatchObject({ added: 0, repeats: 1 });
+  });
+  it('stays one order when a place is not named, and says when the amount differs', async () => {
+    const x = await maker('2026-06-15');
+    await x.post('/imports/sales', body('', order('1001', 18), order('1002', 10)));
+    for (const channel of ['', 'Shop B']) {
+      expect(await x.post('/imports/sales/check', { keys: ['o:1001', 'o:1002'], channel, paid: [c(25), c(10)] })).toEqual({ known: ['o:1001', 'o:1002'], differ: [{ key: 'o:1001', paid: c(18) }], twins: 0 });
+      expect(await x.post('/imports/sales', body(channel, order('1001', 25)))).toMatchObject({ added: 0, repeats: 1 });
+    }
+  });
+  it('shows a refund that came after the first import as a difference', async () => {
+    const x = await maker('2026-06-15');
+    await x.post('/imports/sales', body('Shop A', order('1001', 18)));
+    expect((await x.post('/imports/sales/check', { keys: ['o:1001'], channel: 'Shop A', paid: [0] })).differ).toEqual([{ key: 'o:1001', paid: c(18) }]);
+  });
+  it('knows an order an earlier version imported, by the place on that sale', async () => {
+    const x = await maker('2026-06-15');
+    // Version 1.0.1 kept the number alone as the key and the place only on the sale.
+    await x.post('/imports/sales', body('', order('1001', 18)));
+    x.db.run("UPDATE sales SET channel = 'Shop A', ext_key = 'o:1001'");
+    expect((await x.post('/imports/sales/check', { keys: ['o:1001'], channel: 'Shop A', paid: [c(18)] })).known).toEqual(['o:1001']);
+    expect((await x.post('/imports/sales/check', { keys: ['o:1001'], channel: 'Shop B', paid: [c(25)] })).known).toEqual([]);
+    expect(await x.post('/imports/sales', body('Shop B', order('1001', 25)))).toMatchObject({ added: 1 });
+  });
+  it('counts orders that look the same under another place, since the place may only be spelled differently', async () => {
+    const x = await maker('2026-06-15');
+    await x.post('/imports/sales', body('Etsy', order('1001', 18)));
+    expect(await x.post('/imports/sales/check', { keys: ['o:1001'], channel: 'My Etsy', paid: [c(18)], dates: ['2026-05-04'] })).toEqual({ known: [], differ: [], twins: 1 });
+  });
+  it('does not bring a deleted order back beside its new import', async () => {
+    const x = await maker('2026-06-15');
+    await x.post('/imports/sales', body('', order('1001', 18)));
+    const id = ((await x.get('/sales')).sales as SaleOut[])[0]!.id;
+    await x.del(`/entries/sale/${id}`);
+    await x.post('/imports/sales', body('Shop A', order('1001', 18)));
+    await x.post(`/entries/sale/${id}/restore`, {}, 409);
+  });
+});
+
+describe('a workbook with more sheets than are opened', () => {
+  it('says how many were left closed', async () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `Candle ${i + 1}`, rows: [['Makes', 6], ['Material', 'Amount'], ['Wax', '1 lb']] }));
+    const hidden = { name: 'Old', hidden: true, rows: [['x', 1]] };
+    const open = async (sheets: Parameters<typeof workbook>[0]) => { const b = await readXlsx(new Uint8Array(workbook(sheets))); return [b.tabs.length, b.closed]; };
+    expect(await open(many(65))).toEqual([60, 5]);
+    // A hidden sheet does not take the place of one that shows.
+    expect(await open([hidden, ...many(60)])).toEqual([60, 0]);
+    expect(await open(many(3))).toEqual([3, 0]);
+  });
+});

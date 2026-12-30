@@ -20,6 +20,9 @@ export class Oops extends Error {
 }
 const missing = (what: string) => new Oops(404, 'missing', `That ${what} isn't here. It may have been deleted.`);
 
+/** Between an order's number and the place it sold, in the key an import leaves on a sale. */
+const PLACE = '\u001f';
+
 /** Works on one shop. An id from another shop, such as the sample, is simply not found. */
 export class Service {
   readonly db: Db;
@@ -348,9 +351,40 @@ export class Service {
     }
     return n;
   }
-  private hasOrder(key: string): boolean { return !!this.db.get('SELECT 1 AS x FROM sales WHERE shop_id = ? AND ext_key = ? AND deleted = 0', this.shopId, key); }
-  /** Which of these orders are already recorded, so a file can say so before it is saved. */
-  knownOrders(keys: string[]): string[] { return keys.filter((k) => this.hasOrder(k)); }
+  /** Every order an import brought in, by its number. Two shops can both have a 1001, so the place is part of which order it is. */
+  private ordersIn(): Map<string, { id: number; place: string }[]> {
+    const by = new Map<string, { id: number; place: string }[]>();
+    for (const r of this.db.all('SELECT id, ext_key, channel FROM sales WHERE shop_id = ? AND ext_key IS NOT NULL AND deleted = 0', this.shopId)) {
+      const [key = '', place] = (r.ext_key as string).split(PLACE); const list = by.get(key);
+      // A key without a place is from an earlier version, or from a file without one. The sale itself may name it.
+      const x = { id: r.id as number, place: place ?? nameKey(r.channel) }; if (list) list.push(x); else by.set(key, [x]);
+    }
+    return by;
+  }
+  /** The recorded order with this number, unless both name their place and the places differ. */
+  private sameOrder(by: ReturnType<Service['ordersIn']>, key: string, place: string) {
+    const list = by.get(key) ?? [];
+    return list.find((x) => x.place === place) ?? list.find((x) => !x.place || !place);
+  }
+  private buyerPaid(id: number): number {
+    const s = this.one('sales', id, 'sale');
+    return this.db.all('SELECT qty, price FROM sale_lines WHERE sale_id = ?', id).reduce((a, l) => a + l.qty * l.price, 0) + s.postage_charged - s.discount - s.refund;
+  }
+  /**
+   * Which of these orders are already recorded, so a file can say so before it is saved. `differ` are the ones recorded with another
+   * amount. `twins` counts the new ones that look exactly like an order from another place, whose name may only be spelled differently.
+   */
+  knownOrders(keys: string[], channel = '', paid: number[] = [], dates: string[] = []) {
+    const by = this.ordersIn(); const place = nameKey(channel);
+    const known: string[] = []; const differ: { key: string; paid: number }[] = []; let twins = 0;
+    keys.forEach((key, i) => {
+      const same = this.sameOrder(by, key, place);
+      if (!same) { if ((by.get(key) ?? []).some((x) => this.buyerPaid(x.id) === paid[i] && this.one('sales', x.id, 'sale').date === dates[i])) twins++; return; }
+      known.push(key);
+      if (paid[i] !== undefined) { const was = this.buyerPaid(same.id); if (was !== paid[i]) differ.push({ key, paid: was }); }
+    });
+    return { known, differ, twins };
+  }
   importSales(s: SalesImportIn, today: string) {
     this.checkFee(s.feeId);
     this.keepColumns(s.fingerprint, s.columns);
@@ -362,17 +396,19 @@ export class Service {
       this.db.run('INSERT INTO listing_names (shop_id, label_key, item_id) VALUES (?, ?, ?) ON CONFLICT (shop_id, label_key) DO UPDATE SET item_id = excluded.item_id', this.shopId, nameKey(m.label), m.itemId);
     }
     const importId = this.db.insert('imports', { shop_id: this.shopId, kind: 'sales', date: today, detail: '{}' });
-    const materials = this.materials();
+    const materials = this.materials(); const here = this.ordersIn(); const place = nameKey(s.channel);
     let added = 0; let repeats = 0;
     for (const id of new Set(s.orders.map((o) => o.feeId ?? null))) this.checkFee(id);
     for (const o of s.orders) {
-      if (this.hasOrder(o.key)) { repeats++; continue; }
-      this.addSale({
+      const key = o.key.replaceAll(PLACE, ' ');
+      if (this.sameOrder(here, key, place)) { repeats++; continue; }
+      const id = this.addSale({
         date: o.date, orderNo: o.order, channel: s.channel, note: '', postageCharged: o.postage, postagePaid: o.postagePaid ?? 0,
         discount: Math.min(o.discount, o.lines.reduce((a, l) => a + l.price * l.qty, 0) + o.postage),
         refund: Math.min(o.refund, Math.max(0, o.lines.reduce((a, l) => a + l.price * l.qty, 0) + o.postage - o.discount)),
         feeId: o.feeId === undefined ? s.feeId : o.feeId, fee: o.fee, lines: o.lines.map((l) => ({ itemId: to.get(nameKey(l.label)) ?? null, label: l.label, qty: l.qty, price: l.price })),
-      }, { ext_key: o.key, import_id: importId }, materials);
+      }, { ext_key: place ? `${key}${PLACE}${place}` : key, import_id: importId }, materials);
+      here.set(key, [...here.get(key) ?? [], { id, place }]);
       added++;
     }
     this.db.run('UPDATE imports SET detail = ? WHERE id = ?', JSON.stringify({ added, repeats }), importId);
@@ -412,7 +448,8 @@ export class Service {
     const table = { purchase: 'purchases', batch: 'batches', sale: 'sales', move: 'moves' }[kind];
     const row = this.one(table, id, 'entry');
     this.openYear(row.date);
-    if (!deleted && kind === 'sale' && row.ext_key && this.db.get('SELECT 1 AS x FROM sales WHERE shop_id = ? AND ext_key = ? AND deleted = 0 AND id <> ?', this.shopId, row.ext_key, id)) {
+    const [key = '', place] = String(row.ext_key ?? '').split(PLACE);
+    if (!deleted && row.deleted && kind === 'sale' && row.ext_key && this.sameOrder(this.ordersIn(), key, place ?? nameKey(row.channel))) {
       throw new Oops(409, 'exists', 'That order has been imported again since, so there is nothing to bring back.');
     }
     this.db.run(`UPDATE ${table} SET deleted = ? WHERE id = ?`, deleted ? 1 : 0, id);

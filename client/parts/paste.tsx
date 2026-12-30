@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { splitText, MAX_BYTES } from '../../shared/import/grid.ts';
-import { isZip, readXlsx, tabsText, type Tab } from '../../shared/import/xlsx.ts';
+import { isZip, readXlsx, tabsText, type Book, type Tab } from '../../shared/import/xlsx.ts';
 import { count } from './ui.tsx';
 
 export const PASTE_KEY = 'bt-paste';
 /** A workbook can carry pictures, so it may be larger than the text in it. */
 const MAX_WORKBOOK = 15_000_000;
 /** The text of a file, or the sheets of a workbook. Files saved by older spreadsheets are not always UTF-8, so those are read a second way. */
-async function readFile(file: File): Promise<string | Tab[]> {
+async function readFile(file: File): Promise<string | Book> {
   if (file.size > MAX_WORKBOOK) throw new Error('That file is over 15 MB. Copy the cells you need and paste them instead.');
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (isZip(bytes)) return readXlsx(bytes);
@@ -19,7 +19,7 @@ async function readFile(file: File): Promise<string | Tab[]> {
 export function PasteBox({ start = '', error, onText, label = 'Paste cells from your spreadsheet', action = 'Read my sheet', oneSheet = false, secondary }: { start?: string; error?: string | undefined; onText: (text: string) => void; label?: string; action?: string; /** Only one sheet of a workbook can be read at a time. */ oneSheet?: boolean; secondary?: ReactNode }) {
   const [text, setText] = useState(start);
   const [problem, setProblem] = useState(error ?? '');
-  const [tabs, setTabs] = useState<{ list: Tab[]; on: number[] } | null>(null);
+  const [tabs, setTabs] = useState<{ list: Tab[]; closed: number; on: number[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null); const pick = useRef<HTMLFieldSetElement>(null);
   useEffect(() => { if (error) setProblem(error); }, [error]);
@@ -34,8 +34,8 @@ export function PasteBox({ start = '', error, onText, label = 'Paste cells from 
     try {
       const r = await readFile(f);
       if (typeof r === 'string') useText(r);
-      else if (r.length === 1) useText(tabsText(r));
-      else { setTabs({ list: r, on: oneSheet ? [0] : r.map((_, i) => i) }); setTimeout(() => pick.current?.focus(), 0); }
+      else if (r.tabs.length === 1 && !r.closed) useText(tabsText(r.tabs));
+      else { setTabs({ list: r.tabs, closed: r.closed, on: oneSheet ? [0] : r.tabs.map((_, i) => i) }); setTimeout(() => pick.current?.focus(), 0); }
     } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
   };
   const id = `paste-${label.length}`;
@@ -55,7 +55,8 @@ export function PasteBox({ start = '', error, onText, label = 'Paste cells from 
       </div>
       {tabs && (
         <fieldset className="note stack-s" ref={pick} tabIndex={-1} data-testid="tabs"><legend className="sr">Sheets in that file</legend>
-          <p className="strong">That file has {tabs.list.length} sheets. {oneSheet ? 'Which one has your sales?' : 'Which ones have recipes or prices?'}</p>
+          <p className="strong">That file has {count(tabs.list.length + tabs.closed, 'sheet')}. {oneSheet ? 'Which one has your sales?' : 'Which ones have recipes or prices?'}</p>
+          {tabs.closed > 0 && <p>Only the first {tabs.list.length} are shown here. For the other {tabs.closed}, copy their cells and paste them, or save them as a file of their own.</p>}
           {tabs.list.map((t, i) => <label className="check" key={i}><input type={oneSheet ? 'radio' : 'checkbox'} name={`${id}-tab`} checked={tabs.on.includes(i)} onChange={(e) => setTabs({ ...tabs, on: oneSheet ? [i] : e.target.checked ? [...tabs.on, i].sort((a, b) => a - b) : tabs.on.filter((x) => x !== i) })} /><span className="wrap-any">{t.name} <span className="small quiet">{count(t.rows.length, 'row')}</span></span></label>)}
           <div><button type="button" className="btn" disabled={!tabs.on.length} onClick={() => useText(tabsText(tabs.on.map((i) => tabs.list[i]!)))}>{tabs.on.length === 1 ? 'Read this sheet' : `Read these ${tabs.on.length} sheets`}</button></div>
         </fieldset>)}
