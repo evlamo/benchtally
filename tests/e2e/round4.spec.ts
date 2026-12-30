@@ -117,7 +117,7 @@ test('F5: a cost that is not all there is never shown as the whole', async ({ pa
   await expect(page.getByTestId('live-cost')).toHaveText('Not finished'); // no amount yet
   await line.getByLabel('Unit').selectOption('tbsp'); await line.getByLabel('Amount').fill('2');
   const tape = page.getByTestId('tape').first(); const row = (name: RegExp) => tape.getByRole('row', { name });
-  await expect(page.getByTestId('live-cost')).toHaveText('Not finished'); await expect(row(/^Materials/)).toContainText('Part missing'); await expect(row(/^Kept/)).toContainText('Not finished'); await expect(row(/^Kept/)).not.toContainText('%'); await expect(page.getByText('A material or an amount still has no cost.')).toBeVisible(); await expect(page.getByRole('region', { name: 'Costs so far' })).not.toContainText('Materials$0.00');
+  await expect(page.getByTestId('live-cost')).toHaveText('Not finished'); await expect(row(/^Materials/)).toContainText('Part missing'); await expect(row(/^Kept/)).toContainText('Not finished'); await expect(row(/^Kept/)).not.toContainText('%'); await expect(page.getByText('A material or an amount still has no cost.')).toBeVisible(); await expect(page.getByRole('region', { name: 'Materials for each' })).not.toContainText('Materials$0.00');
   await axe(page, 'unfinished editor'); await noSideScroll(page, 'unfinished editor');
 
   await page.getByRole('button', { name: 'Save recipe' }).click(); await expect(page.getByText('One sold at $9.00')).toBeVisible();

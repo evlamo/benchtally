@@ -37,11 +37,11 @@ test('S28, S29: four totals give the year, it can be printed, downloaded and loc
 });
 
 test('S28: recorded purchases plus a typed total warns about counting twice', async ({ page }) => {
-  await guest(page);
+  await guest(page); expect((await call(page, 'PATCH', '/shop', { recordsStart: `${YEAR}-01-01` })).status).toBe(200); // an older purchase would be asked about
   const { body } = await call(page, 'POST', '/materials', { name: 'Wax', unit: 'lb' });
   await page.goto(`/records?year=${YEAR}`);
   await catchUp(page, { 'Stock at the start': '0', 'Everything bought': '100', 'Stock at the end': '20' });
-  await call(page, 'POST', '/purchases', { date: `${YEAR}-06-01`, supplier: '', delivery: 0, note: '', lines: [{ itemId: body.id, packs: 1_000_000, size: 1_000_000, unit: 'lb', cost: 9_000_000 }] });
+  expect((await call(page, 'POST', '/purchases', { date: `${YEAR}-06-01`, supplier: '', delivery: 0, note: '', lines: [{ itemId: body.id, packs: 1_000_000, size: 1_000_000, unit: 'lb', cost: 9_000_000 }] })).status).toBeLessThan(300);
   await page.reload();
   await expect(page.getByTestId('checklist')).toContainText('They may be counted twice.');
   await expect(page.locator('#catch-up')).toContainText('the same purchase may be counted twice');

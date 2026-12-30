@@ -366,6 +366,7 @@ dialog { scroll-padding: 76px 0 92px; }
 .question { padding: 16px; border-bottom: 1px solid var(--rule); display: grid; gap: 12px; }
 .question:last-child { border-bottom: 0; }
 @media (max-width: 359px) { .question th, .question td { padding-inline: 3px; } }
+@media (max-width: 359px) { [aria-labelledby='lines-h'] :is(th, td) + :is(th, td) { padding-left: 3px; } [aria-labelledby='lines-h'] :is(th, td):not(:last-child) { padding-right: 3px; } }
 .question th:first-child, .question td:first-child { padding-left: 0; }
 .question th:last-child, .question td:last-child { padding-right: 0; }
 .appear { animation: appear 320ms var(--ease) backwards; }

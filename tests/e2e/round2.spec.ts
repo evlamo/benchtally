@@ -71,7 +71,8 @@ test('F2: a count in a locked year is refused on the review, before saving', asy
   await recipes(page, ['Fig candle']);
   const last = Number(await year(page)) - 1;
   const wax = (await call(page, 'GET', '/state')).body.items.find((i: { name: string }) => i.name === 'Soy wax').id;
-  await call(page, 'POST', '/counts', { date: `${last}-12-31`, lines: [{ itemId: wax, qty: 1_000_000_000 }] });
+  expect((await call(page, 'PATCH', '/shop', { recordsStart: `${last}-01-01` })).status).toBe(200); // an older count would be asked about
+  expect((await call(page, 'POST', '/counts', { date: `${last}-12-31`, lines: [{ itemId: wax, qty: 1_000_000_000 }] })).status).toBeLessThan(300);
   expect((await call(page, 'POST', `/records/${last}/lock`)).status).toBe(200);
   await page.goto('/count');
   await page.getByLabel('Counted on').fill(`${last}-12-30`);
@@ -195,6 +196,7 @@ test('F7: a product sold but never made is named below zero everywhere', async (
   await call(page, 'PATCH', '/shop', { autoMake: false });
   const { recipes: [r] } = (await call(page, 'GET', '/state')).body;
   const last = Number(await year(page)) - 1;
+  expect((await call(page, 'PATCH', '/shop', { recordsStart: `${last}-01-01` })).status).toBe(200); // an older sale would be asked about
   await call(page, 'POST', '/sales', { date: `${last}-07-01`, orderNo: '', channel: '', note: '', postageCharged: 0, postagePaid: 0, discount: 0, refund: 0, feeId: null, fee: null, lines: [{ itemId: r.productId, label: '', qty: 2, price: 18_000_000 }] });
   await call(page, 'POST', `/records/${last}/lump`, { kind: 'opening', value: 0 });
   await page.goto('/bench');
