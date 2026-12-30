@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { CURRENCIES, mulDiv, plain, type Currency } from '../../shared/money.ts';
 import type { FeeSet } from '../../shared/types.ts';
-import { api, ApiFail, download, giveFile, today } from '../api.ts';
-import { backup } from '../desk.ts';
+import { api, ApiFail, download, downloadBackup, today } from '../api.ts';
 import { forgetTyping, lastBackup, markBackup } from '../drafts.ts';
 import { OpenBackup } from '../parts/backup.tsx';
 import { Page } from '../parts/shell.tsx';
@@ -98,17 +97,12 @@ const FILES = [['recipes', 'Recipes'], ['materials', 'Materials'], ['stock', 'Sh
 function Data() {
   const s = useShop();
   const save = useSave();
-  const [last, setLast] = useState(lastBackup);
-  const keep = () => save.run(async () => {
-    const image = await backup();
-    if (!image) return;
-    giveFile(`benchtally-backup-${today()}.db`, image, 'application/vnd.sqlite3');
-    markBackup(); setLast(today());
-  });
+  const [last, setLast] = useState(() => lastBackup(s.shop.mark));
+  const keep = () => save.run(async () => { await downloadBackup(); markBackup(s.shop.mark); setLast(today()); });
   const file = (path: string) => save.run(() => download(path));
   return (
     <section className="sheet stack" id="data" aria-labelledby="data-h" style={{ scrollMarginTop: 16 }}><h2 id="data-h">Your data</h2>
-      <p>Your shop is kept in this browser, on this computer. Clearing the browser's data erases it, so save a backup now and then.</p>
+      <p>Your shop is kept in this browser, on this device. Clearing the browser's data erases it, so save a backup now and then.</p>
       <div className="row"><button type="button" className="btn plain" disabled={save.busy} onClick={keep}>Save a backup</button><OpenBackup /></div>
       {!s.shop.sample && <p className="small quiet">{last ? `Last backup: ${dayText(last)}.` : 'No backup saved yet.'}</p>}
       <h3>Download as files</h3>
@@ -130,7 +124,7 @@ function DeletePart() {
     if (typed.trim() !== s.shop.name) { save.setError(new ApiFail('name', `Type ${s.shop.name} exactly as shown.`, 'name')); return; }
     void save.run(async () => {
       await api.send('POST', '/shop/delete', { name: typed });
-      forgetTyping();
+      forgetTyping(s.shop.mark);
       await go('/start'); await s.refresh();
       toast('Everything in your shop is gone.');
     });

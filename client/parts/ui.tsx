@@ -1,8 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { CURRENCIES, parseMoney, parseNumber, plain, type Currency } from '../../shared/money.ts';
 import { UNITS, unitsOf, type Dim } from '../../shared/units.ts';
-import { ApiFail, newKey } from '../api.ts';
+import { ApiFail, isGone, newKey } from '../api.ts';
+import { showing } from '../desk.ts';
+import { useStore } from '../store.tsx';
 
 export function Mark({ size = 28 }: { size?: number }) {
   return (
@@ -187,33 +189,36 @@ export function MathButton({ title, steps, intro, text = 'Show the math' }: { ti
 
 // Confirmations
 
-interface ToastItem { id: number; text: ReactNode; action?: { label: string; run: () => void } }
-const ToastCtx = createContext<(text: ReactNode, action?: ToastItem['action']) => void>(() => {});
-export const useToast = () => useContext(ToastCtx);
+/** `path` and `shop` are where it was said. Anywhere else it is not shown, and what it offers to undo cannot be pressed. */
+interface Message { id: number; text: ReactNode; action?: { label: string; run: () => void } | undefined; path: string; shop: string | undefined }
+const SayCtx = createContext<(text: ReactNode, action?: Message['action']) => void>(() => {});
+const SaidCtx = createContext<{ message: Message | null; drop: () => void }>({ message: null, drop: () => {} });
+/** Says that something is done, on this page only and for a few seconds. Go to another page first, then say it. */
+export const useToast = () => useContext(SayCtx);
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [list, setList] = useState<ToastItem[]>([]);
-  const drop = useCallback((id: number) => setList((l) => l.filter((t) => t.id !== id)), []);
-  const add = useCallback((text: ReactNode, action?: ToastItem['action']) => {
-    const id = Date.now() + Math.random();
-    // The same message again takes the place of the first. One with an action stays, since each undoes its own thing.
-    setList((l) => [...l.filter((t) => t.action || t.text !== text).slice(-1), { id, text, ...(action ? { action } : {}) }]);
-    setTimeout(() => drop(id), action ? 14000 : 7000);
-  }, [drop]);
+  const [last, setLast] = useState<Message | null>(null);
+  useLocation(); useStore(); // drawn again when the page or the shop changes
+  const drop = useCallback(() => setLast(null), []);
+  const say = useCallback((text: ReactNode, action?: Message['action']) => setLast({ id: Math.random(), text, action, path: location.pathname, shop: showing() }), []);
+  useEffect(() => {
+    if (!last) return;
+    const t = setTimeout(drop, last.action ? 14_000 : 7_000);
+    return () => clearTimeout(t);
+  }, [last, drop]);
+  const message = last && last.path === location.pathname && last.shop === showing() ? last : null;
+  return <SayCtx.Provider value={say}><SaidCtx.Provider value={{ message, drop }}>{children}</SaidCtx.Provider></SayCtx.Provider>;
+}
+/** The place where the last message is read. It has room of its own, so it never lies over a button or a number. */
+export function Said() {
+  const { message, drop } = useContext(SaidCtx);
   return (
-    <ToastCtx.Provider value={add}>
-      {children}
-      <div className="toasts" role="status" aria-live="polite">
-        {list.map((t) => (
-          <div className="toast" key={t.id}>
-            <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><path d="M5 21V4M11 21V4M17 21V4" stroke="#FFD02E" strokeWidth="3" fill="none" /></svg>
-            <div className="grow">{t.text}</div>
-            {t.action && <button type="button" className="link" onClick={() => { t.action!.run(); drop(t.id); }}>{t.action.label}</button>}
-            <button type="button" className="iconbtn" aria-label="Dismiss" onClick={() => drop(t.id)}><Cross /></button>
-          </div>))}
-      </div>
-    </ToastCtx.Provider>
+    <div className="said" role="status">
+      {message && <p key={message.id}>{message.text}{message.action && <> <button type="button" className="link" onClick={() => { message.action!.run(); drop(); }}>{message.action.label}</button></>}</p>}
+    </div>
   );
 }
+const WIDE = '(min-width: 1024px)';
+export const useWide = (): boolean => useSyncExternalStore((fn) => { const m = matchMedia(WIDE); m.addEventListener('change', fn); return () => m.removeEventListener('change', fn); }, () => matchMedia(WIDE).matches);
 
 /** Runs one save at a time, keeps the same one-time key until it works, and turns a failure into a sentence. */
 export function useSave() {
@@ -234,7 +239,12 @@ export function useSave() {
 export function SaveError({ error }: { error: ApiFail | null }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) ref.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
-  return <div role="alert" className="alert" ref={ref}>{error && <p className="note bad">{error.message}</p>}</div>;
+  return <div role="alert" className="alert" ref={ref}>{error && (isGone(error) ? <div className="note stack-s"><p>{error.message}</p><div><MoveOn /></div></div> : <p className="note bad">{error.message}</p>)}</div>;
+}
+/** The way on from a shop that was replaced, deleted or closed in another tab. */
+export function MoveOn() {
+  const { gone, moveOn } = useStore();
+  return <button type="button" className="btn plain small" onClick={() => void moveOn()}>{gone?.code === 'no_shop' ? 'Go to the first page' : 'Show my shop'}</button>;
 }
 
 export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {

@@ -1,5 +1,5 @@
 import type { Effect, SaleOut } from '../shared/types.ts';
-import { ask } from './desk.ts';
+import { ask, backup } from './desk.ts';
 
 export class ApiFail extends Error {
   readonly code: string;
@@ -24,11 +24,22 @@ async function call<T>(method: string, path: string, body?: unknown, key?: strin
     throw new ApiFail('storage', method === 'GET' ? "Your records can't be read from this browser right now. Reload the page. In a private window, storage may be off." : "That didn't save. This browser may be out of space, or storage is off. Your numbers are still here. Try again.");
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok || data === null) {
-    const e = data?.error;
-    throw new ApiFail(e?.code ?? 'fault', e?.message ?? "That didn't save. Your numbers are still here. Try again.", e?.field);
-  }
+  if (!res.ok || data === null) throw failure(data?.error, method === 'GET' ? '' : ` Nothing was saved.${typed(body) ? ' What you typed is still here.' : ''}`);
   return data as T;
+}
+const typed = (body: unknown): boolean => typeof body === 'object' && body !== null && Object.keys(body).length > 0;
+
+let tell: (e: ApiFail) => void = () => {};
+/** The one that hears when a request was for a shop that is no longer here. */
+export const onGone = (fn: typeof tell): void => { tell = fn; };
+/** The shop this tab shows was replaced, deleted or closed in another one. */
+export const isGone = (e: ApiFail): boolean => e.code === 'other_shop' || e.code === 'no_shop';
+
+function failure(e: { code: string; message: string; field?: string } | undefined, after = ''): ApiFail {
+  const fail = new ApiFail(e?.code ?? 'fault', e?.message ?? "That didn't save. Your numbers are still here. Try again.", e?.field);
+  if (!isGone(fail)) return fail;
+  tell(fail);
+  return new ApiFail(fail.code, fail.message + after);
 }
 
 export const api = {
@@ -49,8 +60,14 @@ export function giveFile(name: string, parts: BlobPart, type: string): void {
 /** Works out one of the files under /export and saves it. */
 export async function download(path: string): Promise<void> {
   const res = await ask(`/export/${path}${path.includes('?') ? '&' : '?'}today=${today()}`);
-  if (!res.ok) throw new ApiFail('file', "That file couldn't be made. Try again.");
+  if (!res.ok) { const e = (await res.json().catch(() => null))?.error; throw res.status === 409 ? failure(e) : new ApiFail('file', "That file couldn't be made. Try again."); }
   giveFile(/filename="(.+?)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'benchtally.csv', await res.blob(), res.headers.get('content-type') ?? 'text/csv');
+}
+/** Saves everything as one file. */
+export async function downloadBackup(): Promise<void> {
+  const out = await backup();
+  if (out instanceof Response) throw failure((await out.json()).error);
+  giveFile(`benchtally-backup-${today()}.db`, out, 'application/vnd.sqlite3');
 }
 
 // The same way in that the pages use, for the browser tests and for anyone who wants to script their own shop.

@@ -35,17 +35,18 @@ export const changedIn = (from: Form, to: Form): (keyof Form)[] => {
   return (Object.keys(b) as (keyof Form)[]).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
 };
 
-const prefix = (shop: number) => `bt-recipe-${shop}-`;
+/** `shop` is the mark of a shop everywhere below: a number could belong to another shop later. */
+const prefix = (shop: string) => `bt-recipe-${shop}-`;
 const read = (key: string): Kept | null => {
   try { const k = JSON.parse(localStorage.getItem(key) ?? 'null') as Kept | null; return k && Array.isArray(k.form?.lines) ? k : null; } catch { return null; }
 };
-export const dropDraft = (shop: number, slot: Slot): void => { try { localStorage.removeItem(prefix(shop) + slot); } catch { /* storage is off */ } };
-export function keepDraft(shop: number, slot: Slot, form: Form, base: string, mark?: string): void {
+export const dropDraft = (shop: string, slot: Slot): void => { try { localStorage.removeItem(prefix(shop) + slot); } catch { /* storage is off */ } };
+export function keepDraft(shop: string, slot: Slot, form: Form, base: string, mark?: string): void {
   if (textOf(form) === base) { dropDraft(shop, slot); return; }
   try { localStorage.setItem(prefix(shop) + slot, JSON.stringify({ form, base, mark })); } catch { /* storage is full or off */ }
 }
 export function findDraft(s: Known, slot: Slot): Kept | null {
-  const kept = read(prefix(s.shop.id) + slot);
+  const kept = read(prefix(s.shop.mark) + slot);
   if (!kept) return null;
   const materials = s.items.filter((i) => i.kind === 'material' && !i.archived);
   const lines = kept.form.lines.map((l) => {
@@ -57,17 +58,17 @@ export function findDraft(s: Known, slot: Slot): Kept | null {
   return { base: kept.base, mark: kept.mark, form: { ...kept.form, lines } };
 }
 /** New recipes and copies that were started and never saved. */
-export function openDrafts(shop: number): { slot: Slot; name: string }[] {
+export function openDrafts(shop: string): { slot: Slot; name: string }[] {
   try {
     return Object.keys(localStorage).filter((k) => k.startsWith(`${prefix(shop)}new`) || k.startsWith(`${prefix(shop)}copy-`))
       .flatMap((k) => { const d = read(k); return d ? [{ slot: k.slice(prefix(shop).length) as Slot, name: d.form.name.trim() }] : []; });
   } catch { return []; }
 }
 
-/** Shops can reuse a number once another is gone, so anything half typed goes with the shop it was for. */
-export function forgetTyping(): void {
-  try { for (const k of Object.keys(localStorage)) if (k.startsWith('bt-')) localStorage.removeItem(k); } catch { /* storage is off */ }
+/** Anything half typed, and the day of the last backup, goes with the shop it was for. */
+export function forgetTyping(mark: string | undefined): void {
+  try { for (const k of Object.keys(localStorage)) if (mark && k.startsWith('bt-') && k.includes(mark)) localStorage.removeItem(k); } catch { /* storage is off */ }
 }
-const BACKUP = 'bt-backup';
-export const lastBackup = (): string | null => { try { return localStorage.getItem(BACKUP); } catch { return null; } };
-export const markBackup = (): void => { try { localStorage.setItem(BACKUP, today()); } catch { /* storage is off */ } };
+const backupKey = (mark: string) => `bt-backup-${mark}`;
+export const lastBackup = (mark: string): string | null => { try { return localStorage.getItem(backupKey(mark)); } catch { return null; } };
+export const markBackup = (mark: string): void => { try { localStorage.setItem(backupKey(mark), today()); } catch { /* storage is off */ } };

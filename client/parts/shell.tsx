@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { api } from '../api.ts';
+import { forgetTyping } from '../drafts.ts';
 import { ShopProvider, useShop, useStore } from '../store.tsx';
 import { RecordProvider, useRecord } from './record.tsx';
-import { LoadError, LoadingPage, Mark, useSave, useTitle } from './ui.tsx';
+import { LoadError, LoadingPage, Mark, MoveOn, Said, useSave, useTitle, useWide } from './ui.tsx';
 
 const NAV = [['/bench', 'Bench'], ['/recipes', 'Recipes'], ['/shelf', 'Shelf'], ['/sales', 'Sales'], ['/history', 'History'], ['/records', 'Year-end records']] as const;
 
@@ -28,12 +29,18 @@ export function Page({ title, actions, children, record = true }: { title: strin
 }
 
 function SampleStrip() {
-  const { mine } = useShop();
+  const { mine, shop } = useShop();
   const { refresh } = useStore();
   const go = useNavigate();
   const save = useSave();
-  const clear = () => save.run(async () => { await api.send('POST', '/sample/clear'); const mine = await refresh(); await go(mine ? '/bench' : '/start'); });
+  const clear = () => save.run(async () => { await api.send('POST', '/sample/clear'); forgetTyping(shop.mark); await go('/bench'); await refresh(); });
   return <aside className="strip" aria-label="Sample shop"><span>Sample shop. Everything here is made up.</span><button type="button" className="link" disabled={save.busy} onClick={clear}>{mine ? 'Back to my shop' : 'Start my own shop'}</button></aside>;
+}
+
+/** Another tab replaced, deleted or closed the shop on this page. What is on the page stays until the maker moves on. */
+function GoneStrip() {
+  const { gone } = useStore();
+  return gone && <section className="strip" aria-label="Shop changed"><span>{gone.message}</span><MoveOn /></section>;
 }
 
 function ShopMenu() {
@@ -63,6 +70,8 @@ function Frame({ children }: { children: ReactNode }) {
   const s = useShop();
   const loc = useLocation();
   const open = useRecord();
+  const { gone } = useStore();
+  const wide = useWide();
   const [title, setTitle] = useState('');
   const first = useRef(true);
   useEffect(() => {
@@ -74,11 +83,12 @@ function Frame({ children }: { children: ReactNode }) {
     <TitleCtx.Provider value={setTitle}>
       <a href="#main" className="sr">Skip to the page</a>
       <div className="app">
-        {s.shop.sample ? <SampleStrip /> : <span hidden />}
-        <header className="topbar mat"><Link to="/bench" aria-label="Benchtally, go to Bench" className="logo"><Mark size={24} /></Link><h1 className={title.length > 28 ? 'long' : undefined}>{title}</h1><ShopMenu /></header>
+        {gone ? <GoneStrip /> : s.shop.sample ? <SampleStrip /> : <span hidden />}
+        <header className="topbar mat"><Link to="/bench" aria-label="Benchtally, go to Bench" className="logo"><Mark size={24} /></Link><div className="titlebox"><h1 className={title.length > 28 ? 'long' : undefined}>{title}</h1>{!wide && <Said />}</div><ShopMenu /></header>
         <header className="rail mat">
           <Link to="/bench" className="logo"><Mark />Benchtally</Link>
           <nav aria-label="Main">{NAV.map(([to, name]) => <NavLink key={to} to={to}>{name}</NavLink>)}</nav>
+          {wide && <Said />}
           <div className="foot">
             <NavLink to="/settings">Settings</NavLink>
           </div>
@@ -101,5 +111,6 @@ export function Inner({ children }: { children: ReactNode }) {
   useEffect(() => { if (load.status === 'none') void go('/start', { replace: true }); }, [load.status, go]);
   if (load.status === 'error') return <main className="pub narrow stack"><Link to="/" className="logo">Benchtally</Link><LoadError message={load.message} retry={() => void refresh()} /></main>;
   if (load.status !== 'ready') return <LoadingPage />;
-  return <ShopProvider state={load.state}><RecordProvider><Frame>{children}</Frame></RecordProvider></ShopProvider>;
+  // A form that was open for one shop never stays open for another.
+  return <ShopProvider key={load.state.shop.mark} state={load.state}><RecordProvider><Frame>{children}</Frame></RecordProvider></ShopProvider>;
 }

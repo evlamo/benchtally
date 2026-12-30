@@ -1,14 +1,18 @@
 import { M } from '../shared/money.ts';
 import { nameKey } from '../shared/import/names.ts';
-import { Db, isDatabase, NotOurs, type Row, type Value } from './db.ts';
+import { Db, isDatabase, newMark, NotOurs, type Row, type Value } from './db.ts';
 import { load } from './ledger.ts';
 import { Service } from './service.ts';
 
 export interface Found { id: number; name: string; recipes: number; sales: number }
 export interface Opened { db: Db; shops: Found[]; /** Sales whose cost could not be brought back exactly. */ changed: number }
 
-const COUNTS = `SELECT s.id, s.name, (SELECT COUNT(*) FROM recipes r WHERE r.shop_id = s.id AND r.deleted = 0) AS recipes,
-  (SELECT COUNT(*) FROM sales x WHERE x.shop_id = s.id AND x.deleted = 0) AS sales, (SELECT COUNT(*) FROM items i WHERE i.shop_id = s.id) + (SELECT COUNT(*) FROM lumps l WHERE l.shop_id = s.id) AS held
+/** The shop a backup would take the place of. */
+export interface Own { mark: string; version: number; name: string; recipes: number; sales: number }
+
+const HELD = `s.name, (SELECT COUNT(*) FROM recipes r WHERE r.shop_id = s.id AND r.deleted = 0) AS recipes,
+  (SELECT COUNT(*) FROM sales x WHERE x.shop_id = s.id AND x.deleted = 0) AS sales`;
+const COUNTS = `SELECT s.id, ${HELD}, (SELECT COUNT(*) FROM items i WHERE i.shop_id = s.id) + (SELECT COUNT(*) FROM lumps l WHERE l.shop_id = s.id) AS held
   FROM shops s WHERE s.sample = 0 ORDER BY sales DESC, recipes DESC, s.id`;
 
 const BAD = "That file isn't a Benchtally backup, or it is damaged. Nothing was changed.";
@@ -31,10 +35,15 @@ function openDatabase(bytes: Uint8Array): Opened {
   } catch (e) { db.close(); throw e instanceof NotOurs ? e : new NotOurs(BAD); }
 }
 
-/** Leaves only the shop that was picked. A file from the old server can hold several. */
+/** The maker's own shop as it is saved now, or null. `version` goes up with every change, so two of these are only equal when nothing happened between them. */
+export function ownNow(db: Db): Own | null {
+  return (db.get(`SELECT s.mark, s.version, ${HELD} FROM shops s WHERE s.sample = 0 ORDER BY s.id LIMIT 1`) as Own | undefined) ?? null;
+}
+
+/** Leaves only the shop that was picked, as a shop of its own. A file from the old server can hold several. */
 export function keepShop(db: Db, id: number): void {
   if (!db.get('SELECT 1 AS x FROM shops WHERE id = ? AND sample = 0', id)) throw new NotOurs(BAD);
-  db.tx(() => { db.run('DELETE FROM shops WHERE id <> ?', id); db.run('DELETE FROM idem_keys'); });
+  db.tx(() => { db.run('DELETE FROM shops WHERE id <> ?', id); db.run('DELETE FROM idem_keys'); db.run('UPDATE shops SET mark = ?', newMark()); });
   db.raw.exec('VACUUM');
 }
 
@@ -52,7 +61,7 @@ function openJson(bytes: Uint8Array): Opened {
   try {
     db.tx(() => {
       const s = d.shop;
-      db.insert('shops', { id: 1, name: String(s.name), currency: s.currency, units: s.units, hourly: s.hourly, auto_make: s.autoMake === false ? 0 : 1, records_start: s.recordsStart, created: Date.now() });
+      db.insert('shops', { id: 1, mark: newMark(), name: String(s.name), currency: s.currency, units: s.units, hourly: s.hourly, auto_make: s.autoMake === false ? 0 : 1, records_start: s.recordsStart, created: Date.now() });
       for (const i of list('items')) put('items', { id: i.id, kind: i.kind, name: i.name, name_key: i.archived ? `${nameKey(i.name)} #${i.id}` : nameKey(i.name), dim: i.dim, unit: i.unit, low_at: i.lowAt, dens_w: i.density?.weight ?? null, dens_v: i.density?.volume ?? null, archived: i.archived ? 1 : 0 });
       for (const f of list('fees')) put('fee_sets', { id: f.id, name: f.name, pct: f.pct, per_order: f.per_order, per_item: f.per_item, is_default: f.is_default });
       for (const r of list('recipes')) {

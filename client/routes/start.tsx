@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { OpenBackup } from '../parts/backup.tsx';
 import { PubFoot, PubHead, useEnter } from '../parts/pub.tsx';
-import { count, LoadingPage, SaveError, useTitle } from '../parts/ui.tsx';
+import { count, LoadingPage, Said, SaveError, useTitle } from '../parts/ui.tsx';
 import { useStore } from '../store.tsx';
 import { PasteBox } from '../parts/paste.tsx';
 
@@ -29,7 +29,7 @@ export function Start() {
         <div className="stack-s"><h1>Know what every product really pays you</h1><p className="measure">Paste your recipe spreadsheet, even a messy one. You check everything before it is saved. It all stays in this browser.</p>
           {mine > 0 && <p><Link to="/bench">Go back to my shop</Link>, with {count(mine, 'recipe')}.</p>}</div>
         <section className="sheet"><PasteBox onText={enter.paste} /></section>
-        <SaveError error={enter.save.error} />
+        <SaveError error={enter.save.error} /><Said />
         <ul className="rows sheet flush ways">
           <li><button type="button" className="rowlink" disabled={enter.save.busy} onClick={enter.sample}><span className="name">Look around a sample shop</span><span className="small quiet">Five made-up products, three months of made-up sales</span></button></li>
           <li><button type="button" className="rowlink" disabled={enter.save.busy} onClick={() => enter.to('/recipes/new')}><span className="name">Type one recipe</span><span className="small quiet">If you have no spreadsheet</span></button></li>

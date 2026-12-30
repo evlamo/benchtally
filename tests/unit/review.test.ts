@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../backend/app.ts';
+import { tab } from './tab.ts';
 import { Db } from '../../backend/db.ts';
 import { splitText } from '../../shared/import/grid.ts';
 import { NO_FIXES, readSheet } from '../../shared/import/read.ts';
@@ -14,7 +15,7 @@ const ago = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().s
 const TODAY = ago(0);
 
 function maker() {
-  const app = createApp(new Db());
+  const app = tab(createApp(new Db()));
   const call = async (method: string, path: string, body?: unknown, status = 200) => {
     const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-today': TODAY }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const text = await res.text();

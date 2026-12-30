@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Hono } from 'hono';
 import { createApp } from '../../backend/app.ts';
+import { tab } from './tab.ts';
 import { csvCell } from '../../backend/export.ts';
 import { Db } from '../../backend/db.ts';
 import { M, money, mulDiv } from '../../shared/money.ts';
@@ -20,7 +20,7 @@ const ago = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().s
 /** One maker's browser, with a database of its own. */
 class Client {
   db = new Db();
-  app: Hono = createApp(this.db);
+  app = tab(createApp(this.db));
   private n = 0;
   async raw(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
     return this.app.request(`/api${path}`, {

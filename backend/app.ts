@@ -1,11 +1,12 @@
 import { Hono, type Context } from 'hono';
 import { z, type ZodType } from 'zod';
 import * as S from '../shared/schema.ts';
-import type { Db, Row } from './db.ts';
+import { newMark, type Db, type Row } from './db.ts';
 import { countCheck, effectOf, forget, historyOut, itemTrace, load, oneSale, recordsOut, salesPage, snapshot, stateOut } from './ledger.ts';
 import { exportAll, exportFile, FILES, yearCsv, type FileName } from './export.ts';
 import { fillSample } from './sample.ts';
 import { Oops, Service } from './service.ts';
+import { NONE, SAMPLE } from './tab.ts';
 
 const DAY = 86_400_000;
 
@@ -41,15 +42,28 @@ export function createApp(db: Db): Hono {
   // The shop
 
   const newShop = (day: string, sample = false): number => {
-    const id = db.insert('shops', { name: sample ? 'Sample shop' : 'My shop', records_start: `${day.slice(0, 4)}-01-01`, sample: sample ? 1 : 0, created: Date.now() });
+    const id = db.insert('shops', { mark: newMark(sample), name: sample ? 'Sample shop' : 'My shop', records_start: `${day.slice(0, 4)}-01-01`, sample: sample ? 1 : 0, created: Date.now() });
     if (!sample) db.insert('fee_sets', { shop_id: id, name: 'Online shop (example, check your own)', pct: 95_000, per_order: 250_000, per_item: 200_000, is_default: 0 });
     return id;
   };
-  /** The sample shop while it is open, or else the maker's own. */
-  const shopNow = (): Row | undefined => db.get('SELECT * FROM shops ORDER BY sample DESC, id LIMIT 1');
-  const need = (): { shop: Row } => {
-    const shop = shopNow();
-    if (!shop) throw new Oops(409, 'no_shop', 'There is no shop here yet.');
+  const own = (): Row | undefined => db.get('SELECT * FROM shops WHERE sample = 0 ORDER BY id LIMIT 1');
+  const sample = (): Row | undefined => db.get('SELECT * FROM shops WHERE sample = 1 ORDER BY id LIMIT 1');
+  /** The mark of the shop the tab shows. The page sends it with every request, see tab.ts. */
+  const said = (c: Context): string | undefined => c.req.header('x-shop');
+  const marked = (mark: string): Row | undefined => db.get('SELECT * FROM shops WHERE mark = ?', mark);
+  const gone = (mark: string): Oops => {
+    const now = own();
+    const what = mark.startsWith(SAMPLE) ? 'The sample shop was closed in another tab.'
+      : mark === NONE ? (now ? 'There is a shop in this browser now.' : 'There is no shop here yet.')
+        : `This shop was ${now ? 'replaced' : 'deleted'} in another tab.`;
+    return new Oops(409, now ? 'other_shop' : 'no_shop', what);
+  };
+  /** The one shop a request is for. When it is no longer here, no other shop is read or changed in its place. */
+  const need = (c: Context): { shop: Row } => {
+    const mark = said(c);
+    if (!mark) throw new Oops(400, 'which_shop', 'That request did not say which shop it is for.');
+    const shop = marked(mark);
+    if (!shop) throw gone(mark);
     return { shop };
   };
   const body = async (c: Context): Promise<unknown> => {
@@ -64,8 +78,8 @@ export function createApp(db: Db): Hono {
    */
   const write = (path: string, method: 'post' | 'patch' | 'delete', fn: (s: Service, input: unknown, c: Context) => unknown) => {
     api[method](path, async (c) => {
+      const { shop } = need(c);
       const input = await body(c);
-      const { shop } = need();
       const key = c.req.header('idempotency-key')?.slice(0, 100);
       const preview = c.req.query('preview') === '1';
       if (key && !preview) {
@@ -103,60 +117,69 @@ export function createApp(db: Db): Hono {
     return y;
   };
 
-  api.get('/state', (c) => { const shop = shopNow(); return c.json(shop ? stateOut(db, shop) : { none: true }); });
+  // A tab that shows no shop yet gets the maker's own, never a sample another tab is looking around in.
+  api.get('/state', (c) => {
+    const mark = said(c);
+    const shop = mark && mark !== NONE ? need(c).shop : own();
+    return c.json(shop ? stateOut(db, shop) : { none: true });
+  });
+  // These four are how a tab gets into a shop and out of it. Each answers with the mark of the shop the tab is in now.
+  const inside = (c: Context, shop = own()) => c.json({ ok: true, shop: shop?.mark ?? null });
   api.post('/shop', (c) => {
-    if (!shopNow()) db.tx(() => newShop(today(c)));
-    return c.json({ ok: true });
+    const mark = said(c);
+    if (mark && !mark.startsWith(SAMPLE) && !marked(mark) && (mark !== NONE || own())) throw gone(mark);
+    if (!own()) db.tx(() => newShop(today(c)));
+    return inside(c);
   });
   api.post('/sample', (c) => {
-    if (!shopNow()?.sample) db.tx(() => fillSample(db, newShop(today(c), true), today(c)));
-    return c.json({ ok: true });
+    if (!sample()) db.tx(() => fillSample(db, newShop(today(c), true), today(c)));
+    return inside(c, sample());
   });
   api.post('/sample/clear', (c) => {
-    const shop = shopNow();
+    const shop = marked(said(c) ?? '');
     if (shop?.sample) { db.tx(() => db.run('DELETE FROM shops WHERE id = ?', shop.id)); forget(db, shop.id); }
-    return c.json({ ok: true });
+    return inside(c);
   });
   api.post('/shop/delete', async (c) => {
+    const { shop } = need(c);
     const { name } = read(z.object({ name: z.string().max(200) }), await body(c));
-    const { shop } = need();
     if (name.trim() !== shop.name) throw new Oops(400, 'name', `Type ${shop.name} exactly as shown to delete it.`, 'name');
     db.tx(() => db.run('DELETE FROM shops WHERE id = ?', shop.id));
     db.raw.exec('VACUUM');
     forget(db, shop.id);
-    return c.json({ ok: true });
+    return inside(c);
   });
 
   // Reading
 
   const q = (c: Context, name: string) => (c.req.query(name) ?? '').slice(0, 100);
   const paging = (c: Context) => ({ offset: Math.max(0, Number(c.req.query('offset')) || 0), limit: Math.min(200, Math.max(1, Number(c.req.query('limit')) || 50)) });
-  api.get('/sales', (c) => c.json(salesPage(db, need().shop.id, { ...paging(c), show: q(c, 'show'), q: q(c, 'q') })));
+  api.get('/sales', (c) => c.json(salesPage(db, need(c).shop.id, { ...paging(c), show: q(c, 'show'), q: q(c, 'q') })));
   api.get('/sales/:id', (c) => {
-    const sale = oneSale(db, need().shop.id, num(c));
+    const sale = oneSale(db, need(c).shop.id, num(c));
     if (!sale) throw new Oops(404, 'missing', "That sale isn't here. It may have been deleted.");
     return c.json(sale);
   });
   api.get('/listings', (c) => {
-    const { shop } = need();
+    const { shop } = need(c);
     const labels = db.all('SELECT l.label, COUNT(*) AS n, SUM(l.qty) AS qty FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND l.item_id IS NULL AND s.deleted = 0 GROUP BY l.label ORDER BY n DESC', shop.id);
     const known = db.all('SELECT label_key, item_id FROM listing_names WHERE shop_id = ?', shop.id);
     return c.json({ unmatched: labels, known });
   });
   api.get('/column-map/:print', (c) => {
-    const r = db.get('SELECT columns FROM column_maps WHERE shop_id = ? AND fingerprint = ?', need().shop.id, c.req.param('print'));
+    const r = db.get('SELECT columns FROM column_maps WHERE shop_id = ? AND fingerprint = ?', need(c).shop.id, c.req.param('print'));
     return c.json({ columns: r ? JSON.parse(r.columns) : null });
   });
-  api.get('/purchases/:id', (c) => c.json(new Service(db, need().shop.id).purchase(num(c))));
-  api.get('/batches/:id', (c) => c.json(new Service(db, need().shop.id).batch(num(c))));
-  api.get('/moves/:id', (c) => c.json(new Service(db, need().shop.id).move(num(c))));
-  api.get('/history', (c) => c.json(historyOut(db, need().shop.id, { ...paging(c), type: q(c, 'type') })));
+  api.get('/purchases/:id', (c) => c.json(new Service(db, need(c).shop.id).purchase(num(c))));
+  api.get('/batches/:id', (c) => c.json(new Service(db, need(c).shop.id).batch(num(c))));
+  api.get('/moves/:id', (c) => c.json(new Service(db, need(c).shop.id).move(num(c))));
+  api.get('/history', (c) => c.json(historyOut(db, need(c).shop.id, { ...paging(c), type: q(c, 'type') })));
   api.get('/items/:id/trace', (c) => {
-    const { shop } = need();
+    const { shop } = need(c);
     new Service(db, shop.id).item(num(c));
     return c.json({ rows: itemTrace(db, shop.id, num(c)) });
   });
-  api.get('/records/:year', (c) => c.json(recordsOut(db, need().shop.id, yearIn(c), today(c))));
+  api.get('/records/:year', (c) => c.json(recordsOut(db, need(c).shop.id, yearIn(c), today(c))));
 
   // Changing
 
@@ -198,7 +221,7 @@ export function createApp(db: Db): Hono {
   write('/listings', 'post', (s, b) => { const i = read(z.object({ label: z.string().max(300), itemId: z.number().int() }), b); return { matched: s.matchListing(i.label, i.itemId) }; });
   write('/counts', 'post', (s, b) => ({ counted: s.addCounts(read(S.countIn, b)).length }));
   api.post('/counts/check', async (c) => {
-    const input = read(S.countIn, await body(c)); const { shop } = need();
+    const { shop } = need(c); const input = read(S.countIn, await body(c));
     return c.json(db.tx(() => countCheck(db, shop.id, () => new Service(db, shop.id).addCounts(input)), false));
   });
   write('/moves', 'post', (s, b) => ({ id: s.addMove(read(S.moveIn, b)) }));
@@ -212,7 +235,7 @@ export function createApp(db: Db): Hono {
   write('/imports/recipes', 'post', (s, b) => s.importRecipes(read(S.importIn, b)));
   write('/imports/sales', 'post', (s, b, c) => s.importSales(read(S.salesImportIn, b), today(c)));
   api.post('/imports/sales/check', async (c) => {
-    const { keys } = read(z.object({ keys: z.array(z.string().max(120)).max(5000) }), await body(c)); const { shop } = need();
+    const { shop } = need(c); const { keys } = read(z.object({ keys: z.array(z.string().max(120)).max(5000) }), await body(c));
     return c.json({ known: new Service(db, shop.id).knownOrders(keys) });
   });
   write('/imports/:id/undo', 'post', (s, _, c) => s.undoImport(num(c)));
@@ -224,13 +247,13 @@ export function createApp(db: Db): Hono {
     c.header('Content-Disposition', `attachment; filename="${name}"`);
     return c.body(text);
   };
-  api.get('/export/everything.json', (c) => { return download(c, 'benchtally-everything.json', 'application/json', JSON.stringify(exportAll(db, need().shop.id), null, 1)); });
+  api.get('/export/everything.json', (c) => { return download(c, 'benchtally-everything.json', 'application/json', JSON.stringify(exportAll(db, need(c).shop.id), null, 1)); });
   api.get('/export/year/:year/:file', (c) => {
-    const { shop } = need(); const year = yearIn(c); const file = c.req.param('file').replace(/\.csv$/, '');
+    const { shop } = need(c); const year = yearIn(c); const file = c.req.param('file').replace(/\.csv$/, '');
     if (file === 'summary') return download(c, `benchtally-${year}-summary.csv`, 'text/csv', yearCsv(db, shop.id, year, today(c)));
     return download(c, `benchtally-${year}-${read(z.enum(FILES), file)}.csv`, 'text/csv', exportFile(db, shop.id, file as FileName, today(c), year));
   });
-  api.get('/export/:file', (c) => { const file = read(z.enum(FILES), c.req.param('file').replace(/\.csv$/, '')); return download(c, `benchtally-${file}.csv`, 'text/csv', exportFile(db, need().shop.id, file, today(c))); });
+  api.get('/export/:file', (c) => { const file = read(z.enum(FILES), c.req.param('file').replace(/\.csv$/, '')); return download(c, `benchtally-${file}.csv`, 'text/csv', exportFile(db, need(c).shop.id, file, today(c))); });
 
   api.all('*', () => { throw new Oops(404, 'missing', "That address isn't here."); });
 

@@ -13,7 +13,7 @@ const batchesIn = (text: string): number | null => { const t = text.trim(); retu
 export function Plan() {
   const s = useShop();
   const toast = useToast();
-  const key = `bt-plan-${s.shop.id}`;
+  const key = `bt-plan-${s.shop.mark}`;
   const [typed, setTyped] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, string>; } catch { return {}; } });
   const change = (next: Record<string, string>) => { setTyped(next); try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* storage is full or off */ } };
   const recipes = s.recipes.filter((r) => r.lines.length > 0);

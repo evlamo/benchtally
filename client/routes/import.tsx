@@ -19,8 +19,8 @@ import { useShop, useStore, viewRecipe } from '../store.tsx';
 interface Saved { text: string; fixes: Fixes; later: string[]; /** Take the stock in the sheet as today's count. */ stock?: boolean; /** Materials the shop already has that should take the sheet's price. */ prices?: Record<string, boolean> }
 const load = (key: string): Saved | null => {
   try {
-    const paste = localStorage.getItem(PASTE_KEY);
-    if (paste) { localStorage.removeItem(PASTE_KEY); const s = { text: paste, fixes: NO_FIXES, later: [] }; localStorage.setItem(key, JSON.stringify(s)); return s; }
+    const paste = sessionStorage.getItem(PASTE_KEY);
+    if (paste) { sessionStorage.removeItem(PASTE_KEY); const s = { text: paste, fixes: NO_FIXES, later: [] }; localStorage.setItem(key, JSON.stringify(s)); return s; }
     const s = JSON.parse(localStorage.getItem(key) ?? 'null') as Saved | null;
     return s && typeof s.text === 'string' ? { text: s.text, fixes: { ...NO_FIXES, ...s.fixes }, later: s.later ?? [], stock: s.stock === true, prices: s.prices ?? {} } : null;
   } catch { return null; }
@@ -39,12 +39,12 @@ export function ImportSheet() {
         <div className="sheet stack measure"><h2>You are in the sample shop</h2><p>Your own recipes never go into it.</p><div><button type="button" className="btn" disabled={save.busy} onClick={() => save.run(() => mine())}>{s.mine ? 'Back to my shop' : 'Start my own shop'}</button></div><SaveError error={save.error} /></div>
       </Page>);
   }
-  return <Importer key={s.shop.id} />;
+  return <Importer />;
 }
 
 function Importer() {
   const s = useShop();
-  const key = `bt-import-${s.shop.id}`;
+  const key = `bt-import-${s.shop.mark}`;
   const [saved, setSaved] = useState<Saved | null>(() => load(key));
   const [done, setDone] = useState<DoneInfo | null>(null);
   const change = (next: Saved | null) => { setSaved(next); store(key, next); };

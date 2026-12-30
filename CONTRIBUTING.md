@@ -38,7 +38,7 @@ The browser tests need Chromium once:
 npx playwright install chromium
 ```
 
-They run one at a time and take ten minutes or more. They use ports 4381 and 4382, so stop `npm start` first.
+They run one at a time and take ten minutes or more. They use ports 4381 and 4383, so stop `npm start` first.
 
 [How it works inside](docs/how-it-works.md) explains the folders and the arithmetic.
 

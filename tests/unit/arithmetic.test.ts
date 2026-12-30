@@ -2,6 +2,7 @@
 // whole numbers, and a plain shelf book kept in those fractions. Nothing here uses the app's own rounding.
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../backend/app.ts';
+import { tab } from './tab.ts';
 import { Db } from '../../backend/db.ts';
 import { replay, type Entry, type ItemInfo } from '../../shared/engine.ts';
 import { cents, fixed, M, money, mulDiv, parseMoney } from '../../shared/money.ts';
@@ -219,7 +220,7 @@ describe('the shelf', () => {
 
 describe('saved entries', () => {
   const open = async () => {
-    const app = createApp(new Db()); let n = 0;
+    const app = tab(createApp(new Db())); let n = 0;
     const ask = async (method: string, path: string, body?: unknown) => {
       const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-today': new Date().toISOString().slice(0, 10), 'idempotency-key': `a${++n}` }, ...(body ? { body: JSON.stringify(body) } : {}) });
       expect(res.status, `${method} ${path}`).toBe(200); return res.json();

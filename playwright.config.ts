@@ -22,6 +22,6 @@ export default defineConfig({
   webServer: [
     { command: `node scripts/serve.mjs ${PORT}`, url: `http://127.0.0.1:${PORT}/`, reuseExistingServer: false, timeout: 20_000 },
     // The same files built for a folder, the way GitHub Pages serves them.
-    { command: `node scripts/serve.mjs ${PORT + 1} dist-pages /benchtally/`, url: `http://127.0.0.1:${PORT + 1}/benchtally/`, reuseExistingServer: false, timeout: 20_000 },
+    { command: `node scripts/serve.mjs ${PORT + 2} dist-pages /benchtally/`, url: `http://127.0.0.1:${PORT + 2}/benchtally/`, reuseExistingServer: false, timeout: 20_000 },
   ],
 });

@@ -7,6 +7,7 @@ import { createApp } from '../../backend/app.ts';
 import { Db } from '../../backend/db.ts';
 import { openBackup } from '../../backend/restore.ts';
 import { cents } from '../../shared/money.ts';
+import { tab } from './tab.ts';
 
 const read = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url));
 const oldFile = () => new Uint8Array(gunzipSync(Buffer.from(read('old-paid-version.txt').toString(), 'base64')));
@@ -14,7 +15,7 @@ const want = JSON.parse(read('old-paid-version-expected.json').toString());
 const bytes = (text: string) => new TextEncoder().encode(text);
 let key = 0;
 const talk = (db: Db) => {
-  const app = createApp(db);
+  const app = tab(createApp(db));
   return async (method: string, path: string, body?: unknown) => {
     const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json', 'x-today': new Date().toISOString().slice(0, 10), 'idempotency-key': `b${++key}` }, ...(body ? { body: JSON.stringify(body) } : {}) });
     if (!res.ok) throw new Error(`${method} ${path}: ${await res.text()}`);
@@ -43,6 +44,8 @@ describe('files saved by the old paid version', () => {
     expect({ ...got, cost: 0 }).toEqual({ ...expected, cost: 0 }); expect(Math.abs(got.cost - expected.cost)).toBeLessThanOrEqual(20_000);
     const names = db.all("SELECT name FROM sqlite_master WHERE type = 'table'").map((t) => t.name);
     for (const gone of ['users', 'sessions', 'checkouts', 'resets', 'mail_outbox']) expect(names).not.toContain(gone);
+    // A backup saved from here says nothing about them either, not even in the parts of the file that are no longer used.
+    for (const image of [db.image(), new Db().image()]) expect(Buffer.from(image).toString('latin1')).not.toMatch(/checkout|paid_until|first_paid|trial|mail_outbox|resets|sessions|user_id/i);
     expect(JSON.stringify(await talk(db)('GET', '/export/everything.json'))).not.toMatch(/trial|plan"|checkout|password|example\.com/i);
   });
   it('opens its "everything" file with the same numbers', async () => {

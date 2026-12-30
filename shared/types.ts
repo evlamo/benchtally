@@ -45,6 +45,8 @@ export interface Recipe {
 
 export interface Shop {
   id: number;
+  /** Which shop this is. A shop brought back from a backup has a new one, though its rows have the same numbers. */
+  mark: string;
   name: string;
   currency: Currency;
   units: 'us' | 'metric';

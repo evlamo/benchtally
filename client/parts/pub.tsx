@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { PAGES } from '../../shared/pages.ts';
 import { api } from '../api.ts';
@@ -7,7 +7,9 @@ import { useStore } from '../store.tsx';
 import { Mark, useSave, useTitle } from './ui.tsx';
 
 export function PubHead() {
-  const { load } = useStore();
+  const { load, gone, moveOn } = useStore();
+  // Nothing on these pages belongs to one shop, so there is nothing to explain.
+  useEffect(() => { if (gone) void moveOn(); }, [gone, moveOn]);
   return (
     <header className="mat"><a href="#main" className="sr">Skip to the page</a><div className="pub-head">
       <Link to="/" className="logo"><Mark />Benchtally</Link>
@@ -40,7 +42,7 @@ export function useEnter() {
     save,
     paste: (text: string) => save.run(async () => {
       await mine();
-      try { localStorage.setItem(PASTE_KEY, text); } catch { /* storage is off, so the paste box opens empty */ }
+      try { sessionStorage.setItem(PASTE_KEY, text); } catch { /* storage is off, so the paste box opens empty */ }
       await go('/import');
     }),
     sample: () => save.run(async () => { await api.send('POST', '/sample'); await refresh(); await go('/bench'); }),
