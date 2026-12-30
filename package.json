@@ -1,0 +1,47 @@
+{
+  "name": "benchtally",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Works out what handmade products really cost to make, batch by batch.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "vite build && node scripts/serve.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "build:pages": "BENCHTALLY_BASE=/benchtally/ BENCHTALLY_OUT=dist-pages vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --deny-warnings",
+    "test": "vitest run",
+    "e2e": "npm run build && npm run build:pages && playwright test --project=desk --project=phone",
+    "pictures": "npm run build && npm run build:pages && playwright test --project=tour",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run e2e"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource-variable/atkinson-hyperlegible-mono": "^5.3.1",
+    "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
+    "@hono/node-server": "^2.1.13",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "hono": "^5.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "1.100.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "license": "MIT"
+}

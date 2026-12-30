@@ -1,0 +1,68 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { expect, test, type Page } from '@playwright/test';
+import { axe, call, dialog, guest, noSideScroll, recipes, record } from './help.ts';
+
+// The shop lives in this browser. These check that it stays there, can be saved, can be brought back, and goes nowhere else.
+
+const oldFile = () => gunzipSync(Buffer.from(readFileSync('tests/fixtures/old-paid-version.txt', 'utf8'), 'base64'));
+const open = (page: Page, name: string, buffer: Buffer) => page.getByLabel('Backup file').setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
+const names = async (page: Page) => (await call(page, 'GET', '/state')).body.recipes.map((r: { name: string }) => r.name);
+
+test('a backup brings a deleted shop back exactly', async ({ page }) => {
+  await guest(page); await recipes(page, ['Fig candle', 'Pine candle']); await page.goto('/bench');
+  await record(page, /Sold something/); await dialog(page).getByRole('button', { name: 'Save sale' }).click(); await expect(dialog(page)).toHaveCount(0);
+  const before = (await call(page, 'GET', '/state')).body;
+  await page.goto('/settings'); await expect(page.getByText('No backup saved yet.')).toBeVisible();
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save a backup' }).click()]);
+  expect(saved.suggestedFilename()).toMatch(/^benchtally-backup-\d{4}-\d\d-\d\d\.db$/); await expect(page.getByText(/^Last backup:/)).toBeVisible();
+  const bytes = readFileSync(await saved.path());
+  await page.getByRole('button', { name: 'Delete shop' }).click(); await dialog(page).getByLabel('Shop name').fill('My shop'); await dialog(page).getByRole('button', { name: 'Delete everything' }).click();
+  await page.waitForURL('**/start'); expect((await call(page, 'GET', '/state')).body).toEqual({ none: true });
+  await open(page, 'mine.db', bytes); await expect(dialog(page)).toContainText('My shop has 2 recipes and 1 sale.'); await axe(page, 'open a backup');
+  await dialog(page).getByRole('button', { name: 'Open' }).click(); await page.waitForURL('**/bench');
+  expect((await call(page, 'GET', '/state')).body).toEqual(before);
+});
+
+test('a file from the old paid version opens, and its waiting sale can be settled', async ({ page }) => {
+  await page.goto('/start'); await open(page, 'old.db', oldFile());
+  await expect(dialog(page)).toContainText('5 recipes'); await dialog(page).getByRole('button', { name: 'Open' }).click(); await page.waitForURL('**/bench');
+  expect(await names(page)).toHaveLength(5);
+  const todo = page.getByRole('region', { name: 'Needs attention' }); await expect(todo).toContainText('with no cost'); await todo.getByRole('link', { name: /with no cost/ }).click();
+  await expect(page.getByRole('button', { name: 'Take them off now' })).toBeVisible(); await axe(page, 'a recipe with a waiting sale'); await noSideScroll(page, 'a recipe with a waiting sale');
+  await page.getByRole('button', { name: 'Take them off now' }).click(); await expect(page.getByText('Materials for those sales are off the shelf.')).toBeVisible();
+  expect((await call(page, 'GET', '/state')).body.recipes.every((r: { waiting: number }) => r.waiting === 0)).toBe(true);
+  await page.goto('/settings'); await expect(page.getByText(/upgrade|trial|plan/i)).toHaveCount(0);
+});
+
+test('opening a backup never replaces a shop without asking, and a bad file changes nothing', async ({ page }) => {
+  await guest(page); await recipes(page, ['Fig candle']); await page.goto('/settings');
+  await open(page, 'notes.db', Buffer.from('hello')); await expect(page.getByRole('alert').filter({ hasText: 'Nothing was changed.' })).toContainText("That file isn't a Benchtally backup, or it is damaged. Nothing was changed.");
+  await open(page, 'everything.json', readFileSync('tests/fixtures/old-paid-version.json')); await expect(dialog(page)).toContainText('It takes the place of the shop you have now.');
+  await dialog(page).getByRole('button', { name: 'Cancel' }).click(); expect(await names(page)).toEqual(['Fig candle']);
+  await open(page, 'everything.json', readFileSync('tests/fixtures/old-paid-version.json')); await dialog(page).getByRole('button', { name: 'Replace my shop' }).click(); await page.waitForURL('**/bench');
+  expect(await names(page)).toHaveLength(5);
+});
+
+test('two tabs never undo each other', async ({ page, context }) => {
+  await guest(page); await recipes(page, ['Fig candle']); const other = await context.newPage(); await other.goto('/bench');
+  const add = (p: Page, name: string) => call(p, 'POST', '/materials', { name, unit: 'each' });
+  await Promise.all([...Array.from({ length: 5 }, (_, i) => add(page, `Left ${i}`)), ...Array.from({ length: 5 }, (_, i) => add(other, `Right ${i}`))]);
+  for (const p of [page, other]) expect((await call(p, 'GET', '/state')).body.items.filter((i: { name: string }) => /^(Left|Right)/.test(i.name))).toHaveLength(10);
+  await other.close();
+});
+
+test('built for a folder, it runs there, survives a reload on any page, and asks nobody else for anything', async ({ page }) => {
+  const at = 'http://127.0.0.1:4382/benchtally'; const asked: { url: string; method: string }[] = []; const faults: string[] = [];
+  page.on('request', (r) => asked.push({ url: r.url(), method: r.method() })); page.on('pageerror', (e) => faults.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') faults.push(m.text()); });
+  await page.addInitScript(() => addEventListener('securitypolicyviolation', (e) => console.error('Blocked by the page policy:', e.violatedDirective, e.blockedURI)));
+  await page.goto(`${at}/`); await page.getByRole('button', { name: 'Look around a sample shop' }).click(); await page.waitForURL(`${at}/bench`);
+  await expect(page.getByTestId('best-pay')).toBeVisible(); await page.reload(); await expect(page.getByTestId('best-pay')).toBeVisible();
+  for (const p of ['/recipes', '/shelf', '/sales', '/records', '/settings']) { await page.goto(at + p); await expect(page.getByText('Sample shop. Everything here is made up.')).toBeVisible(); }
+  expect(faults).toEqual([]);
+  // A recipe's own address is not a file. The host's 404 page is the app, so the page still opens.
+  const { body } = await call(page, 'GET', '/state'); await page.goto(`${at}/recipes/${body.recipes[0].id}`); await expect(page.getByTestId('batch-cost')).toBeVisible();
+  expect(asked.filter((r) => r.method !== 'GET' || !(r.url.startsWith(at) || /^(blob|data):/.test(r.url)))).toEqual([]);
+  // Even code that tried to send something would be stopped by the page's own rules.
+  expect(await page.evaluate(() => fetch('http://127.0.0.1:4381/').then(() => 'sent', () => 'stopped'))).toBe('stopped');
+});

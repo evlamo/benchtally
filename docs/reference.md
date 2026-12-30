@@ -1,0 +1,181 @@
+# Reference
+
+Every screen, setting, unit, limit and rule. For a guided tour, read the [walk-through](walkthrough.md) first.
+
+- [Screens](#screens)
+- [Recording](#recording)
+- [Settings](#settings)
+- [Importing recipes](#importing-recipes)
+- [Importing sales](#importing-sales)
+- [Units](#units)
+- [How costs are worked out](#how-costs-are-worked-out)
+- [Year-end records](#year-end-records)
+- [Backups and downloads](#backups-and-downloads)
+- [Limits](#limits)
+- [Keyboard and screen readers](#keyboard-and-screen-readers)
+
+## Screens
+
+| Screen | What it is for |
+|---|---|
+| **Bench** | What pays best per hour, what needs attention, and this month so far |
+| **Recipes** | One recipe for each product. **Check all prices** tests every price against the pay you want |
+| **Shelf** | Materials and finished goods, what they are worth, and what is low. **What to buy** and **Count the shelf** start here |
+| **Sales** | Every order by month, and **Import a file** |
+| **History** | Everything recorded, newest first. Edit or delete it here |
+| **Year-end records** | Cost of goods for a year |
+| **Settings** | Your shop, selling fees, your data |
+| **Calculator** | One batch, with nothing saved. **Copy a link** puts the numbers in the link itself |
+
+On a phone, History, Year-end records and Settings are under **Menu**.
+
+## Recording
+
+| Entry | Good to know |
+|---|---|
+| **Made a batch** | **Set out to make** decides how much material is used. **How many came out** shares that cost over the good ones. With 0, the whole batch counts as thrown away. |
+| **Sold something** | One order can hold several products. Postage, discount, refund and fees are for the whole order. |
+| **Bought supplies** | One purchase can hold several materials. Delivery is shared across them by value, to the cent. |
+| **Counted the shelf** | Sets one item to what you found. Use **Count the shelf** to do many at once. |
+| **Threw away or took home** | Thrown away, given away, or kept for yourself. Each has its own line in the year. |
+
+An entry with an earlier date changes what came after it. When that moves numbers you have already seen, Benchtally says so before it saves.
+
+If the same entry was changed in two tabs, both changes are kept where they don't touch. Where they do, it asks which one to use.
+
+## Settings
+
+| Setting | What it does |
+|---|---|
+| **Shop name** | Shown on the printed year-end page |
+| **Your time is worth, per hour** | Splits prices into time and what you keep. Never part of year-end records |
+| **Currency** | US dollar, British pound, euro, Canadian, Australian or New Zealand dollar. Changes the symbol only. Nothing is converted |
+| **Usual units** | Which units a new line starts with |
+| **Records start on** | The day starting stock is dated |
+| **Make what is missing when something sells** | On: selling more than you have counts the rest as made for that sale, and takes the materials off. Off: finished goods go below zero and are flagged |
+
+A **fee set** is a percent of the order plus an amount for each order and each item. The percent is taken from what the buyer paid: items and postage, less the discount. The rates that come with a new shop are a starting point only. Copy yours from the place where you sell. Changing a fee set doesn't change old sales.
+
+## Importing recipes
+
+Paste cells, or choose a `.csv`, `.tsv`, `.txt`, `.xlsx` or `.xlsm` file. An old `.xls` workbook has to be saved as `.xlsx` first.
+
+It can read:
+
+- product names with their materials listed under them
+- one long list, a grid, or a recipe table beside a price table
+- one row for each product, with Material 1, Material 2 and so on
+- groups inside a recipe, such as oils and packaging
+- prices by the pound or "per 10 lb", amounts by the ounce or in percent
+- fractions, and commas for cents
+
+It does not run formulas. It reads the results your spreadsheet saved.
+
+Where your sheet and your shop have different prices for a material, yours stays unless you choose the sheet's.
+
+This was tested with many made-up sheets, never with a real maker's own.
+
+## Importing sales
+
+You say which column is which. Only the date and the product name are needed.
+
+| Column | If it is missing |
+|---|---|
+| Date | Needed |
+| Product name | Needed |
+| How many | Counts as 1 |
+| Price each, or total for the line | One of the two is needed to know what was paid |
+| Order number | Each row is its own order, and repeats are spotted by date, item, number and price |
+| Postage charged, discount, refund | Counts as 0 |
+| Selling fee | The fee set you choose is used |
+| Canceled or status | Nothing is skipped |
+
+Columns that look like they are about the buyer are never offered or saved. Importing the same file twice adds nothing twice.
+
+**Shopify.** The columns in [Shopify's published list](https://help.shopify.com/en/manual/fulfillment/managing-orders/exporting-orders), checked December 29, 2026, are matched for you. This was tested with a made-up file that has every column in that list. The list says what each column means, not exactly how each cell is written, and no real export has been tried. "Checkout fees" in that file are charges the buyer paid, so they are not taken for selling fees.
+
+**Etsy.** Etsy's help pages say how to download a file, but we found no official list of its columns. We make no claim about it. You can match the columns yourself.
+
+## Units
+
+| Kind | Units |
+|---|---|
+| Weight | oz, lb, g, kg, mg |
+| Volume | fl oz, ml, l, tsp, tbsp, cup, pint, quart, gallon, drop |
+| Length | in, ft, yd, mm, cm, m |
+| Pieces | piece, pair, dozen |
+
+A pound is 453.59237 grams. Cups, pints, quarts and gallons are the US ones. A drop counts as 0.05 ml, which is only a rough guide.
+
+Units of the same kind mix freely. To go between weight and volume, Benchtally needs to know what a spoonful weighs, and asks. It never guesses.
+
+"oz" is always weight. For volume, choose "fl oz".
+
+## How costs are worked out
+
+**The next batch** uses the latest price you paid for each material.
+
+**Past batches and sales** use the average price of what was on the shelf on that day, delivery included. That is why a recipe and a batch made from it can show different costs.
+
+**Waste** is added to what goes in by weight, volume or length. 5% waste on 100 g takes 105 g. It is never added to pieces.
+
+**Using part of a batch** takes the same share of its cost. When the last piece leaves the shelf, exactly nothing is left behind.
+
+**Fees** are rounded to the cent for each order.
+
+**Pay per hour** is the price less materials, fees and postage, divided by your minutes for one.
+
+**Rounding.** Unit prices are kept to a millionth, because a gram can cost less than a cent. Everything you pay or are paid is in whole cents. Halves round away from zero. In tables that add up, each line is rounded first and the total is the sum of the lines.
+
+## Year-end records
+
+Cost of goods is:
+
+> stock at the start, plus purchases, less what you took for yourself, less stock at the end
+
+The page works it out a second way, from what was sold, thrown away, given away and found missing. The two totals should match.
+
+**Not included:** selling fees, postage you pay, tools, equipment, sales tax, paid staff and your own time.
+
+**Four totals.** For a year you didn't track, type the four numbers above. A typed end value becomes the next year's start, unless that year has its own.
+
+**Lock.** Nothing dated in a locked year, or before it, can be added, changed or deleted. You can unlock it.
+
+**First count.** The first time you count a material, what can't be explained by your records is treated as stock you had at the start.
+
+Stock is valued at the average price paid. Whether that suits you is a question for whoever does your taxes.
+
+## Backups and downloads
+
+| File | What it is |
+|---|---|
+| **Save a backup** | Everything in your shop, as one SQLite database ending in `.db` |
+| **Everything (JSON)** | The same records in a form other programs can read |
+| **Recipes, Materials, Shelf, Purchases, Batches, Sales** | One CSV file each, for a spreadsheet |
+
+**Open a backup** takes the first two, including files from the older versions. It replaces the shop in this browser, and asks first. If an old database holds several shops, you choose one.
+
+## Limits
+
+| What | Most |
+|---|---|
+| Workbook | 15 MB |
+| Text or pasted cells | 2 MB |
+| Rows in one import | 5,000 |
+| Tabs in a workbook | 60 |
+| Orders in one import | 5,000 |
+| Items in one order | 200 |
+| Materials in one recipe | 200 |
+| Pieces in one batch | 1,000,000 |
+| Waste | 90% |
+| Name | 120 characters |
+| Note | 2,000 characters |
+| Dates | From January 1, 2000 to today |
+
+## Keyboard and screen readers
+
+Everything works with **Tab**, **Enter**, **Space** and the arrow keys. **Escape** closes a form, and asks first if you typed something. The first press of **Tab** on a page shows a link that skips the menu. Benchtally respects the setting for reduced motion.
+
+An automatic checker (axe) finds no serious problems. No person who uses a screen reader has tried it yet.
+
+There is one color scheme, a light one.

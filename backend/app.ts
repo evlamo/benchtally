@@ -1,0 +1,239 @@
+import { Hono, type Context } from 'hono';
+import { z, type ZodType } from 'zod';
+import * as S from '../shared/schema.ts';
+import type { Db, Row } from './db.ts';
+import { countCheck, effectOf, forget, historyOut, itemTrace, load, oneSale, recordsOut, salesPage, snapshot, stateOut } from './ledger.ts';
+import { exportAll, exportFile, FILES, yearCsv, type FileName } from './export.ts';
+import { fillSample } from './sample.ts';
+import { Oops, Service } from './service.ts';
+
+const DAY = 86_400_000;
+
+function read<T extends ZodType>(schema: T, body: unknown): z.infer<T> {
+  const r = schema.safeParse(body);
+  if (r.success) return r.data;
+  const issue = r.error.issues[0]!;
+  const plainMessage = /^(Invalid|Expected|Unrecognized|Too )/.test(issue.message) ? 'Something in that form is missing or not in the right shape.' : issue.message;
+  throw new Oops(400, 'input', plainMessage, issue.path.join('.'));
+}
+
+/**
+ * Everything a page can ask for or save, as addresses under /api. It runs inside the page itself, on the database in memory,
+ * so none of these requests leave the computer. See client/desk.ts for how it is opened and saved.
+ */
+export function createApp(db: Db): Hono {
+  const app = new Hono();
+  app.onError((e, c) => {
+    if (e instanceof Oops) return c.json({ error: { code: e.code, message: e.message, ...(e.field ? { field: e.field } : {}) } }, e.status as 400);
+    console.error(e);
+    return c.json({ error: { code: 'fault', message: "That didn't work, and it's a fault in Benchtally. Your saved records are safe. Try again." } }, 500);
+  });
+  const api = new Hono();
+
+  const today = (c: Context): string => {
+    // The page says what day it is. Tests and downloads can carry it in the address instead.
+    const t = c.req.header('x-today') ?? c.req.query('today') ?? '';
+    const now = Date.now();
+    const ok = /^\d{4}-\d{2}-\d{2}$/.test(t) && Math.abs(new Date(`${t}T12:00:00Z`).getTime() - now) < 1.6 * DAY;
+    return ok ? t : new Date(now).toISOString().slice(0, 10);
+  };
+
+  // The shop
+
+  const newShop = (day: string, sample = false): number => {
+    const id = db.insert('shops', { name: sample ? 'Sample shop' : 'My shop', records_start: `${day.slice(0, 4)}-01-01`, sample: sample ? 1 : 0, created: Date.now() });
+    if (!sample) db.insert('fee_sets', { shop_id: id, name: 'Online shop (example, check your own)', pct: 95_000, per_order: 250_000, per_item: 200_000, is_default: 0 });
+    return id;
+  };
+  /** The sample shop while it is open, or else the maker's own. */
+  const shopNow = (): Row | undefined => db.get('SELECT * FROM shops ORDER BY sample DESC, id LIMIT 1');
+  const need = (): { shop: Row } => {
+    const shop = shopNow();
+    if (!shop) throw new Oops(409, 'no_shop', 'There is no shop here yet.');
+    return { shop };
+  };
+  const body = async (c: Context): Promise<unknown> => {
+    const text = await c.req.text();
+    if (!text) return {};
+    try { return JSON.parse(text); } catch { throw new Oops(400, 'input', 'That request could not be read.'); }
+  };
+
+  /**
+   * Every change goes through here. It runs in one transaction, a repeated key returns the first answer,
+   * and ?preview=1 works out the effect and then throws the change away.
+   */
+  const write = (path: string, method: 'post' | 'patch' | 'delete', fn: (s: Service, input: unknown, c: Context) => unknown) => {
+    api[method](path, async (c) => {
+      const input = await body(c);
+      const { shop } = need();
+      const key = c.req.header('idempotency-key')?.slice(0, 100);
+      const preview = c.req.query('preview') === '1';
+      if (key && !preview) {
+        const seen = db.get('SELECT body FROM idem_keys WHERE shop_id = ? AND key = ?', shop.id, key);
+        if (seen) return c.json(JSON.parse(seen.body));
+      }
+      const service = new Service(db, shop.id);
+      if (preview) {
+        const before = snapshot(db, shop.id, load(db, shop.id));
+        return c.json(db.tx(() => {
+          const out = fn(service, input, c) as { id?: number } | undefined;
+          const after = load(db, shop.id, true);
+          const effect = effectOf(before, snapshot(db, shop.id, after));
+          return { effect, ...(path === '/sales' && out?.id ? { sale: oneSale(db, shop.id, out.id, after) } : {}) };
+        }, false));
+      }
+      const out = db.tx(() => {
+        const result = fn(service, input, c) ?? {};
+        db.run('UPDATE shops SET version = version + 1 WHERE id = ?', shop.id);
+        const saved = { ok: true, ...(result as object) };
+        if (key) db.insert('idem_keys', { shop_id: shop.id, key, body: JSON.stringify(saved), created: Date.now() });
+        return saved;
+      });
+      return c.json(out);
+    });
+  };
+  const num = (c: Context, name = 'id'): number => {
+    const n = Number(c.req.param(name));
+    if (!Number.isInteger(n) || n <= 0) throw new Oops(404, 'missing', "That page isn't here.");
+    return n;
+  };
+  const yearIn = (c: Context): number => {
+    const y = Number(c.req.param('year'));
+    if (!Number.isInteger(y) || y < 2000 || y > new Date().getUTCFullYear() + 1) throw new Oops(404, 'missing', 'Pick a year from 2000 to now.');
+    return y;
+  };
+
+  api.get('/state', (c) => { const shop = shopNow(); return c.json(shop ? stateOut(db, shop) : { none: true }); });
+  api.post('/shop', (c) => {
+    if (!shopNow()) db.tx(() => newShop(today(c)));
+    return c.json({ ok: true });
+  });
+  api.post('/sample', (c) => {
+    if (!shopNow()?.sample) db.tx(() => fillSample(db, newShop(today(c), true), today(c)));
+    return c.json({ ok: true });
+  });
+  api.post('/sample/clear', (c) => {
+    const shop = shopNow();
+    if (shop?.sample) { db.tx(() => db.run('DELETE FROM shops WHERE id = ?', shop.id)); forget(db, shop.id); }
+    return c.json({ ok: true });
+  });
+  api.post('/shop/delete', async (c) => {
+    const { name } = read(z.object({ name: z.string().max(200) }), await body(c));
+    const { shop } = need();
+    if (name.trim() !== shop.name) throw new Oops(400, 'name', `Type ${shop.name} exactly as shown to delete it.`, 'name');
+    db.tx(() => db.run('DELETE FROM shops WHERE id = ?', shop.id));
+    db.raw.exec('VACUUM');
+    forget(db, shop.id);
+    return c.json({ ok: true });
+  });
+
+  // Reading
+
+  const q = (c: Context, name: string) => (c.req.query(name) ?? '').slice(0, 100);
+  const paging = (c: Context) => ({ offset: Math.max(0, Number(c.req.query('offset')) || 0), limit: Math.min(200, Math.max(1, Number(c.req.query('limit')) || 50)) });
+  api.get('/sales', (c) => c.json(salesPage(db, need().shop.id, { ...paging(c), show: q(c, 'show'), q: q(c, 'q') })));
+  api.get('/sales/:id', (c) => {
+    const sale = oneSale(db, need().shop.id, num(c));
+    if (!sale) throw new Oops(404, 'missing', "That sale isn't here. It may have been deleted.");
+    return c.json(sale);
+  });
+  api.get('/listings', (c) => {
+    const { shop } = need();
+    const labels = db.all('SELECT l.label, COUNT(*) AS n, SUM(l.qty) AS qty FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND l.item_id IS NULL AND s.deleted = 0 GROUP BY l.label ORDER BY n DESC', shop.id);
+    const known = db.all('SELECT label_key, item_id FROM listing_names WHERE shop_id = ?', shop.id);
+    return c.json({ unmatched: labels, known });
+  });
+  api.get('/column-map/:print', (c) => {
+    const r = db.get('SELECT columns FROM column_maps WHERE shop_id = ? AND fingerprint = ?', need().shop.id, c.req.param('print'));
+    return c.json({ columns: r ? JSON.parse(r.columns) : null });
+  });
+  api.get('/purchases/:id', (c) => c.json(new Service(db, need().shop.id).purchase(num(c))));
+  api.get('/batches/:id', (c) => c.json(new Service(db, need().shop.id).batch(num(c))));
+  api.get('/moves/:id', (c) => c.json(new Service(db, need().shop.id).move(num(c))));
+  api.get('/history', (c) => c.json(historyOut(db, need().shop.id, { ...paging(c), type: q(c, 'type') })));
+  api.get('/items/:id/trace', (c) => {
+    const { shop } = need();
+    new Service(db, shop.id).item(num(c));
+    return c.json({ rows: itemTrace(db, shop.id, num(c)) });
+  });
+  api.get('/records/:year', (c) => c.json(recordsOut(db, need().shop.id, yearIn(c), today(c))));
+
+  // Changing
+
+  write('/shop', 'patch', (s, b) => {
+    const i = read(S.shopIn, b);
+    if (i.recordsStart) {
+      s.openYear(i.recordsStart, s.shop.records_start);
+      db.run("UPDATE moves SET date = ? WHERE shop_id = ? AND type = 'opening'", i.recordsStart, s.shopId);
+    }
+    const set: Record<string, string | number> = {};
+    if (i.name !== undefined) set.name = i.name;
+    if (i.currency !== undefined) set.currency = i.currency;
+    if (i.units !== undefined) set.units = i.units;
+    if (i.hourly !== undefined) set.hourly = i.hourly;
+    if (i.autoMake !== undefined) set.auto_make = i.autoMake ? 1 : 0;
+    if (i.recordsStart !== undefined) set.records_start = i.recordsStart;
+    for (const [k, v] of Object.entries(set)) db.run(`UPDATE shops SET ${k} = ? WHERE id = ?`, v, s.shopId);
+  });
+  write('/materials', 'post', (s, b, c) => ({ id: s.addMaterial(read(S.materialIn, b), today(c)) }));
+  write('/materials/:id', 'patch', (s, b, c) => s.editMaterial(num(c), read(S.materialEdit, b), today(c)));
+  write('/materials/:id', 'delete', (s, _, c) => s.removeMaterial(num(c)));
+  write('/openings', 'post', (s, b) => ({ id: s.setOpening(read(S.openingIn, b)) }));
+  write('/recipes', 'post', (s, b) => ({ id: s.addRecipe(read(S.recipeIn, b)) }));
+  write('/recipes/:id', 'patch', (s, b, c) => s.editRecipe(num(c), read(S.recipeIn, b)));
+  write('/recipes/:id', 'delete', (s, _, c) => s.removeRecipe(num(c)));
+  write('/recipes/:id/restore', 'post', (s, _, c) => s.restoreRecipe(num(c)));
+  write('/recipes/:id/price', 'post', (s, b, c) => s.setPrice(num(c), read(z.object({ price: S.moneyIn('The price') }), b).price));
+  write('/prices', 'post', (s, b) => { for (const p of read(S.pricesIn, b).prices) s.setPrice(p.id, p.price); });
+  write('/recipes/:id/deduct', 'post', (s, _, c) => s.deductWaiting(num(c)));
+  write('/fees', 'post', (s, b) => ({ id: s.addFee(read(S.feeIn, b)) }));
+  write('/fees/:id', 'patch', (s, b, c) => s.editFee(num(c), read(S.feeIn, b)));
+  write('/fees/:id', 'delete', (s, _, c) => s.removeFee(num(c)));
+  write('/purchases', 'post', (s, b) => ({ id: s.addPurchase(read(S.purchaseIn, b)) }));
+  write('/purchases/:id', 'patch', (s, b, c) => s.editPurchase(num(c), read(S.purchaseEdit, b)));
+  write('/batches', 'post', (s, b) => ({ id: s.addBatch(read(S.batchIn, b)) }));
+  write('/batches/:id', 'patch', (s, b, c) => s.editBatch(num(c), read(S.batchEdit, b)));
+  write('/sales', 'post', (s, b) => ({ id: s.addSale(read(S.saleIn, b)) }));
+  write('/sales/:id', 'patch', (s, b, c) => s.editSale(num(c), read(S.saleEdit, b)));
+  write('/listings', 'post', (s, b) => { const i = read(z.object({ label: z.string().max(300), itemId: z.number().int() }), b); return { matched: s.matchListing(i.label, i.itemId) }; });
+  write('/counts', 'post', (s, b) => ({ counted: s.addCounts(read(S.countIn, b)).length }));
+  api.post('/counts/check', async (c) => {
+    const input = read(S.countIn, await body(c)); const { shop } = need();
+    return c.json(db.tx(() => countCheck(db, shop.id, () => new Service(db, shop.id).addCounts(input)), false));
+  });
+  write('/moves', 'post', (s, b) => ({ id: s.addMove(read(S.moveIn, b)) }));
+  write('/moves/:id', 'patch', (s, b, c) => s.editMove(num(c), read(S.moveEdit, b)));
+  const kindOf = (c: Context) => read(z.enum(['purchase', 'batch', 'sale', 'move']), c.req.param('kind'));
+  write('/entries/:kind/:id', 'delete', (s, _, c) => s.setDeleted(kindOf(c), num(c), true));
+  write('/entries/:kind/:id/restore', 'post', (s, _, c) => s.setDeleted(kindOf(c), num(c), false));
+  write('/records/:year/lump', 'post', (s, b, c) => s.setLump(yearIn(c), read(S.lumpIn, b)));
+  write('/records/:year/lock', 'post', (s, _, c) => s.lock(yearIn(c), today(c)));
+  write('/records/:year/unlock', 'post', (s, _, c) => s.unlock(yearIn(c)));
+  write('/imports/recipes', 'post', (s, b) => s.importRecipes(read(S.importIn, b)));
+  write('/imports/sales', 'post', (s, b, c) => s.importSales(read(S.salesImportIn, b), today(c)));
+  api.post('/imports/sales/check', async (c) => {
+    const { keys } = read(z.object({ keys: z.array(z.string().max(120)).max(5000) }), await body(c)); const { shop } = need();
+    return c.json({ known: new Service(db, shop.id).knownOrders(keys) });
+  });
+  write('/imports/:id/undo', 'post', (s, _, c) => s.undoImport(num(c)));
+
+  // Taking data out
+
+  const download = (c: Context, name: string, type: string, text: string) => {
+    c.header('Content-Type', `${type}; charset=utf-8`);
+    c.header('Content-Disposition', `attachment; filename="${name}"`);
+    return c.body(text);
+  };
+  api.get('/export/everything.json', (c) => { return download(c, 'benchtally-everything.json', 'application/json', JSON.stringify(exportAll(db, need().shop.id), null, 1)); });
+  api.get('/export/year/:year/:file', (c) => {
+    const { shop } = need(); const year = yearIn(c); const file = c.req.param('file').replace(/\.csv$/, '');
+    if (file === 'summary') return download(c, `benchtally-${year}-summary.csv`, 'text/csv', yearCsv(db, shop.id, year, today(c)));
+    return download(c, `benchtally-${year}-${read(z.enum(FILES), file)}.csv`, 'text/csv', exportFile(db, shop.id, file as FileName, today(c), year));
+  });
+  api.get('/export/:file', (c) => { const file = read(z.enum(FILES), c.req.param('file').replace(/\.csv$/, '')); return download(c, `benchtally-${file}.csv`, 'text/csv', exportFile(db, need().shop.id, file, today(c))); });
+
+  api.all('*', () => { throw new Oops(404, 'missing', "That address isn't here."); });
+
+  app.route('/api', api);
+  return app;
+}
