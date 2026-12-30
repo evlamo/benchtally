@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { account, call, day, dialog, guest, PASSWORD, phone, recipes } from './help.ts';
+import { call, day, dialog, file, guest, phone, recipes } from './help.ts';
 
 const YEAR = new Date().getFullYear() - 1;
 const catchUp = async (page: Page, v: Record<string, string>) => { const f = page.locator('#catch-up'); for (const [k, x] of Object.entries(v)) await f.getByLabel(k).fill(x); await f.getByRole('button', { name: 'Save these totals' }).click(); await expect(page.getByText(/Totals for \d+ saved/)).toBeVisible(); };
@@ -19,12 +19,12 @@ test('S28, S29: four totals give the year, it can be printed, downloaded and loc
   await expect(dialog(page)).toContainText('$1,632.55');
   await page.keyboard.press('Escape');
 
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: `Summary for ${YEAR}` }).click()]);
-  const text = readFileSync(await file.path(), 'utf8');
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: `Summary for ${YEAR}` }).click()]);
+  const text = readFileSync(await saved.path(), 'utf8');
   expect(text).toContain('1632.55'); expect(text).toContain('Records, not tax advice'); expect(text.toLowerCase()).toContain('average');
   for (const f of ['purchases', 'stock', 'sales']) {
-    const r = await page.evaluate((u) => fetch(u).then(async (x) => ({ s: x.status, t: await x.text() })), `/api/export/year/${YEAR}/${f}.csv`);
-    expect(r.s).toBe(200); expect(r.t).toContain('Records, not tax advice');
+    const r = await file(page, `/export/year/${YEAR}/${f}.csv`);
+    expect(r.status).toBe(200); expect(r.text).toContain('Records, not tax advice');
   }
 
   await page.getByRole('button', { name: `Lock ${YEAR}` }).click();
@@ -62,102 +62,23 @@ test('S29: the records page prints on one page without the app around it', async
   expect((pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length).toBe(1);
 });
 
-test('S30: upgrade, decline, go back, pay, and every recipe wakes', async ({ page }) => {
-  await account(page);
-  const ids = await recipes(page, ['A', 'B', 'C', 'D', 'E']);
-  await page.goto(`/recipes/${ids[4]}`);
-  await expect(page.getByText('Paused on Free')).toBeVisible();
-  await page.getByRole('link', { name: 'Wake all recipes' }).click();
-  await expect(page.getByTestId('test-mode')).toHaveText('Local test mode. No card is charged.');
-  await expect(page.getByText('$149 a year', { exact: true })).toBeVisible();
-  await expect(page.getByLabel(/\$149 a year/)).toBeChecked();
-  await expect(page.getByText('$19 a month', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Choose $149 a year' }).click();
-  await page.waitForURL('**/checkout?id=*');
-  await expect(page.getByTestId('test-mode')).toBeVisible();
-  await page.getByLabel('Test card that is declined').check();
-  await page.getByRole('button', { name: 'Finish test payment' }).click();
-  await expect(page.getByTestId('declined')).toContainText('Nothing was charged');
-  await expect(page.getByTestId('test-mode')).toBeVisible();
-  expect((await call(page, 'GET', '/state')).body.plan.tier).toBe('free');
-  await page.getByRole('link', { name: 'Go back' }).click();
-  await page.getByLabel('$19 a month').check();
-  await page.getByRole('button', { name: 'Choose $19 a month' }).click();
-  await page.getByRole('button', { name: 'Finish test payment' }).click();
-  await expect(page.getByTestId('paid')).toContainText('$19 a month');
-  await expect(page.getByTestId('test-mode')).toBeVisible();
-  const { body } = await call(page, 'GET', '/state');
-  expect(body.plan.tier).toBe('paid'); expect(body.recipes.every((r: { status: string }) => r.status === 'working')).toBe(true);
-  await page.getByRole('link', { name: 'Back to where I was' }).click();
-  await expect(page).toHaveURL(new RegExp(`/recipes/${ids[4]}$`));
-
-  // Cancel in two taps, change of mind, refund
-  await page.goto('/settings#plan');
-  await expect(page.getByTestId('plan-text')).toContainText('$19 a month');
-  await page.getByRole('button', { name: 'Cancel plan' }).click();
-  await dialog(page).getByRole('button', { name: 'Cancel plan' }).click();
-  await expect(page.getByTestId('plan-text')).toContainText('Cancelled. Everything works until');
-  await page.getByRole('button', { name: 'Keep my plan' }).click();
-  await expect(page.getByTestId('plan-text')).toContainText('Renews on');
-  await page.getByRole('button', { name: 'Get a full refund' }).click();
-  await dialog(page).getByRole('button', { name: 'Refund and go to Free' }).click();
-  await expect(page.getByTestId('plan-text')).toContainText('Free.');
-});
-
-test('S31: trial works once, ends in a choice of 3, and nothing is lost', async ({ page }) => {
-  await account(page);
-  await recipes(page, ['A', 'B', 'C', 'D', 'E']);
-  await page.goto('/upgrade');
-  await page.getByRole('button', { name: 'Try it free for 14 days' }).click();
-  await page.waitForURL('**/bench');
-  await expect(page.getByText(/Free trial until \w+ \d+, \d{4}\. No card on file/)).toBeVisible();
-  await page.goto('/settings#plan');
-  await page.getByRole('button', { name: 'End it now' }).click();
-  await expect(page.getByText('Your free trial has ended.')).toBeVisible();
-  await page.getByRole('link', { name: 'Choose which 3 keep working' }).click();
-  for (const n of ['A', 'B', 'C']) await page.getByRole('checkbox', { name: new RegExp(`^${n} `) }).uncheck();
-  for (const n of ['C', 'D', 'E']) await page.getByRole('checkbox', { name: new RegExp(`^${n} `) }).check();
-  await page.getByRole('button', { name: 'Keep these working' }).click();
-  await page.waitForURL('**/recipes');
-  const { body } = await call(page, 'GET', '/state');
-  expect(body.recipes).toHaveLength(5);
-  expect(body.recipes.filter((r: { status: string }) => r.status === 'working').map((r: { name: string }) => r.name).sort()).toEqual(['C', 'D', 'E']);
-  await page.goto('/upgrade');
-  await expect(page.getByRole('button', { name: 'Try it free for 14 days' })).toHaveCount(0);
-  expect((await call(page, 'POST', '/trial')).status).toBe(409);
-});
-
-test('S10: adding a fourth recipe by hand offers the trial, a plan, or saving it paused', async ({ page }) => {
+test('S32: export everything, then delete the shop for good', async ({ page }) => {
   await guest(page);
-  await recipes(page, ['A', 'B', 'C']);
-  await page.goto('/recipes/new');
-  await page.getByLabel('Product name').fill('Number four');
-  await page.getByLabel('A batch makes').fill('1');
-  await page.getByRole('button', { name: 'Save recipe' }).click();
-  await expect(dialog(page)).toContainText('Free keeps 3 recipes working');
-  await dialog(page).getByRole('button', { name: 'Save it paused' }).click();
-  await page.waitForURL(/recipes\/\d+$/);
-  await expect(page.getByText('Paused on Free')).toBeVisible();
-});
-
-test('S32: export everything, then delete the account for good', async ({ page }) => {
-  const email = await account(page);
   await recipes(page, ['=HYPERLINK("x")', 'Plain candle']);
   await page.goto('/settings');
-  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Recipes (CSV)' }).click()]);
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByRole('main').getByRole('button', { name: 'Recipes' }).click()]);
   const text = readFileSync(await csv.path(), 'utf8');
   expect(text).toContain('Plain candle'); expect(text).not.toMatch(/(^|,|")=HYPERLINK/m);
-  const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Everything (JSON)' }).click()]);
+  const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Everything (JSON)' }).click()]);
   expect(JSON.stringify(JSON.parse(readFileSync(await all.path(), 'utf8')))).toContain('Plain candle');
-  await page.getByRole('button', { name: 'Delete account' }).click();
+  await page.getByRole('button', { name: 'Delete shop' }).click();
   await dialog(page).getByLabel('Shop name').fill('wrong');
   await dialog(page).getByRole('button', { name: 'Delete everything' }).click();
   await expect(dialog(page)).toContainText('exactly as shown');
   await dialog(page).getByLabel('Shop name').fill('My shop');
   await dialog(page).getByRole('button', { name: 'Delete everything' }).click();
-  await page.waitForURL((u) => u.pathname === '/');
+  await page.waitForURL('**/start');
   expect((await call(page, 'GET', '/state')).body.none).toBe(true);
-  expect((await call(page, 'POST', '/login', { email, password: PASSWORD })).status).toBe(401);
 });
 
 test('settings are saved and change the numbers', async ({ page }) => {

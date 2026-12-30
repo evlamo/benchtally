@@ -8,23 +8,33 @@ export const answers = JSON.parse(sheet('expected.json')) as { sheets: Record<st
 /** The same rounding the app shows: two decimals, or four under ten cents. */
 export const cash = (n: number): string => `$${n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
 
-let people = 0;
-export const newEmail = (): string => `maker${Date.now()}${people++}@example.com`;
-export const PASSWORD = 'candle wax 42';
-
-/** Calls the real API from inside the page, with the page's own cookie. */
+/** Asks the shop in this page's browser, the same way the page does. */
 export async function call<T = any>(page: Page, method: string, path: string, body?: unknown): Promise<{ status: number; body: T }> {
   if (!page.url().startsWith('http')) await page.goto('/start');
   return page.evaluate(async ([m, p, b]) => {
     const d = new Date(); const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const r = await fetch(`/api${p}`, { method: m as string, headers: { 'content-type': 'application/json', 'x-today': day }, ...(b === undefined ? {} : { body: JSON.stringify(b) }) });
+    const { ask } = (window as unknown as { benchtally: { ask: (path: string, init: RequestInit) => Promise<Response> } }).benchtally;
+    const r = await ask(p as string, { method: m as string, headers: { 'content-type': 'application/json', 'x-today': day }, ...(b === undefined ? {} : { body: JSON.stringify(b) }) });
     return { status: r.status, body: await r.json().catch(() => null) };
   }, [method, path, body] as const);
 }
 export const day = (page: Page, back = 0): Promise<string> => page.evaluate((n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, back);
 
-export async function guest(page: Page) { await page.goto('/start'); await call(page, 'POST', '/guest'); }
-export async function account(page: Page): Promise<string> { await page.goto('/start'); const email = newEmail(); const r = await call(page, 'POST', '/signup', { email, password: PASSWORD }); expect(r.status).toBe(200); return email; }
+/** An empty shop of their own. */
+export async function guest(page: Page) { await page.goto('/start'); await call(page, 'POST', '/shop'); }
+/** The text of a file the app hands out. */
+export const file = (page: Page, path: string): Promise<{ status: number; text: string }> => page.evaluate(async (p) => { const r = await (window as unknown as { benchtally: { ask: (path: string) => Promise<Response> } }).benchtally.ask(p); return { status: r.status, text: await r.text() }; }, path);
+/** Makes this browser's storage refuse to read, or only to write, the way a full disk or a private window does. */
+export async function storage(page: Page, state: 'works' | 'full' | 'off') {
+  const rig = (): void => {
+    const w = window as unknown as { rigged?: boolean }; if (w.rigged) return; w.rigged = true;
+    const is = (x: string) => sessionStorage.getItem('storage-is') === x;
+    const open = IDBFactory.prototype.open; IDBFactory.prototype.open = function (...a) { if (is('off')) throw new DOMException('off', 'InvalidStateError'); return open.apply(this, a); };
+    const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...a) { if (is('full')) throw new DOMException('full', 'QuotaExceededError'); return put.apply(this, a); };
+  };
+  if (state !== 'works') { await page.addInitScript(rig); await page.evaluate(rig); }
+  await page.evaluate((x) => sessionStorage.setItem('storage-is', x), state);
+}
 
 const G = 453.59237 * 1e6; // one pound
 /** Saves recipes straight through the API, for tests that start further in. */
@@ -32,7 +42,7 @@ export async function recipes(page: Page, names: string[], extra: Record<string,
   const r = await call(page, 'POST', '/imports/recipes', {
     date: await day(page),
     materials: [{ key: 'wax', name: 'Soy wax', unit: 'lb', price: { cost: 30_000_000, qty: Math.round(10 * G) }, density: null }, { key: 'jar', name: 'Jar', unit: 'each', price: { cost: 36_000_000, qty: 24_000_000 }, density: null }],
-    recipes: names.map((name) => ({ name, makes: 6, minutes: 45_000_000, price: 18_000_000, working: true, lines: [{ key: 'wax', amount: 3_000_000, unit: 'lb' }, { key: 'jar', amount: 6_000_000, unit: 'each' }], ...extra })),
+    recipes: names.map((name) => ({ name, makes: 6, minutes: 45_000_000, price: 18_000_000, lines: [{ key: 'wax', amount: 3_000_000, unit: 'lb' }, { key: 'jar', amount: 6_000_000, unit: 'each' }], ...extra })),
   });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   return r.body.recipes;

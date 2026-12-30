@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { axe, call, day, dialog, guest, noSideScroll, phone, put, record, recipes } from './help.ts';
+import { axe, call, day, dialog, guest, noSideScroll, phone, put, recipes, record, storage } from './help.ts';
 
 // Everything the fourth independent review found, walked through the way a person would meet it.
 
@@ -102,9 +102,9 @@ test('F4: when both tabs changed the same thing, the maker sees both and picks',
 
 test('F4: an entry that cannot be opened is never saved over with an empty form', async ({ page }) => {
   await openTwice(page);
-  await page.route(/\/api\/sales\/\d+$/, (r) => r.abort()); await editSale(page);
-  const box = dialog(page); await expect(box.getByText("Benchtally can't be reached right now.")).toBeVisible(); await expect(box.getByRole('button', { name: 'Save sale' })).toBeDisabled();
-  await page.unroute(/\/api\/sales\/\d+$/); await box.getByRole('button', { name: 'Try again' }).click(); await expect(box.getByLabel('Price each')).toHaveValue('18');
+  await storage(page, 'off'); await editSale(page);
+  const box = dialog(page); await expect(box.getByText(/can't be read from this browser/)).toBeVisible(); await expect(box.getByRole('button', { name: 'Save sale' })).toBeDisabled();
+  await storage(page, 'works'); await box.getByRole('button', { name: 'Try again' }).click(); await expect(box.getByLabel('Price each')).toHaveValue('18');
 });
 
 test('F5: a cost that is not all there is never shown as the whole', async ({ page }) => {

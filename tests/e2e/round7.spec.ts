@@ -97,7 +97,6 @@ test('F5: a wage or a price below zero is refused wherever one is tried', async 
   await want.fill('5'); await expect(page.getByTestId('prices-fine')).toContainText('Fig candle');
   await page.goto(`/recipes/${id}`); await page.getByLabel('Pay I want per hour').fill('-5'); await expect(page.getByText("This can't be less than 0.")).toBeVisible(); await expect(page.getByTestId('found-price')).toHaveCount(0);
   await page.getByLabel('Pay I want per hour').fill('20'); await expect(page.getByTestId('found-price')).toBeVisible(); await page.getByLabel('Try a price').fill('-3'); await expect(page.getByText("This can't be less than 0.")).toBeVisible(); await expect(page.getByRole('button', { name: 'Use this price' })).toHaveCount(0);
-  await page.goto('/'); await page.getByRole('textbox', { name: 'Selling price' }).fill('-3'); await expect(page.getByText('Type a price, like 18.')).toBeVisible(); await expect(page.getByTestId('landing-pay')).toHaveCount(0);
 });
 
 test('a sheet that is no recipe says so and offers the template, which reads with nothing to ask', async ({ page }) => {

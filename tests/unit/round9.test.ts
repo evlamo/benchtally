@@ -141,8 +141,8 @@ describe('F5: how many it makes, in more words', () => {
   });
 });
 
-// The headings a third party lists for Etsy's "Order Items" file, https://blog.coupler.io/etsy-to-csv/. The rows are made up, so this is no proof that a real export works.
-describe('sales under the headings listed for Etsy order items', () => {
+// A wide layout with many columns about the buyer. The headings come from a third party's list for one marketplace and the rows are made up, so this is no proof that any real export works.
+describe('sales under a wide heading row with buyer columns', () => {
   const HEAD = ['Sale Date', 'Item Name', 'Buyer', 'Quantity', 'Price', 'Coupon Code', 'Coupon Details', 'Discount Amount', 'Shipping Discount', 'Order Shipping', 'Order Sales Tax', 'Item Total', 'Currency', 'Transaction ID', 'Listing ID', 'Date Paid', 'Date Shipped', 'Ship Name', 'Ship Address1', 'Ship Address2', 'Ship City', 'Ship State', 'Ship Zipcode', 'Ship Country', 'Order ID', 'Variations', 'Order Type', 'Listings Type', 'Payment Type', 'InPerson Discount', 'InPerson Location', 'VAT Paid by Buyer', 'SKU'];
   const row = (cells: Record<string, string>) => HEAD.map((h) => cells[h] ?? '').join('\t');
   const who = { Buyer: 'Pat Buyer (pat)', 'Ship Name': 'Pat Buyer', 'Ship Address1': '1 Road', 'Ship City': 'Troy', 'Ship State': 'NY', 'Ship Zipcode': '12180', 'Ship Country': 'United States' };

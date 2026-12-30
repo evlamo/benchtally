@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { OpenBackup } from '../parts/backup.tsx';
 import { PubFoot, PubHead, useEnter } from '../parts/pub.tsx';
@@ -8,8 +9,11 @@ import { PasteBox } from '../parts/paste.tsx';
 /** The address people keep. It opens their shop, or the first page when there is none. */
 export function Home() {
   const { load } = useStore();
-  if (load.status === 'loading') return <LoadingPage />;
-  return load.status === 'none' ? <Start /> : <Navigate to="/bench" replace />;
+  // Once shown, the first page stays put: it makes the shop itself, then goes where the person asked.
+  const [first, setFirst] = useState(load.status === 'none');
+  useEffect(() => { if (load.status === 'none') setFirst(true); }, [load.status]);
+  if (first || load.status === 'none') return <Start />;
+  return load.status === 'loading' ? <LoadingPage /> : <Navigate to="/bench" replace />;
 }
 
 export function Start() {

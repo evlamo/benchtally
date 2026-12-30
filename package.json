@@ -16,7 +16,7 @@
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
     "e2e": "npm run build && npm run build:pages && playwright test --project=desk --project=phone",
-    "pictures": "npm run build && playwright test --project=tour",
+    "pictures": "npm run build && npm run build:pages && playwright test --project=tour",
     "check": "npm run typecheck && npm run lint && npm run test && npm run e2e"
   },
   "dependencies": {

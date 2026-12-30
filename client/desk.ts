@@ -21,10 +21,13 @@ function store<T>(mode: IDBTransactionMode, ask: (s: IDBObjectStore) => IDBReque
     opening.onerror = () => fail(opening.error);
     opening.onsuccess = () => {
       const base = opening.result;
-      const tx = base.transaction('shop', mode, { durability: 'strict' });
-      const r = ask(tx.objectStore('shop'));
-      tx.oncomplete = () => { base.close(); done(r.result); };
-      tx.onerror = tx.onabort = () => { base.close(); fail(tx.error); };
+      // Out here a thrown fault would reach nobody, and the page would wait for ever.
+      try {
+        const tx = base.transaction('shop', mode, { durability: 'strict' });
+        tx.onerror = tx.onabort = () => { base.close(); fail(tx.error); };
+        const r = ask(tx.objectStore('shop'));
+        tx.oncomplete = () => { base.close(); done(r.result); };
+      } catch (e) { base.close(); fail(e); }
     };
   });
 }

@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { account, answers, call, dialog, guest, phone, put, sheet } from './help.ts';
+import { answers, call, dialog, guest, phone, put, sheet } from './help.ts';
 
 const FILES = ['1-soap-blocks.csv', '2-candle-long.csv', '3-jewelry-grid.csv', '4-balm-euro.csv', '5-body-butter-two-tables.csv'];
 const paste = async (page: Page, text: string) => { await put(page.getByLabel('Paste cells'), text); await page.getByRole('button', { name: 'Read my sheet' }).click(); };
@@ -8,7 +8,7 @@ const seeSheet = async (page: Page) => { if (phone(page)) await page.getByRole('
 
 for (const file of FILES) {
   test(`S6: ${file} becomes working recipes in at most 8 taps`, async ({ page }) => {
-    await account(page);
+    await guest(page);
     await page.goto('/import');
     const began = Date.now();
     let taps = 0;
@@ -191,36 +191,16 @@ test('S9: undo removes only the import, and is refused once something uses it', 
 
 const SEVEN = `Product,Makes,Material,Amount,Pack size,Pack price\n${Array.from({ length: 7 }, (_, i) => `Bar ${i + 1},10,Oil,${10 + i} oz,1 lb,$4.00`).join('\n')}`;
 
-test('S10: seven recipes on Free. All costs show, 3 are chosen, 4 are paused and readable', async ({ page }) => {
+test('S10: seven recipes go in together and all of them work', async ({ page }) => {
   await guest(page);
   await page.goto('/import');
   await paste(page, SEVEN);
   await expect(page.getByTestId('found-each')).toHaveCount(7);
   await expect(page.getByTestId('found-each').last()).toHaveText('$0.40');
-  const over = page.getByTestId('over');
-  await expect(over).toContainText('Free keeps 3 working');
-  await over.getByLabel('Bar 1').uncheck();
-  await over.getByLabel('Bar 7').check();
-  await expect(over.getByLabel('Bar 4')).toBeDisabled();
-  await page.getByRole('button', { name: 'Save 7 recipes' }).click();
-  await expect(page.getByText('4 recipes are paused')).toBeVisible();
-  const { body } = await call(page, 'GET', '/state');
-  expect(body.recipes.filter((r: { status: string }) => r.status === 'working').map((r: { name: string }) => r.name).sort()).toEqual(['Bar 2', 'Bar 3', 'Bar 7']);
-  await page.goto(`/recipes/${body.recipes.find((r: { name: string }) => r.name === 'Bar 1').id}`);
-  await expect(page.getByText('You can read everything here.')).toBeVisible();
-  await expect(page.getByTestId('batch-cost')).toHaveText('$2.50');
-});
-
-test('S10: seven recipes with the trial chosen all work, with no card asked', async ({ page }) => {
-  await account(page);
-  await page.goto('/import');
-  await paste(page, SEVEN);
-  await page.getByTestId('over').getByLabel(/Start the 14-day trial/).check();
   await page.getByRole('button', { name: 'Save 7 recipes' }).click();
   await expect(page.getByText('What was added')).toBeVisible();
   const { body } = await call(page, 'GET', '/state');
-  expect(body.plan.tier).toBe('trial');
-  expect(body.recipes.every((r: { status: string }) => r.status === 'working')).toBe(true);
+  expect(body.recipes).toHaveLength(7);
 });
 
 test('a euro sheet offers euros instead of quietly showing dollars', async ({ page }) => {

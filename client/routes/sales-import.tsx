@@ -33,7 +33,6 @@ export function ImportSales() {
           <section className="sheet"><PasteBox label="Paste your sales, headings included" action="Read my sales" oneSheet error={error} onText={read} /></section>
           <section className="stack">
             <h2>Before you start</h2>
-            <p className="note" data-testid="honest">This has not been tested on real Etsy or Shopify export files. It should cope with any table that has a date, a product and a price, but check the preview before you save.</p>
             <ul className="ticks"><li>You match the columns once. The same kind of file is remembered.</li><li>Importing the same file twice adds nothing twice.</li><li>Names, emails and addresses of your buyers are never sent or saved.</li></ul>
           </section>
         </div>
@@ -140,7 +139,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   return (
     <Page title="Check your sales" record={false}>
       <div className="between"><p className="measure">{remembered ? 'You have imported a file like this before, so its columns are filled in. ' : ''}Nothing is saved yet.</p><button type="button" className="link" onClick={back}>Use another file</button></div>
-      <p className="note">Not tested on real Etsy or Shopify export files. Check the dates, prices and amounts below against your own file.</p>
+      <p className="note" data-testid="honest">No real shop's file has been tried yet. Check the dates and amounts below against your own.</p>
       <section className="sheet stack" aria-labelledby="cols-h" ref={colsRef}><h2 id="cols-h">Which column is which?</h2>
         <div className="fields">{SALE_ROLES.map((r) => (
           <SelectField key={r.role} label={`${r.name}${r.needed || r.role === 'price' || r.role === 'total' ? '' : ' (optional)'}`} hint={r.hint || undefined} value={cols[r.role] === undefined ? '' : String(cols[r.role])} error={r.needed && cols[r.role] === undefined ? `Pick the ${r.name.toLowerCase()} column.` : r.role === 'price' && priced === undefined ? 'Pick this one, or the total for the line.' : null} onChange={(v) => setCol(r.role, v)}>

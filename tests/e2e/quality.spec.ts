@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { account, axe, call, dialog, guest, noSideScroll, phone, recipes, record, settled, sheet } from './help.ts';
+import { axe, call, dialog, guest, noSideScroll, phone, recipes, record, settled, sheet, storage } from './help.ts';
 
-const PUBLIC = ['/', '/calculator', '/calculator/soap', '/calculator/candles', '/calculator/jewelry', '/compare', '/pricing', '/start', '/signup', '/login', '/reset', '/reset?token=x', '/local-mail', '/privacy', '/terms', '/nothing-here'];
-const APP = ['/bench', '/recipes', '/recipes/new', '/shelf', '/shelf/plan', '/count', '/sales', '/sales/import', '/history', '/records', '/import', '/upgrade', '/choose', '/settings'];
+const PUBLIC = ['/', '/calculator', '/calculator/soap', '/calculator/candles', '/calculator/jewelry', '/start', '/privacy', '/nothing-here'];
+const APP = ['/bench', '/recipes', '/recipes/new', '/shelf', '/shelf/plan', '/count', '/sales', '/sales/import', '/history', '/records', '/import', '/settings'];
 
 test('S33, S34: public pages have no accessibility faults and never scroll sideways', async ({ page }) => {
   test.setTimeout(150_000);
@@ -20,7 +20,7 @@ for (const kind of ['full', 'empty'] as const) {
   test(`S33, S34: app pages of ${kind === 'full' ? 'a busy' : 'an empty'} shop are clean`, async ({ page }) => {
     test.setTimeout(180_000);
     await page.goto('/start');
-    if (kind === 'full') await call(page, 'POST', '/sample'); else await call(page, 'POST', '/guest');
+    if (kind === 'full') await call(page, 'POST', '/sample'); else await call(page, 'POST', '/shop');
     const size = page.viewportSize()!;
     const { body } = await call(page, 'GET', '/state');
     const extra = kind === 'full' ? [`/recipes/${body.recipes[0].id}`, `/shelf/${body.items[0].id}`, `/shelf/${body.items.at(-1).id}`] : ['/recipes/99999', '/shelf/99999'];
@@ -34,9 +34,9 @@ for (const kind of ['full', 'empty'] as const) {
   });
 }
 
-test('S34: forms, import check and checkout are clean too', async ({ page }) => {
+test('S34: forms and the import check are clean too', async ({ page }) => {
   test.setTimeout(120_000);
-  await account(page);
+  await guest(page);
   await page.goto('/import');
   await page.getByLabel('Paste cells').fill(sheet('5-body-butter-two-tables.csv'));
   await page.getByRole('button', { name: 'Read my sheet' }).click();
@@ -55,25 +55,14 @@ test('S34: forms, import check and checkout are clean too', async ({ page }) => 
     expect(wide, String(what)).toBeLessThanOrEqual(0);
     await page.keyboard.press('Escape');
   }
-  await page.goto('/upgrade');
-  await page.getByRole('button', { name: /^Choose \$149/ }).click();
-  await page.waitForURL('**/checkout*');
-  await axe(page, 'checkout');
 });
 
-test('S34: paused, ended, declined, paid and just-imported pages are clean', async ({ page }) => {
+test('S34: a recipe that loses money and just-imported pages are clean', async ({ page }) => {
   test.setTimeout(120_000);
-  await account(page);
+  await guest(page);
   const ids = await recipes(page, ['A', 'B', 'C', 'D']);
   const [loss] = await recipes(page, ['Tiny tin'], { price: 4_000_000, minutes: 60_000_000 });
   for (const path of [`/recipes/${ids[3]}`, `/recipes/${loss}`]) { await page.goto(path); await page.waitForTimeout(700); await axe(page, path); await noSideScroll(page, path); }
-  await page.goto('/upgrade'); await page.getByRole('button', { name: /^Choose \$149/ }).click();
-  await page.getByLabel('Test card that is declined').check(); await page.getByRole('button', { name: 'Finish test payment' }).click();
-  await expect(page.getByTestId('declined')).toBeVisible(); await axe(page, 'declined');
-  await call(page, 'POST', '/trial'); await call(page, 'POST', '/local/end-plan');
-  await page.goto('/choose'); await expect(page.getByText('Your free trial has ended.').first()).toBeVisible(); await axe(page, 'choose'); await noSideScroll(page, 'choose');
-  await page.goto('/upgrade'); await page.getByRole('button', { name: /^Choose \$149/ }).click(); await page.getByRole('button', { name: 'Finish test payment' }).click();
-  await expect(page.getByTestId('paid')).toBeVisible(); await axe(page, 'paid');
   await page.goto('/sales/import'); await page.getByLabel('Paste your sales').fill('Date,Item,Price\n2026-10-03,Tiny tin gift,4.00'); await page.getByRole('button', { name: 'Read my sales' }).click();
   await expect(page.getByText('Our guess from the name')).toBeVisible(); await axe(page, 'sales check'); await noSideScroll(page, 'sales check');
   await page.goto('/import'); await page.getByLabel('Paste cells').fill(sheet('1-soap-blocks.csv')); await page.getByRole('button', { name: 'Read my sheet' }).click(); await page.getByRole('button', { name: 'Save 2 recipes' }).click();
@@ -141,15 +130,11 @@ test('S35: a failed save keeps what was typed, and trying again saves it once', 
   await page.goto('/bench');
   await record(page, /Sold something/);
   await dialog(page).getByLabel('Price each').fill('21');
-  await page.route('**/api/sales', (r) => (r.request().method() === 'POST' ? r.abort() : r.continue()));
+  await storage(page, 'full');
   await dialog(page).getByRole('button', { name: 'Save sale' }).click();
-  await expect(dialog(page).getByRole('alert')).toContainText("That didn't save. Your numbers are still here. Try again.");
+  await expect(dialog(page).getByRole('alert')).toContainText("That didn't save. This browser may be out of space, or storage is off. Your numbers are still here. Try again.");
   await expect(dialog(page).getByLabel('Price each')).toHaveValue('21');
-  await page.unroute('**/api/sales');
-  // The server saves it but the answer is lost on the way back.
-  await page.route('**/api/sales', async (r) => { if (r.request().method() === 'POST') { await r.fetch(); await r.abort(); } else await r.continue(); }, { times: 1 });
-  await dialog(page).getByRole('button', { name: 'Save sale' }).click();
-  await expect(dialog(page).getByRole('alert')).toContainText("didn't save");
+  await storage(page, 'works');
   await dialog(page).getByRole('button', { name: 'Save sale' }).click();
   await expect(page.getByText('Sale saved.')).toBeVisible();
   expect((await call(page, 'GET', '/state')).body.counts.sales).toBe(1);
@@ -191,18 +176,6 @@ test('S35: a double tap saves once', async ({ page }) => {
   expect((await call(page, 'GET', '/state')).body.counts.batches).toBe(1);
 });
 
-test('S35: one account cannot open another\'s things by address', async ({ page, browser }) => {
-  await account(page);
-  const [id] = await recipes(page, ['Secret candle']);
-  const other = await (await browser.newContext({ baseURL: new URL(page.url()).origin })).newPage();
-  await account(other);
-  await other.goto(`/recipes/${id}`);
-  await expect(other.getByText("That recipe isn't here.")).toBeVisible();
-  await expect(other.getByText('Secret candle')).toHaveCount(0);
-  expect((await call(other, 'DELETE', `/recipes/${id}`)).status).toBe(404);
-  await other.close();
-});
-
 test('S36: future dates, negative prices and long names give clear messages', async ({ page }) => {
   await guest(page);
   await recipes(page, ['Fig candle']);
@@ -220,12 +193,12 @@ test('S36: future dates, negative prices and long names give clear messages', as
   for (const p of ['/bench', '/recipes', '/shelf']) { await page.goto(p); await expect(page.getByText(long).first()).toBeVisible(); await noSideScroll(page, p); }
 });
 
-test('the app says so when the server cannot be reached', async ({ page }) => {
+test('the app says so when the browser will not let it read', async ({ page }) => {
   await guest(page);
-  await page.route('**/api/state', (r) => r.abort());
+  await storage(page, 'off');
   await page.goto('/bench');
-  await expect(page.getByRole('alert')).toContainText("can't be reached");
-  await page.unroute('**/api/state');
+  await expect(page.getByRole('alert')).toContainText("can't be read from this browser");
+  await storage(page, 'works');
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('main').getByRole('link', { name: 'Paste my spreadsheet' })).toBeVisible();
 });

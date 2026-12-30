@@ -30,7 +30,8 @@ const RULES: Record<SaleRole, RegExp[]> = {
   total: [/^(line ?|item )(item )?(total|subtotal|amount)$/i, /^(amount|sales? amount|total|sub-?total|gross( sales?)?|net( sales?)?|revenue|sales?)$/i],
   postage: [/^(shipping|postage|delivery)$/i, /^(order )?(shipping|postage|delivery) ?(charged|paid|price|amount|total)?$/i],
   discount: [/^discount amount$/i, /^(order )?discounts?$/i],
-  fee: [/\bfees?\b/i],
+  // Shopify's "Checkout fees" are extra charges the buyer paid, not what selling cost.
+  fee: [/^(?!checkout\b).*\bfees?\b/i],
   refund: [/^refunded amount$/i, /^refund(s|ed)?( amount)?$/i],
   canceled: [/cancel/i, /^(order |financial )?status$/i],
 };

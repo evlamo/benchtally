@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { axe, call, day, dialog, guest, noSideScroll, put, recipes, record } from './help.ts';
+import { axe, call, day, guest, noSideScroll, put, recipes } from './help.ts';
 
 // Everything the sixth independent review found, walked through the way a person would meet it.
 
@@ -97,25 +97,3 @@ test('Value: every price that pays too little is found and changed together, and
   await page.setViewportSize({ width: 320, height: 800 }); await noSideScroll(page, 'all prices at 320');
 });
 
-test('F5: selling a paused recipe says why its cost is missing, and how to fix it', async ({ page }) => {
-  await guest(page); await recipes(page, ['Fig candle', 'Rose candle', 'Mint candle', 'Plum candle']);
-  let s = await state(page); const plum = s.recipes.find((r: { name: string }) => r.name === 'Plum candle'); expect(plum.status).toBe('paused');
-  await page.goto('/bench'); await record(page, /Sold something/);
-  await dialog(page).getByLabel('What sold?').selectOption({ label: 'Plum candle (paused)' }); await dialog(page).getByLabel('How many').fill('2');
-  const note = page.getByTestId('paused-sale'); await expect(note).toContainText('Plum candle is paused.'); await expect(note).toContainText('no materials come off'); await expect(note.getByRole('link', { name: 'Swap it in' })).toBeVisible();
-  await expect(page.getByTestId('sale-sum')).toContainText('Not known while paused'); await checked(page, 'a paused sale'); await shot(page, 'paused-form');
-  await dialog(page).getByRole('button', { name: 'Save sale' }).click(); await expect(dialog(page)).toHaveCount(0);
-
-  await page.goto('/bench'); const todo = page.getByRole('region', { name: 'Needs attention' });
-  await expect(todo).toContainText('1 sale of Plum candle with no cost'); await expect(page.getByText('Kept, at most')).toBeVisible(); await shot(page, 'paused-bench');
-  await page.goto('/sales'); await expect(page.getByText('$36.00 sold, at most $36.00 kept')).toBeVisible(); await expect(page.getByText(/2 sold items have no cost yet/)).toBeVisible(); await checked(page, 'sales with a cost missing'); await shot(page, 'paused-sales');
-  await page.getByRole('button', { name: 'Show them' }).click(); await expect(page.getByTestId('sales-list').getByRole('button', { name: /Plum candle/ })).toBeVisible();
-
-  // With room for it, the recipe wakes from the form. The older sale is then one tap away.
-  await call(page, 'POST', `/recipes/${s.recipes.find((r: { name: string }) => r.name === 'Mint candle').id}/pause`, {});
-  await page.goto('/bench'); await record(page, /Sold something/); await dialog(page).getByLabel('What sold?').selectOption({ label: 'Plum candle (paused)' });
-  await note.getByRole('button', { name: 'Wake it now' }).click(); await expect(note).toHaveCount(0); await expect(page.getByTestId('sale-sum')).toContainText('-$3.00');
-  await dialog(page).getByRole('button', { name: /Close|Cancel/ }).first().click();
-  await page.goto(`/recipes/${plum.id}`); await page.getByRole('button', { name: 'Take them off now' }).click(); await expect(page.getByText('Materials for those sales are off the shelf.')).toBeVisible();
-  s = await state(page); expect(s.missingCost).toBe(0); await page.goto('/sales'); await expect(page.getByText('$36.00 sold, $30.00 kept')).toBeVisible();
-});

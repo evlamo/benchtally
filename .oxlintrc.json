@@ -1,0 +1,7 @@
+{
+  "ignorePatterns": ["dist", "dist-pages"],
+  "rules": {
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
+    "no-control-regex": "off"
+  }
+}

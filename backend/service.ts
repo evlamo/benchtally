@@ -513,7 +513,7 @@ export class Service {
     }
     say(tally.sales.size, 'sale', 'sales'); say(tally.batches.size, 'batch', 'batches'); say(tally.buys.size, 'purchase', 'purchases');
     say(tally.moves.size, 'shelf entry', 'shelf entries'); say(tally.recipes.size, 'other recipe', 'other recipes');
-    if (blocks.length) throw new Oops(409, 'blocked', `This import can't be undone because ${blocks.join(', ')} already use${tally.sales.size + tally.batches.size + tally.buys.size + tally.moves.size + tally.recipes.size === 1 ? 's' : ''} what it added. Delete ${blocks.length === 1 && /^1 /.test(blocks[0]!) ? 'it' : 'them'} first. Nothing was changed.`);
+    if (blocks.length) throw new Oops(409, 'blocked', `This import can't be undone because ${blocks.join(', ')} already use${tally.sales.size + tally.batches.size + tally.buys.size + tally.moves.size + tally.recipes.size === 1 ? 's' : ''} what it added. Delete ${blocks.length === 1 && blocks[0]!.startsWith('1 ') ? 'it' : 'them'} first. Nothing was changed.`);
     // An import is mostly undone because it was read wrongly, so its columns are not remembered either.
     for (const print of d.columns ?? []) this.db.run('DELETE FROM column_maps WHERE shop_id = ? AND fingerprint = ?', this.shopId, print);
     for (const r of d.recipes) this.db.run('DELETE FROM recipes WHERE shop_id = ? AND id = ?', this.shopId, r);

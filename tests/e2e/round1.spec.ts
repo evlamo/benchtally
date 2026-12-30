@@ -224,13 +224,3 @@ test('F8: a sales file takes no fee nobody chose, and shows fees and postage as 
   await expect(fee).toHaveValue(String(fair));
 });
 
-test('F10: a paused recipe says so in the ranking', async ({ page }) => {
-  await guest(page);
-  await recipes(page, ['Fig candle']);
-  await recipes(page, ['Best candle'], { working: false, price: 40_000_000 });
-  await page.goto('/bench');
-  const rows = page.locator('.payrow');
-  await expect(rows.nth(0)).toContainText('Best candle'); await expect(rows.nth(0).getByText('Paused', { exact: true })).toBeVisible();
-  await expect(page.getByText('an hour for Best candle (paused)')).toBeVisible();
-  await expect(rows.nth(1)).not.toContainText('Paused');
-});

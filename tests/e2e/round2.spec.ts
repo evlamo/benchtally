@@ -251,7 +251,7 @@ test('F8: a recipe being typed survives a reload and leaving, until it is saved 
   await expect(page.getByLabel('Selling price', { exact: true })).toHaveValue('18');
 });
 
-test('F9: a recipe can be copied, several times in a row, up to the free limit', async ({ page }) => {
+test('F9: a recipe can be copied, several times in a row', async ({ page }) => {
   await guest(page);
   const [id] = await recipes(page, ['Fig candle']);
   await page.goto(`/recipes/${id}`);
@@ -272,13 +272,6 @@ test('F9: a recipe can be copied, several times in a row, up to the free limit',
   await expect(page.getByTestId('cost-each')).toHaveText('$3.00');
   const state = (await call(page, 'GET', '/state')).body;
   expect(state.recipes.map((r: { name: string; price: number; lines: unknown[] }) => [r.name, r.price, r.lines.length])).toEqual([['Fig candle', 18e6, 2], ['Pine candle', 18e6, 2], ['Rose candle', 20e6, 2]]);
-  // Number four meets the same limit as any other recipe.
-  await page.getByRole('link', { name: 'Copy this recipe' }).click();
-  await name.fill('Mint candle');
-  await page.getByRole('button', { name: 'Save recipe', exact: true }).click();
-  await expect(dialog(page)).toContainText('Free keeps 3 recipes working');
-  await dialog(page).getByRole('button', { name: 'Save it paused' }).click();
-  await expect(page.getByText('Paused on Free.')).toBeVisible();
 });
 
 test('F10: a whole line in one cell is split and said so', async ({ page }) => {

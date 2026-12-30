@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { call, guest, recipes } from './help.ts';
+import { call, file, guest, recipes } from './help.ts';
 
 const paste = async (page: Page, text: string) => { await page.getByLabel('Paste your sales').fill(text); await page.getByRole('button', { name: 'Read my sales' }).click(); };
 
@@ -13,26 +13,27 @@ test('S23, S24, S25: import a file, match names once, nothing twice, nobody\'s d
   await guest(page);
   await recipes(page, ['Fig candle', 'Pine candle', 'E']);
   await page.goto('/sales/import');
-  await expect(page.getByTestId('honest')).toContainText('not been tested on real Etsy or Shopify export files');
   await paste(page, CSV);
-  await expect(page.getByText('Not tested on real Etsy or Shopify export files.')).toBeVisible();
+  await expect(page.getByTestId('honest')).toContainText("No real shop's file has been tried yet.");
   const options = await page.locator('select option').allTextContents();
   expect(options.some((o) => /Buyer|Ship City|Pat Example/.test(o))).toBe(false);
   await expect(page.getByTestId('sales-preview').getByRole('row')).toHaveCount(3);
   await expect(page.getByText('1 canceled order: 9003')).toBeVisible();
   await expect(page.getByLabel(/^Fig Candle, handmade/)).toHaveValue(/\d+/);
   await expect(page.getByLabel('Mystery tin')).toHaveValue('');
-  const sent: string[] = [];
-  page.on('request', (r) => { if (r.method() === 'POST') sent.push(r.postData() ?? ''); });
+  // What the page hands to the shop. Nothing goes over the network at all.
+  await page.evaluate(() => { const w = window as unknown as { sent: string[] }; w.sent = []; const make = Request; window.Request = class extends make { constructor(...a: ConstructorParameters<typeof Request>) { super(...a); if (typeof a[1]?.body === 'string') w.sent.push(a[1].body); } } as typeof Request; });
+  const asked: string[] = []; page.on('request', (r) => asked.push(r.url()));
   await page.getByRole('button', { name: 'Save 2 orders' }).click();
   await expect(page.getByRole('heading', { name: '2 sales added' }).locator('visible=true')).toBeVisible();
+  const sent = await page.evaluate(() => (window as unknown as { sent: string[] }).sent); expect(asked).toEqual([]);
   expect(sent.join('')).not.toMatch(/Pat|example\.com|Troy/);
   const saved = sent.find((b) => b.includes('"fingerprint"')); expect(saved).toBeTruthy();
   const { body } = await call(page, 'GET', '/sales');
   const first = body.sales.find((s: { orderNo: string }) => s.orderNo === '9001');
   expect(first.lines).toHaveLength(2); expect(first.postageCharged).toBe(5_000_000); expect(first.discount).toBe(1_000_000); expect(first.missing).toBe(false);
   expect(body.sales.find((s: { orderNo: string }) => s.orderNo === '9002').missing).toBe(true);
-  const everything = await page.evaluate(() => fetch('/api/export/everything.json').then((r) => r.text()));
+  const everything = (await file(page, '/export/everything.json')).text;
   expect(everything).not.toMatch(/Pat Example|pat@example|Troy/);
 
   // The same file again
@@ -41,7 +42,7 @@ test('S23, S24, S25: import a file, match names once, nothing twice, nobody\'s d
   await expect(page.getByText('You have imported a file like this before')).toBeVisible();
   // It says so before anything is saved, and leaves nothing to save.
   await expect(page.getByTestId('repeats')).toContainText('2 orders are already here'); await expect(page.getByRole('button', { name: 'Save 0 orders' })).toBeDisabled();
-  // Sent again anyway, as a second tab could, the server still adds nothing.
+  // Sent again anyway, as a second tab could, it still adds nothing.
   const again = await call(page, 'POST', '/imports/sales', JSON.parse(saved!)); expect(again.body).toMatchObject({ added: 0, repeats: 2 });
   expect((await call(page, 'GET', '/state')).body.counts.sales).toBe(2);
 
