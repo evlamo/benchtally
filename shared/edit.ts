@@ -10,6 +10,25 @@ export interface Merged<T> {
   clash: string[];
 }
 
+type Row = Record<string, unknown>;
+const rowsOf = (v: unknown): Row[] | null => (Array.isArray(v) && v.every((x) => x && typeof x === 'object' && !Array.isArray(x)) ? v as Row[] : null);
+/** What a line is about and what its numbers count in. If either edit touched these, the two can't be mixed. */
+const ABOUT = ['itemId', 'recipeId', 'label', 'unit', 'size'];
+
+/** Lines changed in different places, such as a price here and a quantity there. Null when they can't be put together safely. */
+function mergeLines(was: unknown, mine: unknown, now: unknown): Row[] | null {
+  const [a, b, c] = [rowsOf(was), rowsOf(mine), rowsOf(now)];
+  if (!a || !b || !c || a.length !== b.length || a.length !== c.length) return null;
+  const out: Row[] = [];
+  for (const [i, line] of a.entries()) {
+    if (ABOUT.some((k) => spell(line[k]) !== spell(b[i]![k]) || spell(line[k]) !== spell(c[i]![k]))) return null;
+    const both = mergeEdit<Row>(line, b[i]!, c[i]!);
+    if (both.clash.length) return null;
+    out.push(both.entry);
+  }
+  return out;
+}
+
 /**
  * Puts one person's edit on top of what has been saved since they opened it.
  * `was` is the entry as they saw it, `mine` is what they send, and `now` is what is saved.
@@ -25,6 +44,10 @@ export function mergeEdit<T extends object>(was: Partial<T>, mine: Partial<T>, n
     const [then, sent, saved] = [of(was), of(mine), of(now)];
     if (sent === saved) continue;
     if (sent === then) { out.kept.push(key); continue; }
+    if (saved !== then && keys.length === 1) {
+      const lines = mergeLines(was[key], mine[key], now[key]);
+      if (lines) { out.entry[key] = lines as T[typeof key]; out.kept.push(key); continue; }
+    }
     if (saved !== then) out.clash.push(key);
     if (saved === then || settle === 'mine') for (const k of keys) out.entry[k] = mine[k]!;
   }

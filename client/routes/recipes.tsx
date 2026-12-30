@@ -8,7 +8,7 @@ import { api, ApiFail, today } from '../api.ts';
 import { blankLine, changedIn, dropDraft, findDraft, formOf, keepDraft, openDrafts, textOf, type Form, type LineEdit, type Slot } from '../drafts.ts';
 import { Page } from '../parts/shell.tsx';
 import { useRecord } from '../parts/record.tsx';
-import { MiniTape, Tape, tapeMath } from '../parts/tape.tsx';
+import { BarKey, MiniTape, Tape, tapeMath } from '../parts/tape.tsx';
 import { Cross, count, Dialog, Empty, inField, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { batchSteps, below, eachText, paySteps, perHourText, rateText, useShop, type View, viewRecipe } from '../store.tsx';
 
@@ -45,7 +45,7 @@ export function Recipes() {
         </ul>
         {!views.length && <p style={{ padding: 16 }}>No recipe has "{q}" in its name.</p>}
       </div>
-      <p className="small quiet">Bars share one scale: materials, fees and postage, your time, kept.</p>
+      <BarKey />
     </Page>
   );
 }

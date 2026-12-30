@@ -81,6 +81,22 @@ test('S33: main tap targets are at least 44 by 44', async ({ page }) => {
   }
 });
 
+test('on a phone, everything that is pressed is at least 44 high, apart from links inside a sentence', async ({ page }) => {
+  test.skip(!phone(page), 'for fingers'); test.setTimeout(150_000);
+  await page.goto('/start'); await call(page, 'POST', '/sample'); const { body } = await call(page, 'GET', '/state');
+  const low: string[] = [];
+  for (const path of ['/', '/calculator', '/calculator/soap', '/privacy', '/bench', '/recipes', `/recipes/${body.recipes[0].id}`, '/recipes/new', '/shelf', '/shelf/plan', `/shelf/${body.items[0].id}`, '/count', '/sales', '/sales/import', '/history', '/records', '/import', '/settings']) {
+    await page.goto(path); await page.waitForLoadState('networkidle');
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      low.push(...await page.evaluate(([at, wide]) => [...document.querySelectorAll<HTMLElement>('a, button, summary, select')]
+        .filter((e) => e.checkVisibility() && !e.classList.contains('sr') && !(getComputedStyle(e).display === 'inline' && e.closest('p, .hint, li')))
+        .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height < 43.5; }).map((e) => `${at} ${wide}: ${e.tagName} ${e.textContent?.slice(0, 40)} ${Math.round(e.getBoundingClientRect().height)}`), [path, width] as const));
+    }
+  }
+  expect(low).toEqual([]);
+});
+
 test('S34: a sale can be recorded with the keyboard alone, and focus is visible and returns', async ({ page }) => {
   test.skip(phone(page), 'keyboard run is done at desk size');
   await guest(page);

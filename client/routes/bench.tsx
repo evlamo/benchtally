@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import { today } from '../api.ts';
 import { Page } from '../parts/shell.tsx';
 import { useRecord } from '../parts/record.tsx';
-import { MiniTape, tapeMath } from '../parts/tape.tsx';
+import { BarKey, MiniTape, tapeMath } from '../parts/tape.tsx';
 import { count, Empty, monthText } from '../parts/ui.tsx';
 import { batchesLeft, onShelf, perHourText, stockOf, useShop, viewRecipe, type View } from '../store.tsx';
 
@@ -56,6 +56,7 @@ export function Bench() {
             {ranked.slice(0, 8).map((v) => <PayRow key={v.recipe.id} v={v} max={max} text={perHourText(v.pay!.perHour, cur)} />)}
             {rest.slice(0, 6).map((v) => <PayRow key={v.recipe.id} v={v} max={max} text={v.problems[0] ?? ''} quiet />)}
           </ul>
+          <div style={{ padding: '10px 16px', borderTop: '1px solid var(--rule)' }}><BarKey /></div>
         </section>
         <section className="sheet flush" aria-labelledby="todo-h">
           <div className="sheet-head"><h2 id="todo-h">Needs attention</h2>{todo.length > 0 && <span className="quiet">{todo.length}</span>}</div>

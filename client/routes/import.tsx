@@ -184,7 +184,7 @@ function Check({ grid, unpacked, saved, change, onDone }: { grid: Grid; unpacked
           </section>
           {draft.materials.length > 0 && <Materials draft={draft} kept={priceKept} fixes={fixes} fix={fix} />}
           {draft.ignored.length > 0 && (
-            <details className="sheet"><summary className="strong" style={{ cursor: 'pointer', minHeight: 28 }}>{count(draft.ignored.length, 'row')} left out</summary>
+            <details className="sheet"><summary className="strong" style={{ cursor: 'pointer', minHeight: 44, padding: '8px 0' }}>{count(draft.ignored.length, 'row')} left out</summary>
               <ul className="ticks" data-testid="ignored">{draft.ignored.slice(0, 200).map((g, i) => <li key={i}><span className="wrap-any">Row {g.row + 1}: {g.text.slice(0, 90)}</span><br /><span className="small quiet">{g.reason}</span></li>)}</ul></details>)}
         </div>
       </div>

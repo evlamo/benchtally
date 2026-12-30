@@ -60,7 +60,7 @@ function Fees() {
   const s = useShop();
   const [edit, setEdit] = useState<FeeSet | 'new' | null>(null);
   return (
-    <section className="sheet flush" id="fees" aria-labelledby="fees-h" style={{ scrollMarginTop: 16 }}><div className="sheet-head"><h2 id="fees-h">Selling fees</h2><button type="button" className="link small" style={{ padding: 0, minHeight: 32 }} onClick={() => setEdit('new')}>Add a fee set</button></div>
+    <section className="sheet flush" id="fees" aria-labelledby="fees-h" style={{ scrollMarginTop: 16 }}><div className="sheet-head"><h2 id="fees-h">Selling fees</h2><button type="button" className="link small" onClick={() => setEdit('new')}>Add a fee set</button></div>
       {s.fees.length ? <ul className="rows">{s.fees.map((f) => <li key={f.id}><button type="button" className="rowlink" onClick={() => setEdit(f)}><span className="name">{f.name}</span><span className="small quiet">{pct(f.pct)} of the order, {s.$(f.perOrder)} an order, {s.$(f.perItem)} an item{f.isDefault ? '. Used for new recipes' : ''}</span></button></li>)}</ul> : <p style={{ padding: 16 }}>No fee sets. Sales are recorded with no fees unless you type them.</p>}
       <p className="small quiet" style={{ padding: '12px 16px', borderTop: '1px solid var(--rule)' }}>These rates are only a starting point. Copy yours from your own shop's fee page. Changing a rate affects new sales, not old ones.</p>
       {edit && <FeeDialog fee={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}

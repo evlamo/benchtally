@@ -120,6 +120,11 @@ export function Tape({ data, pull = false, onAddTime, onAddPrice, tight = false 
 }
 
 /** Eight pixels of the same thing for lists. Every row shares one scale so they can be compared. */
+/** Says what the colors of the small bars mean. */
+export const BarKey = () => (
+  <p className="small quiet barkey"><span>The price of one:</span>{[['materials', 'materials'], ['fees', 'fees and postage'], ['time', 'your time'], ['kept', 'kept']].map(([id, name]) => <span key={id}><i className={`c-${id}`} aria-hidden="true" />{name}</span>)}</p>
+);
+
 export function MiniTape({ data, max }: { data: TapeData; max: number }) {
   const { price, spent, kept } = tapeMath(data);
   const top = Math.max(max, 1);

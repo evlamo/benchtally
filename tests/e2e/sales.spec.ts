@@ -21,9 +21,9 @@ test('S23, S24, S25: import a file, match names once, nothing twice, nobody\'s d
   await expect(page.getByText('1 canceled order: 9003')).toBeVisible();
   await expect(page.getByLabel(/^Fig Candle, handmade/)).toHaveValue(/\d+/);
   await expect(page.getByLabel('Mystery tin')).toHaveValue('');
-  // What the page hands to the shop. Nothing goes over the network at all.
+  // What the page hands to the shop. Only the app's own files may be fetched meanwhile.
   await page.evaluate(() => { const w = window as unknown as { sent: string[] }; w.sent = []; const make = Request; window.Request = class extends make { constructor(...a: ConstructorParameters<typeof Request>) { super(...a); if (typeof a[1]?.body === 'string') w.sent.push(a[1].body); } } as typeof Request; });
-  const asked: string[] = []; page.on('request', (r) => asked.push(r.url()));
+  const asked: string[] = []; page.on('request', (r) => { if (r.method() !== 'GET' || !new URL(r.url()).pathname.startsWith('/assets/')) asked.push(r.url()); });
   await page.getByRole('button', { name: 'Save 2 orders' }).click();
   await expect(page.getByRole('heading', { name: '2 sales added' }).locator('visible=true')).toBeVisible();
   const sent = await page.evaluate(() => (window as unknown as { sent: string[] }).sent); expect(asked).toEqual([]);

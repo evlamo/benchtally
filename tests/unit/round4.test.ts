@@ -142,6 +142,14 @@ describe('F4: two edits of one entry', () => {
     expect(mergeEdit(was, mine, now)).toEqual({ entry: { refund: 18, note: 'Broken', feeId: null, fee: 2 }, kept: ['note'], clash: ['refund'] });
     expect(mergeEdit(was, mine, now, 'mine').entry).toEqual({ refund: 5, note: 'Broken', feeId: null, fee: 2 });
   });
+  it('puts a price changed here and a quantity changed there together, and asks when both changed the same one', () => {
+    const line = { itemId: 1, qty: 2, price: 18 }; const two = { itemId: 2, qty: 1, price: 5 }; const of = (...lines: object[]) => ({ lines });
+    expect(mergeEdit(of(line, two), of({ ...line, price: 20 }, two), of({ ...line, qty: 3 }, two))).toEqual({ entry: of({ ...line, qty: 3, price: 20 }, two), kept: ['lines'], clash: [] });
+    expect(mergeEdit(of(line, two), of({ ...line, price: 20 }, two), of(line, { ...two, qty: 4 }))).toEqual({ entry: of({ ...line, price: 20 }, { ...two, qty: 4 }), kept: ['lines'], clash: [] });
+    expect(mergeEdit(of(line), of({ ...line, price: 20 }), of({ ...line, price: 21 })).clash).toEqual(['lines']);
+    expect(mergeEdit(of(line), of({ ...line, itemId: 2 }), of({ ...line, qty: 3 })).clash).toEqual(['lines']);
+    expect(mergeEdit(of(line, two), of(line), of({ ...line, qty: 3 }, two)).clash).toEqual(['lines']);
+  });
   it('does not mind the order of keys, and ignores what an edit leaves out', () => {
     expect(mergeEdit<{ lines: object[]; value?: number }>({ lines: [{ a: 1, b: 2 }] }, { lines: [{ b: 2, a: 1 }] }, { lines: [{ a: 1, b: 2 }], value: 9 })).toEqual({ entry: { lines: [{ a: 1, b: 2 }], value: 9 }, kept: [], clash: [] });
   });
