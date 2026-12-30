@@ -102,13 +102,13 @@ export function Tape({ data, pull = false, onAddTime, onAddPrice, tight = false 
           <tbody>
             {parts.map((p) => {
               const isKept = p.id === 'kept';
-              const value = isKept ? kept : p.amount;
+              const value = isKept ? Math.abs(kept) : p.amount;
               // In words where there is no true figure to show.
               const words = p.id === 'materials' && data.part ? 'Part missing' : p.id === 'time' && data.time === null ? onAddTime ?? 'Not entered'
                 : isKept && data.price === null ? onAddPrice ?? 'Add a price' : isKept && data.part ? 'Not finished' : null;
               return (
                 <tr key={p.id}>
-                  <th scope="row"><span className={`swatch c-${p.id}`} aria-hidden="true" />{p.name}{isKept && loss ? ' (a loss)' : ''}</th>
+                  <th scope="row"><span className={`swatch c-${p.id}`} aria-hidden="true" />{isKept && loss ? p.name.replace('Kept', 'Lost') : p.name}</th>
                   <td className={words !== null ? 'right nowrap' : `right num${isKept && loss ? ' loss' : ''}`}>{words ?? m(value)}</td>
                   <td className="right num quiet">{words !== null || price === 0 ? '' : `${Math.round((value / price) * 100)}%`}</td>
                 </tr>);
@@ -123,6 +123,11 @@ export function Tape({ data, pull = false, onAddTime, onAddPrice, tight = false 
 /** Says what the colors of the small bars mean. */
 export const BarKey = () => (
   <p className="small quiet barkey"><span>The price of one:</span>{[['materials', 'materials'], ['fees', 'fees and postage'], ['time', 'your time'], ['kept', 'kept']].map(([id, name]) => <span key={id}><i className={`c-${id}`} aria-hidden="true" />{name}</span>)}</p>
+);
+
+/** One bar as long as the number beside it. Nothing earned is no bar. */
+export const Bar = ({ value, max }: { value: number; max: number }) => (
+  <div className="minitape" aria-hidden="true"><i className="c-kept" style={{ left: 0, width: `${(Math.max(0, value) / Math.max(max, 1)) * 100}%` }} /></div>
 );
 
 export function MiniTape({ data, max }: { data: TapeData; max: number }) {

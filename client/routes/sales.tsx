@@ -6,7 +6,7 @@ import { api } from '../api.ts';
 import { Page } from '../parts/shell.tsx';
 import { MOVE_NAMES, useRecord } from '../parts/record.tsx';
 import { count, dayText, Empty, LoadError, Loading, MathButton, monthText, SaveError, SelectField, TextField, useSave, useToast, type Step } from '../parts/ui.tsx';
-import { useShop } from '../store.tsx';
+import { keptWord, useShop } from '../store.tsx';
 
 const PAGE = 50;
 
@@ -51,7 +51,7 @@ export function Sales() {
                 <li key={o.id}>
                   {first && (
                     <div style={{ padding: '14px 16px 8px', background: 'var(--bench)', borderBottom: '1px solid var(--rule)' }}>
-                      <div className="between"><h2 style={{ fontSize: 17 }}>{monthText(month)}</h2>{sum && <span className="small quiet num">{s.$(sum.sales)} sold, {sum.missing > 0 && 'at most '}{s.$(sum.kept)} kept</span>}</div>
+                      <div className="between"><h2 style={{ fontSize: 17 }}>{monthText(month)}</h2>{sum && <span className="small quiet num">{s.$(sum.sales)} sold, {sum.missing > 0 && (sum.kept < 0 ? 'at least ' : 'at most ')}{s.$(Math.abs(sum.kept))} {keptWord(sum.kept).toLowerCase()}</span>}</div>
                       {sum && sum.missing > 0 && <p className="small">{count(sum.missing, 'sold item has', 'sold items have')} no cost yet, so the real amount kept is lower. <button type="button" className="link small" style={{ padding: 0, minHeight: 24 }} onClick={() => { setAt(0); setParams({ show: 'missing' }, { replace: true }); }}>Show {sum.missing > 1 ? 'them' : 'it'}</button></p>}
                     </div>)}
                   <SaleRow o={o} />
@@ -78,18 +78,18 @@ function SaleRow({ o }: { o: SaleOut }) {
     { label: 'Less selling fees', work: o.feeManual ? 'Typed in' : o.feeId === null ? 'No fees' : `${s.fees.find((f) => f.id === o.feeId)?.name ?? 'Saved rate'}, on ${s.$(goods + o.postageCharged - o.discount)}`, value: s.$(-o.fee) },
     ...(o.postagePaid ? [{ label: 'Less postage you paid', value: s.$(-o.postagePaid) }] : []),
     ...o.lines.map((l) => ({ label: `Less cost of ${l.itemId ? s.byId.get(l.itemId)?.name ?? l.label : l.label}`, work: l.made ? `${l.qty - l.made} from stock, ${l.made} made for this sale` : 'Average cost at the time', value: l.missing ? 'Missing' : s.$(-l.cost) })),
-    { label: 'Kept, before your time', value: o.missing ? 'Cost missing' : s.$(o.kept), strong: true },
+    { label: `${o.missing ? 'Kept' : keptWord(o.kept)}, before your time`, value: o.missing ? 'Cost missing' : s.$(Math.abs(o.kept)), strong: true },
   ];
   return (
     <>
       <button type="button" className="rowlink" aria-expanded={more} onClick={() => setMore(!more)} style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
         <span className="name">{names}</span><span className="num right strong">{s.$(o.total)}</span>
         <span className="small quiet">{dayText(o.date, true)}{o.orderNo && `, order ${o.orderNo}`}{o.channel && `, ${o.channel}`}</span>
-        <span className="small right">{o.missing ? <span className="tag low">Cost missing</span> : <span className={`num ${o.kept < 0 ? 'loss' : 'quiet'}`}>{o.kept < 0 ? 'Lost ' : 'Kept '}{s.$(Math.abs(o.kept))}</span>}</span>
+        <span className="small right">{o.missing ? <span className="tag low">Cost missing</span> : <span className={`num ${o.kept < 0 ? 'loss' : 'quiet'}`}>{keptWord(o.kept)} {s.$(Math.abs(o.kept))}</span>}</span>
       </button>
       {more && (
         <div className="stack-s" style={{ padding: '4px 16px 16px' }} data-testid="sale-detail">
-          <dl className="stats"><div><dt>Fees</dt><dd style={{ fontSize: 20 }}>{s.$(o.fee)}</dd></div><div><dt>Cost</dt><dd style={{ fontSize: 20 }}>{o.missing ? 'Missing' : s.$(o.cost)}</dd></div><div><dt>Kept</dt><dd style={{ fontSize: 20 }}>{o.missing ? 'Not known' : s.$(o.kept)}</dd></div></dl>
+          <dl className="stats"><div><dt>Fees</dt><dd style={{ fontSize: 20 }}>{s.$(o.fee)}</dd></div><div><dt>Cost</dt><dd style={{ fontSize: 20 }}>{o.missing ? 'Missing' : s.$(o.cost)}</dd></div><div><dt>{o.missing ? 'Kept' : keptWord(o.kept)}</dt><dd style={{ fontSize: 20 }}>{o.missing ? 'Not known' : s.$(Math.abs(o.kept))}</dd></div></dl>
           {o.lines.filter((l) => l.made > 0).map((l) => <p key={l.id} className="small quiet">{l.made} made for this sale. Used {l.uses.map((u) => `${amountText(u.qty, u.unit)} ${u.name}`).join(', ')}.</p>)}
           {o.lines.filter((l) => l.waiting).map((l) => { const r = s.recipes.find((x) => x.productId === l.itemId); return <p key={l.id} className="small note">No materials came off for {r?.name ?? 'this'}. {r && <Link to={`/recipes/${r.id}`}>Take them off</Link>}</p>; })}
           {o.note && <p className="small wrap-any">{o.note}</p>}

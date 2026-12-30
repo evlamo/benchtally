@@ -7,7 +7,7 @@ import { api, today } from '../api.ts';
 import { Page } from '../parts/shell.tsx';
 import { useRecord } from '../parts/record.tsx';
 import { count, dayText, Dialog, Empty, LoadError, Loading, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, toFirstError, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
-import { batchesLeft, below, eachText, onShelf, rateText, stockOf, useShop, viewRecipe } from '../store.tsx';
+import { batchesLeft, below, eachText, onShelf, rateText, stockOf, sumCents, useShop, viewRecipe } from '../store.tsx';
 import { WeighDialog } from './recipes.tsx';
 
 const STOCK_TAG = { uncounted: ['Not counted yet', ''], below: ['Below zero', 'below'], low: ['Low', 'low'], fine: ['', ''] } as const;
@@ -20,7 +20,7 @@ export function Shelf() {
   const live = s.items.filter(onShelf);
   const pick = (i: Item) => show === 'low' ? ['low', 'below'].includes(stockOf(i, s.recipes, s.byId)) : show === 'below' ? stockOf(i, s.recipes, s.byId) === 'below' : show === 'noprice' ? i.kind === 'material' && !i.price : show === 'uncounted' ? !i.tracked && i.kind === 'material' : true;
   const mats = live.filter((i) => i.kind === 'material' && pick(i)); const goods = live.filter((i) => i.kind === 'product' && pick(i));
-  const value = (list: Item[]) => list.reduce((a, i) => a + (i.tracked && i.value > 0 ? i.value : 0), 0);
+  const value = (list: Item[]) => sumCents(list.map((i) => (i.tracked && i.value > 0 ? i.value : 0)));
   const total = value(live);
   const uncounted = live.filter((i) => i.kind === 'material' && !i.tracked).length;
   const steps = live.filter((i) => i.tracked && i.value !== 0).sort((a, b) => b.value - a.value).map((i) => ({ label: i.name, work: `${amountText(i.onHand, i.unit)} at the average paid`, value: s.$(i.value) }));
@@ -52,7 +52,7 @@ function Group({ title, list, total }: { title: string; list: Item[]; total: num
         return (
           <li key={i.id}><Link className="rowlink" to={`/shelf/${i.id}`} style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
             <span className="name">{i.name}</span><span className="right num">{known ? amountText(i.onHand, i.unit) : <span className="small quiet" style={{ fontFamily: 'var(--text)' }}>{i.kind === 'product' ? 'None made yet' : tag}</span>}</span>
-            <span className="small quiet">{i.kind === 'material' ? rateText(i, s.$) : ''}{left ? `${i.price ? ', ' : ''}enough for ${count(left.n, 'batch', 'batches')} of ${left.recipe}` : ''}</span><span className="right small">{known && tag ? <span className={`tag ${cls}`}>{tag}</span> : i.tracked ? <span className="num quiet">{s.$(i.value)}</span> : ''}</span>
+            <span className="small quiet">{i.kind === 'material' ? rateText(i, s.$) : ''}{left ? `${i.price ? ', ' : ''}enough for ${count(left.n, 'batch', 'batches')} of ${left.recipe}` : ''}</span><span className="right small">{known && tag && <span className={`tag ${cls}`}>{tag}</span>}{i.tracked && !below(i) && <span className="num quiet">{known && tag ? ' ' : ''}{s.$(i.value)}</span>}</span>
           </Link></li>);
       })}</ul></section>
   );
@@ -195,7 +195,7 @@ export function Count() {
   const save = useSave();
   const [params] = useSearchParams();
   const only = Number(params.get('item')) || null;
-  const store = `bt-count-${s.shop.id}`;
+  const store = `bt-count-${s.shop.mark}`;
   const [typed, setTyped] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem(store) ?? '{}') as Record<string, string>; } catch { return {}; } });
   const [date, setDate] = useState(today());
   const [review, setReview] = useState(false);
@@ -234,8 +234,8 @@ export function Count() {
     setTyped({});
     try { localStorage.removeItem(store); } catch { /* storage is off */ }
     await s.refresh();
-    toast(`${count(lines.length, 'item')} counted.`);
     await go(only ? `/shelf/${only}` : '/shelf');
+    toast(`${count(lines.length, 'item')} counted.`);
   });
   if (!items.length) return <Page title="Count the shelf" record={false}><Empty action={<Link className="btn yellow" to="/import">Paste my spreadsheet</Link>}>There is nothing to count yet. Add a recipe or a material first.</Empty></Page>;
   if (review) {

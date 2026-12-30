@@ -1,4 +1,4 @@
-import { plain } from '../shared/money.ts';
+import { CENT, cents, plain } from '../shared/money.ts';
 import { fromBase, unitName } from '../shared/units.ts';
 import type { Db } from './db.ts';
 import { itemsOut, linesBySale, load, recipesOut, recordsOut, saleOut } from './ledger.ts';
@@ -14,7 +14,8 @@ export function csvCell(v: CellOut): string {
 }
 export const toCsv = (rows: CellOut[][]): string => `﻿${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 
-const cash = (micros: number): number => Number(plain(Math.round(micros / 10_000) * 10_000, 2));
+/** Whole cents, as on the screen. Only the price of one thing has more places. */
+const cash = (micros: number): number => Number(plain(cents(micros), 2));
 const fine = (micros: number): number => Number(plain(micros, 4));
 const count = (qty: number, unit: string): number => Number(plain(fromBase(qty, unit), 4));
 
@@ -43,21 +44,27 @@ export function exportFile(db: Db, shopId: number, file: FileName, today: string
           l ? byId.get(l.itemId)?.name ?? '' : '', l ? Number(plain(l.amount, 6)) : '', l ? unitName(l.unit) : '', r.note]))]);
     case 'purchases': {
       const lines = Map.groupBy(db.all('SELECT * FROM purchase_lines WHERE shop_id = ? ORDER BY pos', shopId), (l) => l.purchase_id as number);
-      const rows = db.all('SELECT * FROM purchases WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).filter((p) => inYear(p.date)).flatMap((p) =>
-        (lines.get(p.id) ?? []).map((l): CellOut[] => [p.date, p.supplier, byId.get(l.item_id)?.name ?? '', Number(plain(l.packs, 4)), Number(plain(l.size, 4)), unitName(l.unit), cash(l.cost), fine(l.delivered - l.cost), fine(l.delivered), p.note]));
+      const rows = db.all('SELECT * FROM purchases WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).filter((p) => inYear(p.date)).flatMap((p) => {
+        // Each share is what the running total grew by, so the shares come to exactly what the delivery cost.
+        let run = 0;
+        return (lines.get(p.id) ?? []).map((l): CellOut[] => {
+          const before = cents(run); run += l.delivered - l.cost; const share = cents(run) - before;
+          return [p.date, p.supplier, byId.get(l.item_id)?.name ?? '', Number(plain(l.packs, 4)), Number(plain(l.size, 4)), unitName(l.unit), cash(l.cost), cash(share), cash(l.cost + share), p.note];
+        });
+      });
       return toCsv([...head, ['Date', 'Bought from', 'Material', 'Packs', 'Pack size', 'Unit', 'Cost', 'Share of delivery', 'Delivered cost', 'Note'], ...rows]);
     }
     case 'batches':
       return toCsv([...head, ['Date', 'Product', 'Planned', 'Made', 'Batch cost', 'Cost each', 'Note'],
         ...db.all('SELECT * FROM batches WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).filter((b) => inYear(b.date)).map((b): CellOut[] => {
           const c = loaded.result.costs.get(`b${b.id}`)?.cost ?? 0;
-          return [b.date, byId.get(b.product_id)?.name ?? '', b.planned, b.made, fine(c), b.made ? fine(c / b.made) : '', b.note];
+          return [b.date, byId.get(b.product_id)?.name ?? '', b.planned, b.made, cash(c), b.made ? fine(c / b.made) : '', b.note];
         })]);
     case 'sales': {
       const lines = linesBySale(db, shopId);
       const rows = db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).filter((s) => inYear(s.date)).flatMap((s) => {
         const o = saleOut(s, lines.get(s.id) ?? [], loaded, byId);
-        return o.lines.map((l, i): CellOut[] => [o.date, o.orderNo, o.channel, l.itemId ? byId.get(l.itemId)?.name ?? '' : l.label, l.qty, fine(l.price), l.missing ? 'missing' : fine(l.cost), l.made,
+        return o.lines.map((l, i): CellOut[] => [o.date, o.orderNo, o.channel, l.itemId ? byId.get(l.itemId)?.name ?? '' : l.label, l.qty, fine(l.price), l.missing ? 'missing' : cash(l.cost), l.made,
           ...(i === 0 ? [cash(o.postageCharged), cash(o.postagePaid), cash(o.discount), cash(o.refund), cash(o.fee), o.missing ? 'missing' : cash(o.kept)] : ['', '', '', '', '', '']), i === 0 ? o.note : '']);
       });
       return toCsv([...head, ['Date', 'Order', 'Sold on', 'Product', 'Quantity', 'Price each', 'Cost of goods', 'Made for this sale', 'Postage charged', 'Postage paid', 'Discount', 'Refund', 'Selling fees', 'Kept before your time', 'Note'], ...rows]);
@@ -65,7 +72,13 @@ export function exportFile(db: Db, shopId: number, file: FileName, today: string
     case 'stock': {
       const y = year ?? Number(today.slice(0, 4));
       const r = recordsOut(db, shopId, y, today);
-      return toCsv([[`Benchtally stock at the end of ${y}`], ...NOTE(shop.currency), ['Item', 'Kind', 'Amount', 'Value'], ...r.stock.map((s): CellOut[] => [s.name, s.kind, s.amount, fine(s.value)]), ['Total', '', '', cash(r.stock.reduce((a, s) => a + s.value, 0))]]);
+      // As on the year-end page: what is below zero is no stock, and a typed total is on top of what was counted.
+      const lines: [string, string, string, number][] = r.stock.map((s) => [s.name, s.kind, s.amount, cents(Math.max(0, s.value))]);
+      if (r.sum.lumps.closing) lines.push(['From the total you typed', '', '', cents(r.sum.lumps.closing)]);
+      const added = lines.reduce((a, l) => a + l[3], 0); const off = cents(r.sum.end) - added;
+      // Each line can hide half a cent. Anything more is not rounding, and is not called that.
+      if (off && Math.abs(off) <= (lines.length * CENT) / 2) lines.push(['Rounding each line to the cent', '', '', off]);
+      return toCsv([[`Benchtally stock at the end of ${y}`], ...NOTE(shop.currency), ['Item', 'Kind', 'Amount', 'Value'], ...lines.map(([name, kind, amount, value]): CellOut[] => [name, kind, amount, cash(value)]), ['Total', '', '', cash(lines.reduce((a, l) => a + l[3], 0))]]);
     }
   }
 }

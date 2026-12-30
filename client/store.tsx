@@ -1,59 +1,88 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { M, money, mulDiv, plain, type Currency } from '../shared/money.ts';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
+import { SAMPLE } from '../backend/tab.ts';
+import { cents, M, money, mulDiv, plain, type Currency } from '../shared/money.ts';
 import { belowZero } from '../shared/engine.ts';
 import { costRecipe, NO_FEES, payFor, type Costing, type FeeRule, type Pay } from '../shared/recipe.ts';
 import { amountText, perOne, toBase, unitName } from '../shared/units.ts';
 import type { FeeSet, Item, Recipe, State } from '../shared/types.ts';
-import { api, ApiFail } from './api.ts';
+import { api, ApiFail, isGone, onGone } from './api.ts';
+import { onSaved, show, showing } from './desk.ts';
+import { forgetTyping } from './drafts.ts';
 import type { Step } from './parts/ui.tsx';
 import type { TapeData } from './parts/tape.tsx';
 
 type Load = { status: 'loading' } | { status: 'none' } | { status: 'error'; message: string } | { status: 'ready'; state: State };
-interface Store { load: Load; refresh: () => Promise<State | null>; ensure: () => Promise<State>; mine: () => Promise<State> }
+interface Store {
+  load: Load;
+  /** Why the shop on this page is no longer the one saved here, or null. The page keeps showing it until the maker moves on. */
+  gone: ApiFail | null;
+  refresh: () => Promise<State | null>;
+  /** Goes to the maker's own shop, from the sample or from no shop at all. */
+  mine: () => Promise<State>;
+  /** Leaves a shop that is gone for the one that is here now. */
+  moveOn: () => Promise<void>;
+}
 const Ctx = createContext<Store | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
-  const refresh = useCallback(async () => {
+  const [gone, setGone] = useState<ApiFail | null>(null);
+  const ready = useRef(false);
+  const go = useNavigate();
+  const refresh = useCallback(async (): Promise<State | null> => {
     try {
       const s = await api.get<State | { none: true }>('/state');
+      ready.current = true;
       if ('none' in s) { setLoad({ status: 'none' }); return null; }
+      // An answer that was asked for before this tab went into another shop.
+      if (s.shop.mark !== showing()) return null;
       setLoad({ status: 'ready', state: s });
       return s;
     } catch (e) {
-      const message = e instanceof ApiFail ? e.message : 'Something went wrong.';
-      setLoad((old) => (old.status === 'ready' ? old : { status: 'error', message }));
+      const fail = e instanceof ApiFail ? e : new ApiFail('client', 'Something went wrong.');
+      // A page that has only just been opened shows nothing old that has to be explained.
+      if (isGone(fail) && !ready.current) { show(undefined); setGone(null); return refresh(); }
+      setLoad((old) => (old.status === 'ready' ? old : { status: 'error', message: fail.message }));
       return null;
     }
   }, []);
-  /** Starts a shop the first time something has to be saved. */
-  const ensure = useCallback(async () => {
-    const now = await refresh();
-    if (now) return now;
-    await api.send('POST', '/shop');
+  const mine = useCallback(async () => {
+    const was = showing();
+    try {
+      if (was?.startsWith(SAMPLE)) { await api.send('POST', '/sample/clear'); forgetTyping(was); }
+      await api.send('POST', '/shop');
+    } catch (e) {
+      // The shop this tab knew was replaced or deleted. This only asks for the way in, so the one that is here now will do.
+      if (!(e instanceof ApiFail) || !isGone(e)) throw e;
+      show(undefined);
+      await api.send('POST', '/shop');
+    }
+    setGone(null);
     const s = await refresh();
     if (!s) throw new ApiFail('storage', "This browser isn't letting Benchtally save. Turn storage on for this page, or leave the private window, and try again.");
     return s;
   }, [refresh]);
-  /** Same, but never the sample shop, so real work cannot land in it. */
-  const mine = useCallback(async () => {
-    const now = await ensure();
-    if (!now.shop.sample) return now;
-    await api.send('POST', '/sample/clear');
-    return ensure();
-  }, [ensure]);
-  useEffect(() => { void refresh(); }, [refresh]);
-  // Coming back to a tab that was left open shows what was recorded somewhere else in the meantime.
+  const moveOn = useCallback(async () => {
+    forgetTyping(showing()); show(undefined); setGone(null);
+    // A number in the address belongs to the shop that is gone.
+    if (/\/\d/.test(location.pathname)) await go('/bench', { replace: true });
+    await refresh();
+  }, [refresh, go]);
+  useEffect(() => { onGone(setGone); void refresh(); }, [refresh]);
+  // What another tab saved is shown here too, at once or when this tab is looked at again.
   useEffect(() => {
-    let left = 0;
+    let late = false; let left = 0;
+    const look = () => { if (document.visibilityState === 'hidden') late = true; else if (ready.current) { late = false; void refresh(); } };
     const seen = () => {
-      if (document.visibilityState === 'hidden') { left = Date.now(); return; }
-      if (left && Date.now() - left > 3000) api.get<State | { none: true }>('/state').then((s) => { if (!('none' in s)) setLoad((old) => (old.status === 'ready' && old.state.shop.id === s.shop.id ? { status: 'ready', state: s } : old)); }, () => {});
+      if (document.visibilityState === 'hidden') left = Date.now();
+      else if (late || (left && Date.now() - left > 3000)) look();
     };
+    const stop = onSaved(look);
     document.addEventListener('visibilitychange', seen);
-    return () => document.removeEventListener('visibilitychange', seen);
-  }, []);
-  const value = useMemo(() => ({ load, refresh, ensure, mine }), [load, refresh, ensure, mine]);
+    return () => { stop(); document.removeEventListener('visibilitychange', seen); };
+  }, [refresh]);
+  const value = useMemo(() => ({ load, gone, refresh, mine, moveOn }), [load, gone, refresh, mine, moveOn]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 export const useStore = (): Store => useContext(Ctx)!;
@@ -104,6 +133,11 @@ export function viewRecipe(recipe: Recipe, s: Pick<State, 'items' | 'fees' | 'sh
 }
 /** The cost of one, or that it is not known yet. A part of it is never shown as if it were all. */
 export const eachText = (v: View, $: Shop['$']): string => (v.costing.complete ? $(v.costing.each, true) : 'Not finished');
+
+/** A loss is said in words, so nobody has to read a minus as one. Less than half a cent is neither. */
+export const keptWord = (n: number): 'Kept' | 'Lost' => (cents(n) < 0 ? 'Lost' : 'Kept');
+/** A list with a total: each line is a whole cent first, so the total is what adding them by hand gives. */
+export const sumCents = (values: number[]): number => values.reduce((a, v) => a + cents(v), 0);
 
 export const perHourText = (n: number | null, currency: Currency): string => (n === null ? 'Add your time' : `${money(n, currency)} an hour`);
 
@@ -163,12 +197,12 @@ export function paySteps(v: View, $: Shop['$'], hourly: number): Step[] {
     { label: 'Less materials', value: $(-pay.materials) },
     { label: 'Less selling fees', work: `${pct(fee.pct)} of ${$(recipe.price)} + ${$(fee.perOrder)} an order + ${$(fee.perItem)} an item`, value: $(-pay.fees) },
     { label: 'Less postage you pay', value: $(-pay.postage) },
-    { label: 'Kept, before your time', value: $(pay.kept), strong: true },
+    { label: `${keptWord(pay.kept)}, before your time`, value: $(Math.abs(pay.kept)), strong: true },
     ...(pay.minutesEach !== null && pay.perHour !== null ? [
       { label: 'Minutes for each one', work: `${plain(recipe.minutes!, 2)} minutes / ${recipe.makes} made`, value: plain(pay.minutesEach, 2) },
       { label: 'Pay per hour', work: `${$(pay.kept)} x 60 / ${plain(pay.minutesEach, 2)} minutes`, value: $(pay.perHour), strong: true },
       { label: 'Your time on the tape', work: `${plain(pay.minutesEach, 2)} minutes at ${$(hourly)} an hour`, value: $(pay.time!) },
-      { label: 'Kept, after your time', value: $(pay.keptAfterTime) },
+      { label: `${keptWord(pay.keptAfterTime ?? 0)}, after your time`, value: $(Math.abs(pay.keptAfterTime ?? 0)) },
     ] : []),
   ];
 }

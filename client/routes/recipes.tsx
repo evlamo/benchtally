@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { M, plain } from '../../shared/money.ts';
+import { cents, M, plain } from '../../shared/money.ts';
 import { NO_FEES, payFor, priceFor, recipeMark } from '../../shared/recipe.ts';
 import { toBase, unit, unitName } from '../../shared/units.ts';
 import type { Item, Recipe } from '../../shared/types.ts';
@@ -10,7 +10,7 @@ import { Page } from '../parts/shell.tsx';
 import { useRecord } from '../parts/record.tsx';
 import { BarKey, MiniTape, Tape, tapeMath } from '../parts/tape.tsx';
 import { Cross, count, Dialog, Empty, inField, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
-import { batchSteps, below, eachText, paySteps, perHourText, rateText, useShop, type View, viewRecipe } from '../store.tsx';
+import { batchSteps, below, eachText, keptWord, paySteps, perHourText, rateText, useShop, type View, viewRecipe } from '../store.tsx';
 
 export function Recipes() {
   const s = useShop();
@@ -53,8 +53,8 @@ export function Recipes() {
 /** Recipes that were started and never saved, so nobody has to remember where they were. */
 function Unfinished() {
   const s = useShop();
-  const [drafts, setDrafts] = useState(() => openDrafts(s.shop.id));
-  const drop = (slot: Slot) => { dropDraft(s.shop.id, slot); setDrafts(openDrafts(s.shop.id)); };
+  const [drafts, setDrafts] = useState(() => openDrafts(s.shop.mark));
+  const drop = (slot: Slot) => { dropDraft(s.shop.mark, slot); setDrafts(openDrafts(s.shop.mark)); };
   return drafts.map((d) => (
     <div className="note between" key={d.slot}><span>You started {d.name ? <span className="strong wrap-any">{d.name}</span> : 'a recipe'} and haven't saved it.</span>
       <span className="row"><Link className="btn small" to={d.slot === 'new' ? '/recipes/new' : `/recipes/new?from=${String(d.slot).slice(5)}`}>Carry on</Link><button type="button" className="link" onClick={() => drop(d.slot)}>Throw it away</button></span></div>));
@@ -85,14 +85,14 @@ function Detail({ recipe }: { recipe: Recipe }) {
   const remove = () => save.run(async (key) => {
     await api.send('DELETE', `/recipes/${recipe.id}`, {}, key);
     await go('/recipes'); await s.refresh();
-    toast(`${recipe.name} deleted.`, { label: 'Undo', run: () => { void api.send('POST', `/recipes/${recipe.id}/restore`).then(() => s.refresh()); } });
+    toast(`${recipe.name} deleted.`, { label: 'Undo', run: () => { void api.send('POST', `/recipes/${recipe.id}/restore`).then(() => s.refresh(), (e: Error) => toast(e.message)); } });
   });
   if (params.get('edit') === '1') return <Editor recipe={recipe} onDone={() => setEdit(false)} />;
   const unsaved = findDraft(s, recipe.id) !== null;
   const hourly = s.shop.hourly;
   return (
     <Page title={recipe.name} actions={<><button type="button" className="btn plain" onClick={() => setEdit(true)}>Edit recipe</button><Link className="btn plain" to={`/recipes/new?from=${recipe.id}`}>Copy recipe</Link><button type="button" className="btn plain" onClick={() => open.open('batch', { recipeId: recipe.id })}>Made a batch</button></>}>
-      {unsaved && <div className="note between"><span>You changed this recipe and didn't save it.</span><span className="row"><button type="button" className="btn small" onClick={() => setEdit(true)}>Carry on</button><button type="button" className="link" onClick={() => { dropDraft(s.shop.id, recipe.id); redraw((n) => n + 1); }}>Throw the changes away</button></span></div>}
+      {unsaved && <div className="note between"><span>You changed this recipe and didn't save it.</span><span className="row"><button type="button" className="btn small" onClick={() => setEdit(true)}>Carry on</button><button type="button" className="link" onClick={() => { dropDraft(s.shop.mark, recipe.id); redraw((n) => n + 1); }}>Throw the changes away</button></span></div>}
       {recipe.waiting > 0 && <div className="note between"><span>{count(recipe.waiting, 'sale was', 'sales were')} recorded with no materials taken off, so the cost is missing.</span><button type="button" className="btn small" disabled={save.busy} onClick={takeOff}>Take them off now</button></div>}
       <SaveError error={save.error} />
       <div className="split">
@@ -139,7 +139,7 @@ function Figures({ v, hourly }: { v: View; hourly: number }) {
     <div className="between" style={{ alignItems: 'end' }}>
       <dl className="stats" style={{ flex: 1 }}>
         <div><dt>Pay per hour</dt><dd className={v.pay.perHour !== null && v.pay.perHour < 0 ? 'loss' : ''} data-testid="pay-hour">{v.pay.perHour === null ? 'Add your time' : s.$(v.pay.perHour)}</dd></div>
-        <div><dt>Kept, before your time</dt><dd className={v.pay.kept < 0 ? 'loss' : ''}>{s.$(v.pay.kept)}</dd></div>
+        <div><dt>{keptWord(v.pay.kept)}, before your time</dt><dd className={v.pay.kept < 0 ? 'loss' : ''}>{s.$(Math.abs(v.pay.kept))}</dd></div>
       </dl>
       <MathButton title={`What one ${v.recipe.name} pays`} steps={paySteps(v, s.$, hourly)} />
     </div>
@@ -159,7 +159,7 @@ function PriceFinder({ v }: { v: View }) {
   const { value: tried, error: wrongPrice } = readNumber(price, 'a price', { blank: null, money: true });
   const test = tried !== null ? viewRecipe({ ...v.recipe, price: tried }, s, s.byId) : null;
   // A shop that sells it on commonly pays half. There are no marketplace fees then, and one parcel holds many.
-  const half = tried === null ? 0 : Math.round(tried / 2); const trade = half > 0 ? payFor(v.costing.each, half, NO_FEES, 0, v.recipe.minutes, v.recipe.makes, s.shop.hourly) : null;
+  const half = tried === null ? 0 : cents(tried / 2); const trade = half > 0 ? payFor(v.costing.each, half, NO_FEES, 0, v.recipe.minutes, v.recipe.makes, s.shop.hourly) : null;
   const use = () => save.run(async (key) => { await api.send('POST', `/recipes/${v.recipe.id}/price`, { price: tried }, key); await s.refresh(); toast(`${v.recipe.name} now sells for ${s.$(tried!)}.`); });
   if (!v.costing.complete) return <section className="sheet stack" aria-labelledby="find-h"><h2 id="find-h">Find a price</h2><p>This needs the whole cost first. {v.problems[0]}.</p></section>;
   return (
@@ -174,10 +174,10 @@ function PriceFinder({ v }: { v: View }) {
       {test && test.pay && tried !== v.recipe.price && (
         <div className="stack-s">
           <Tape data={test.tape} tight />
-          <p>{test.pay.perHour === null ? `Keeps ${s.$(test.pay.kept)} each` : <>Pays <span className="strong num">{s.$(test.pay.perHour)}</span> an hour</>}{v.pay?.perHour != null && test.pay.perHour !== null && <span className="quiet"> instead of {s.$(v.pay.perHour)}</span>}</p>
+          <p>{test.pay.perHour === null ? `${test.pay.kept < 0 ? 'Loses' : 'Keeps'} ${s.$(Math.abs(test.pay.kept))} each` : <>Pays <span className="strong num">{s.$(test.pay.perHour)}</span> an hour</>}{v.pay?.perHour != null && test.pay.perHour !== null && <span className="quiet"> instead of {s.$(v.pay.perHour)}</span>}</p>
           <button type="button" className="btn" disabled={save.busy} onClick={use}>Use this price</button>
         </div>)}
-      {trade && <p data-testid="wholesale"><span className="strong">Selling to shops?</span> At half that price, {s.$(half)}, {trade.kept < 0 ? <span className="loss">you lose {s.$(-trade.kept)} on each one</span> : trade.perHour === null ? <>you keep {s.$(trade.kept)} each</> : <>it pays <span className="strong num">{s.$(trade.perHour)}</span> an hour</>}. <span className="quiet small">Without selling fees or postage.</span></p>}
+      {trade && <p data-testid="wholesale"><span className="strong">Selling to shops?</span> At half that price, {s.$(half)}, {cents(trade.kept) < 0 ? <span className="loss">you lose {s.$(-trade.kept)} on each one</span> : cents(trade.kept) === 0 ? 'you only get the cost back' : trade.perHour === null ? <>you keep {s.$(trade.kept)} each</> : <>it pays <span className="strong num">{s.$(trade.perHour)}</span> an hour</>}. <span className="quiet small">Without selling fees or postage.</span></p>}
       <SaveError error={save.error} />
     </section>
   );
@@ -211,8 +211,8 @@ function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDo
   const [mark] = useState(() => (recipe ? (kept && kept.base !== textOf(start) ? kept.mark ?? '' : recipeMark(recipe)) : undefined));
   const [began] = useState<Form>(() => (kept ? JSON.parse(kept.base) as Form : start));
   const [newer, setNewer] = useState<Recipe | null>(null);
-  useEffect(() => { if (!finished.current) keepDraft(s.shop.id, slot, form, textOf(began), mark); }, [form]); // eslint-disable-line
-  const forget = () => { finished.current = true; dropDraft(s.shop.id, slot); };
+  useEffect(() => { if (!finished.current) keepDraft(s.shop.mark, slot, form, textOf(began), mark); }, [form]); // eslint-disable-line
+  const forget = () => { finished.current = true; dropDraft(s.shop.mark, slot); };
   const { name, makes, minutes, price, waste, postage, fee, note, lines } = form;
   const put = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }));
   const setLines = (next: (l: LineEdit[]) => LineEdit[]) => setForm((f) => ({ ...f, lines: next(f.lines) }));
@@ -273,14 +273,14 @@ function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDo
           if (x instanceof ApiFail && x.code === 'changed') setNewer((await s.refresh())?.recipes.find((r) => r.id === recipe.id) ?? null);
           throw x;
         }
-        forget(); await s.refresh(); toast('Recipe saved.'); onDone?.(); return;
+        forget(); await s.refresh(); onDone?.(); toast('Recipe saved.'); return;
       }
       const { id } = await api.send<{ id: number }>('POST', '/recipes', body, key);
       forget();
       await s.refresh();
-      toast(`${name} saved.`);
       window.scrollTo(0, 0);
       await go(again ? `/recipes/new?from=${id}` : `/recipes/${id}`, { replace: true });
+      toast(`${name} saved.`);
     });
   };
   const leave = () => { forget(); if (onDone) onDone(); else void go(copy ? `/recipes/${copy.id}` : '/recipes'); };

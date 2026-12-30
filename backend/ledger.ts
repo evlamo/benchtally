@@ -71,7 +71,7 @@ export function lumpsOf(db: Db, shopId: number): Lump[] {
 
 export function shopOut(db: Db, shop: Row): Shop {
   return {
-    id: shop.id, name: shop.name, currency: shop.currency, units: shop.units, hourly: shop.hourly, autoMake: shop.auto_make === 1,
+    id: shop.id, mark: shop.mark, name: shop.name, currency: shop.currency, units: shop.units, hourly: shop.hourly, autoMake: shop.auto_make === 1,
     sample: shop.sample === 1, recordsStart: shop.records_start, lockedThrough: lockedThrough(db, shop.id),
   };
 }
@@ -118,7 +118,8 @@ export function saleOut(sale: Row, lines: Row[], loaded: Loaded, items: Map<numb
   });
   const goods = outLines.reduce((a, l) => a + l.price * l.qty, 0);
   const total = goods + sale.postage_charged - sale.discount;
-  const cost = cents(outLines.reduce((a, l) => a + l.cost, 0));
+  // The lines are shown in whole cents, so the total is the sum of those.
+  const cost = outLines.reduce((a, l) => a + cents(l.cost), 0);
   return {
     id: sale.id, date: sale.date, orderNo: sale.order_no, channel: sale.channel, note: sale.note,
     postageCharged: sale.postage_charged, postagePaid: sale.postage_paid, discount: sale.discount, refund: sale.refund,
@@ -149,14 +150,14 @@ function monthSums(db: Db, shopId: number, loaded: Loaded): { months: MonthSum[]
     for (const l of lines.get(s.id) ?? []) {
       goods += l.price * l.qty; m.items += l.qty;
       const c = loaded.result.costs.get(`s${l.id}`);
-      cost += c?.cost ?? 0;
+      cost += cents(c?.cost ?? 0);
       if (l.item_id === null) unmatched++; else sold[l.item_id] = (sold[l.item_id] ?? 0) + l.qty;
       if (c?.missing ?? true) { missing++; m.missing += l.qty; }
     }
     const total = goods + s.postage_charged - s.discount;
     m.orders++;
     m.sales += total - s.refund;
-    m.kept += total - s.refund - s.fee - s.postage_paid - cents(cost);
+    m.kept += total - s.refund - s.fee - s.postage_paid - cost;
   }
   return { months: [...by.values()].sort((a, b) => (a.month < b.month ? 1 : -1)), unmatched, missing, sold };
 }

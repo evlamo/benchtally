@@ -7,7 +7,7 @@ import { amountText, fromBase, perOne, toBase, unit, unitName } from '../../shar
 import type { BatchIn, PurchaseIn, SaleIn } from '../../shared/schema.ts';
 import { type Effect, type SaleOut, type State } from '../../shared/types.ts';
 import { api, ApiFail, today } from '../api.ts';
-import { feeRule, perHourText, rateText, useShop, viewRecipe, type Shop } from '../store.tsx';
+import { feeRule, keptWord, perHourText, rateText, useShop, viewRecipe, type Shop } from '../store.tsx';
 import { count, Cross, dayText, Dialog, inField, LoadError, Loading, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from './ui.tsx';
 
 type Kind = 'batch' | 'sale' | 'purchase' | 'move';
@@ -85,7 +85,7 @@ function DeleteDialog({ kind, id, what, after, onClose }: { kind: Kind; id: numb
     await api.send('DELETE', `/entries/${kind}/${id}`, {}, key);
     await s.refresh();
     onClose(); after?.();
-    toast(`${what} deleted.`, { label: 'Undo', run: () => { void api.send('POST', `/entries/${kind}/${id}/restore`).then(() => s.refresh()).then(() => after?.()); } });
+    toast(`${what} deleted.`, { label: 'Undo', run: () => { void api.send('POST', `/entries/${kind}/${id}/restore`).then(() => s.refresh()).then(() => after?.(), (e: Error) => toast(e.message)); } });
   });
   return (
     <Dialog title={`Delete ${what.toLowerCase()}?`} onClose={onClose} foot={<><button type="button" className="btn danger" disabled={save.busy} onClick={go}>Delete</button><button type="button" className="btn plain" onClick={onClose}>Keep it</button></>}>
@@ -333,6 +333,7 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
     return () => { live = false; clearTimeout(wait); };
   }, [wanted]);
   const sure = exact?.of === wanted && !exact.sale.missing ? exact.sale : null;
+  const kept = sure?.kept ?? total - fees - money(paid) - money(refund) - cost;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const bad: Record<string, string> = {};
@@ -354,7 +355,7 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
         if (preset.id) { toast(`Sale updated.${also}`); return; }
         void api.get<SaleOut>(`/sales/${r.id}`).then((o) => {
           const made = o.lines.reduce((a, l) => a + l.made, 0);
-          toast(<>Sale saved. {o.missing ? 'Its cost is still missing.' : `Kept ${s.$(o.kept)}.`}{made > 0 && ` ${made} made for this sale, materials taken off.`}</>);
+          toast(<>Sale saved. {o.missing ? 'Its cost is still missing.' : `${keptWord(o.kept)} ${s.$(Math.abs(o.kept))}.`}{made > 0 && ` ${made} made for this sale, materials taken off.`}</>);
         }).catch(() => toast('Sale saved.'));
       },
     });
@@ -399,7 +400,7 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
           <div className="between"><span>Fees{fee !== 'none' && fee !== 'typed' && <span className="small quiet">, {s.fees.find((f) => f.id === Number(fee))?.name}</span>}</span><span className="num">{s.$(-fees)}</span></div>
           {money(paid) > 0 && <div className="between"><span>Postage you pay</span><span className="num">{s.$(-money(paid))}</span></div>}
           {!preset.id && <div className="between"><span>Goods{sure ? '' : ', about'}</span><span className={unknown ? 'quiet' : 'num'}>{unknown ? 'Part missing' : s.$(-(sure?.cost ?? cost))}</span></div>}
-          {!preset.id && !unknown && <div className="between"><span><span className="strong">Kept{sure ? '' : ', about'}</span> <span className="small quiet">before your time</span></span><span className={priced ? 'num strong' : 'quiet'}>{priced ? s.$(sure?.kept ?? total - fees - money(paid) - money(refund) - cost) : 'Add a price'}</span></div>}
+          {!preset.id && !unknown && <div className="between"><span><span className="strong">{keptWord(priced ? kept : 0)}{sure ? '' : ', about'}</span> <span className="small quiet">before your time</span></span><span className={priced ? 'num strong' : 'quiet'}>{priced ? s.$(Math.abs(kept)) : 'Add a price'}</span></div>}
           {own.mixed && (pickedFee === null || typedPaid === null) && <p className="small quiet">These products have different fees or postage. One order is one parcel, so it uses the fees of the first product and the highest postage. <button type="button" className="link small" style={{ padding: 0, minHeight: 24 }} onClick={() => setMore(true)}>Change them</button></p>}
           {!preset.id && unfinished.map((x) => <p key={x.name} className="small quiet wrap-any">{x.name}: {x.problem}. The sale can be saved now and gets its cost once that is filled in.</p>)}
           {short > 0 && !preset.id && <p className="small quiet">{short} will be made for this sale. The materials come off by themselves.</p>}

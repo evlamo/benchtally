@@ -7,8 +7,8 @@ import { isUnit, toBase, unit, unitName } from '../../shared/units.ts';
 import { api, today } from '../api.ts';
 import { Pub } from '../parts/pub.tsx';
 import { Tape } from '../parts/tape.tsx';
-import { Cross, inField, MathButton, MoneyField, NumField, SaveError, TextField, UnitSelect, useSave, useToast, type Step } from '../parts/ui.tsx';
-import { useStore } from '../store.tsx';
+import { Cross, inField, MathButton, MoneyField, NumField, Said, SaveError, TextField, UnitSelect, useSave, useToast, type Step } from '../parts/ui.tsx';
+import { keptWord, useStore } from '../store.tsx';
 import { NotFound } from './public.tsx';
 
 interface Line { name: string; amount: string; unit: string; cost: string; size: string; per: string }
@@ -131,7 +131,7 @@ function Sheet({ craft }: { craft: string }) {
   const steps: Step[] = [
     ...out.costing.lines.map((l) => { const m = c.lines[l.line.itemId]!; return { label: m.name || 'Material', work: `${m.amount} ${unitName(m.unit)} x $${m.cost || 0} / ${m.size || 0} ${unitName(m.per)}`, value: l.problem ? '?' : money(l.cost, 'USD', { fine: true }) }; }),
     { label: 'One batch', value: batch, strong: true }, { label: 'Each', work: `${batch} / ${out.recipe.makes || '?'}`, value: each, strong: true },
-    ...(out.pay ? [{ label: 'Selling fees', work: `${c.pct || 0}% of ${money(out.recipe.price!)} + $${c.order || 0} + $${c.item || 0}`, value: money(out.pay.fees) }, { label: 'Kept, before your time', value: money(out.pay.kept), strong: true }] : []),
+    ...(out.pay ? [{ label: 'Selling fees', work: `${c.pct || 0}% of ${money(out.recipe.price!)} + $${c.order || 0} + $${c.item || 0}`, value: money(out.pay.fees) }, { label: `${keptWord(out.pay.kept)}, before your time`, value: money(Math.abs(out.pay.kept)), strong: true }] : []),
     ...(out.pay?.perHour != null ? [{ label: 'Pay per hour', work: `${money(out.pay.kept)} x 60 / ${plain(out.pay.minutesEach!, 2)} minutes each`, value: money(out.pay.perHour), strong: true }] : []),
   ];
   const share = async () => {
@@ -152,8 +152,8 @@ function Sheet({ craft }: { craft: string }) {
     const r = await api.send<{ recipes: number[]; kept: string[] }>('POST', '/imports/recipes', { date: today(), materials: [...mats.values()], recipes: [{ name: c.name.trim() || 'My product', makes: Math.max(1, out.recipe.makes), minutes: out.recipe.minutes, price: out.recipe.price, postage: out.recipe.postage, fee: { name: 'From the calculator', ...out.fee }, lines }] }, key);
     await refresh();
     const own = r.kept.length ? ` It uses the price your shop already had for ${r.kept.slice(0, 3).join(', ')}${r.kept.length > 3 ? ' and more' : ''}.` : '';
-    toast(`Recipe saved.${own}`);
     await go(`/recipes/${r.recipes[0]}`);
+    toast(`Recipe saved.${own}`);
   });
   const usable = out.costing.lines.length > 0 && !badMakes;
   return (
@@ -181,6 +181,7 @@ function Sheet({ craft }: { craft: string }) {
             {!badMakes && <Tape data={{ price: out.recipe.price, materials: out.costing.each, part, fees: (out.sums?.fees ?? 0) + out.recipe.postage, time: out.sums?.time ?? null, currency: 'USD' }} />}
           </section>
           <div className="row no-print"><button type="button" className="btn" disabled={save.busy || !usable} onClick={keep}>Save as a recipe</button><button type="button" className="btn plain" onClick={share}>Copy a link</button><button type="button" className="btn plain" onClick={() => window.print()}>Print</button></div>
+          <Said />
           {link && <TextField label="Link to these numbers" value={link} onChange={() => {}} />}
           <p className="print-only">Worked out with Benchtally.</p>
           <SaveError error={save.error} />
