@@ -117,7 +117,7 @@ describe('one answer for parts laid out alike', () => {
 
 describe('F5: a sheet read for a shop that already has materials', () => {
   const lb = toBase(M, 'lb');
-  const wax: Item = { id: 1, kind: 'material', name: 'Soy wax', dim: 'weight', unit: 'lb', lowAt: null, density: null, price: { cost: 30 * M, qty: 10 * lb }, priceDate: '2026-03-01', pack: 10 * lb, onHand: 0, value: 0, tracked: true, lastCount: null, archived: false };
+  const wax: Item = { id: 1, kind: 'material', name: 'Soy wax', dim: 'weight', unit: 'lb', lowAt: null, density: null, price: { cost: 30 * M, qty: 10 * lb }, priceDate: '2026-03-01', priceFrom: null, pack: 10 * lb, onHand: 0, value: 0, tracked: true, lastCount: null, archived: false };
   const t = 'Pine candle|makes 4|\nMaterial|Amount|Price\nSoy Wax|2 lb|$5.00/lb\nJar|4|$1.00 each';
   it('keeps the shop\'s price and shows the cost with it, until the sheet\'s is picked', () => {
     const kept = readForShop(load(t), NO_FIXES, [wax]);

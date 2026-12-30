@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { z, type ZodType } from 'zod';
+import { hash } from '../shared/import/sales.ts';
 import * as S from '../shared/schema.ts';
 import { newMark, type Db, type Row } from './db.ts';
 import { countCheck, effectOf, forget, historyOut, itemTrace, load, oneSale, recordsOut, salesPage, snapshot, stateOut } from './ledger.ts';
@@ -80,7 +81,8 @@ export function createApp(db: Db): Hono {
     api[method](path, async (c) => {
       const { shop } = need(c);
       const input = await body(c);
-      const key = c.req.header('idempotency-key')?.slice(0, 100);
+      // The same press sent twice is one entry. The same form with another number in it is a new request, and never gets the old answer.
+      const press = c.req.header('idempotency-key')?.slice(0, 100); const key = press && `${press} ${hash(JSON.stringify(input ?? null))}`;
       const preview = c.req.query('preview') === '1';
       if (key && !preview) {
         const seen = db.get('SELECT body FROM idem_keys WHERE shop_id = ? AND key = ?', shop.id, key);
@@ -204,8 +206,8 @@ export function createApp(db: Db): Hono {
   write('/materials/:id', 'patch', (s, b, c) => s.editMaterial(num(c), read(S.materialEdit, b), today(c)));
   write('/materials/:id', 'delete', (s, _, c) => s.removeMaterial(num(c)));
   write('/openings', 'post', (s, b) => ({ id: s.setOpening(read(S.openingIn, b)) }));
-  write('/recipes', 'post', (s, b) => ({ id: s.addRecipe(read(S.recipeIn, b)) }));
-  write('/recipes/:id', 'patch', (s, b, c) => s.editRecipe(num(c), read(S.recipeIn, b)));
+  write('/recipes', 'post', (s, b, c) => ({ id: s.addRecipe(read(S.recipeIn, b), today(c)) }));
+  write('/recipes/:id', 'patch', (s, b, c) => s.editRecipe(num(c), read(S.recipeIn, b), today(c)));
   write('/recipes/:id', 'delete', (s, _, c) => s.removeRecipe(num(c)));
   write('/recipes/:id/restore', 'post', (s, _, c) => s.restoreRecipe(num(c)));
   write('/recipes/:id/price', 'post', (s, b, c) => s.setPrice(num(c), read(z.object({ price: S.moneyIn('The price') }), b).price));

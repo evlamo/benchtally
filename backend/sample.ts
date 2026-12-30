@@ -34,7 +34,7 @@ export function fillSample(db: Db, shopId: number, today: string): void {
   s.editMaterial(mint, { density: { weight: toBase(c(4.5), 'g'), volume: toBase(c(1), 'tsp') } }, today);
 
   const recipe = (name: string, makes: number, minutes: number, price: number, lines: [number, number, string][]) =>
-    s.addRecipe({ name, makes, minutes: c(minutes), price: c(price), waste: 20_000, postage: 0, feeId: fee, note: '', lines: lines.map(([itemId, amount, unit]) => ({ itemId, amount: c(amount), unit })) });
+    s.addRecipe({ name, makes, minutes: c(minutes), price: c(price), waste: 20_000, postage: 0, feeId: fee, note: '', lines: lines.map(([itemId, amount, unit]) => ({ itemId, amount: c(amount), unit })) }, today);
   const candle = recipe('Black Fig Candle', 8, 60, 22, [[wax, 4, 'lb'], [fig, 5, 'oz'], [wick, 8, 'each'], [jar, 8, 'each'], [label, 8, 'each']]);
   const tinCandle = recipe('Cedar Travel Tin', 12, 65, 11, [[wax, 2.6, 'lb'], [cedar, 3.2, 'oz'], [wick, 12, 'each'], [tin, 12, 'each'], [label, 12, 'each']]);
   const bar = recipe('Lavender Oat Soap', 12, 90, 8, [[olive, 20, 'oz'], [coconut, 12, 'oz'], [lye, 4.6, 'oz'], [lavender, 1.2, 'oz'], [label, 12, 'each']]);

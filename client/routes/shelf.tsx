@@ -145,40 +145,52 @@ function MaterialDialog({ item: now, onClose }: { item?: Item; onClose: () => vo
   const s = useShop();
   const save = useSave();
   const toast = useToast();
+  const record = useRecord();
   const [name, setName] = useState(item?.name ?? ''); const [u, setU] = useState(item?.unit ?? '');
   const priced = item?.price;
-  const [price, setPrice] = useState(priced ? plain(priced.cost, 4) : ''); const [size, setSize] = useState(priced ? plain(fromBase(priced.qty, item!.unit), 4) : '');
+  const [price, setPrice] = useState(priced ? plain(priced.cost, 4) : ''); 
+  /** The price as this form shows it, which has four decimals. Only a text that differs from it is a change. */
+  const shown = (v: string) => (priced ? { cost: plain(priced.cost, 4), size: plain(fromBase(priced.qty, v), 4) } : { cost: '', size: '' });
+  const [size, setSize] = useState(item ? shown(item.unit).size : '');
   // Only what was changed is sent, so a page left open in another tab does not undo a later change.
   const lowWas = item?.lowAt ? plain(fromBase(item.lowAt, item.unit), 4) : ''; const [low, setLow] = useState(lowWas); const [fix, setFix] = useState(false);
   const { errors, refuse } = useErrors();
   const p = readNumber(price, 'the price', { blank: null, money: true }); const z = readNumber(size, 'how much that buys', { blank: null, min: 1 });
-  const changed = !!priced && p.value !== null && z.value !== null && (p.value !== priced.cost || Math.abs(toBase(z.value, u) - priced.qty) > priced.qty / 1e6);
+  const sameKind = !!item && !!u && unit(u).dim === item.dim; const newCost = price !== shown(u || 'each').cost; const newSize = !sameKind || size !== shown(u).size;
+  const changed = !!priced && p.value !== null && z.value !== null && (newCost || newSize);
+  // A price from a purchase or from starting stock is corrected there. Changing an older typed price would change nothing here.
+  const from = item?.priceFrom ?? null; const elsewhere = changed && fix && !!from;
   const go = (e: React.FormEvent) => {
     e.preventDefault();
     const l = readNumber(low, 'the low mark', { blank: null, min: 1 }); const bad: Record<string, string> = {};
     if (!name.trim()) bad.name = 'Give it a name.'; if (!u) bad.unit = 'Pick a unit.'; if (p.error) bad.price = p.error; if (z.error) bad.size = z.error; if (l.error) bad.low = l.error;
     if (p.value !== null && z.value === null && !z.error) bad.size = 'Enter how much that buys.';
     if (refuse(bad)) return;
-    const rate = p.value !== null && z.value !== null ? { cost: p.value, qty: toBase(z.value, u) } : null;
+    const rate = p.value !== null && z.value !== null ? { cost: priced && !newCost ? priced.cost : p.value, qty: priced && !newSize ? priced.qty : toBase(z.value, u) } : null;
     const lowAt = l.value === null ? null : toBase(l.value, u);
     void save.run(async (key) => {
+      if (item && elsewhere) {
+        const rest = { ...(name.trim() !== item.name ? { name } : {}), ...(u !== item.unit ? { unit: u } : {}), ...(low !== lowWas ? { lowAt } : {}) };
+        if (Object.keys(rest).length) { await api.send('PATCH', `/materials/${item.id}`, rest, key); await s.refresh(); }
+        onClose(); record.open(from.kind, { id: from.id }); return;
+      }
       if (item) await api.send('PATCH', `/materials/${item.id}`, { ...(name.trim() !== item.name ? { name } : {}), ...(u !== item.unit ? { unit: u } : {}), ...(low !== lowWas ? { lowAt } : {}), ...(rate && (!priced || changed) ? { price: { ...rate, fix }, date: today() } : {}) }, key);
       else await api.send('POST', '/materials', { name, unit: u, lowAt, price: rate, date: today() }, key);
       await s.refresh(); onClose(); toast(item ? 'Material saved.' : `${name} added.`);
     });
   };
   return (
-    <Dialog title={item ? `Edit ${item.name}` : 'Add a material'} onClose={onClose} foot={<><button type="submit" form="mat" className="btn" disabled={save.busy}>Save</button><button type="button" className="btn plain" onClick={onClose}>Cancel</button></>}>
+    <Dialog title={item ? `Edit ${item.name}` : 'Add a material'} onClose={onClose} foot={<><button type="submit" form="mat" className="btn" disabled={save.busy}>{!elsewhere ? 'Save' : from.kind === 'purchase' ? 'Open the purchase' : 'Open the starting stock'}</button><button type="button" className="btn plain" onClick={onClose}>Cancel</button></>}>
       <form id="mat" className="stack" onSubmit={go} noValidate>
         <TextField label="Name" value={name} error={errors.name ?? (save.error?.field === 'name' ? save.error : null)} onChange={setName} />
         <div className="fields">
-          <UnitSelect label="Kept in" value={u} error={errors.unit} onChange={(v) => { const same = !!u && unit(v).dim === unit(u).dim; if (same && z.value) setSize(plain(fromBase(toBase(z.value, u), v), 4)); if (low && same) { const l = readNumber(low, '', { blank: null }); if (l.value) setLow(plain(fromBase(toBase(l.value, u), v), 4)); } setU(v); }} />
+          <UnitSelect label="Kept in" value={u} error={errors.unit} onChange={(v) => { const same = !!u && unit(v).dim === unit(u).dim; if (same && z.value) setSize(size === shown(u).size ? shown(v).size : plain(fromBase(toBase(z.value, u), v), 4)); if (low && same) { const l = readNumber(low, '', { blank: null }); if (l.value) setLow(plain(fromBase(toBase(l.value, u), v), 4)); } setU(v); }} />
           <MoneyField currency={s.shop.currency} label="You pay" value={price} error={errors.price} onChange={setPrice} />
           <NumField label={u ? `For this many ${unitName(u)}` : 'For how much'} value={size} error={errors.size} onChange={setSize} />
         </div>
         {changed && <fieldset className="choice"><legend className="label">What changed?</legend>
           <label><input type="radio" name="fix" checked={!fix} onChange={() => setFix(false)} /><span><span className="strong">The price went up or down</span><br /><span className="small quiet">Counts from today. Older costs stay as they were.</span></span></label>
-          <label><input type="radio" name="fix" checked={fix} onChange={() => setFix(true)} /><span><span className="strong">It was typed wrong</span><br /><span className="small quiet">Corrects the last typed price wherever it was used.</span></span></label></fieldset>}
+          <label><input type="radio" name="fix" checked={fix} onChange={() => setFix(true)} /><span><span className="strong">It was typed wrong</span><br /><span className="small quiet">{from ? `This price came from ${from.kind === 'purchase' ? 'something you bought' : 'your starting stock'}, so it is corrected there.` : 'Corrects the last typed price wherever it was used.'}</span></span></label></fieldset>}
         <NumField label={u ? `Tell me when I'm down to (${unitName(u)})` : "Tell me when I'm down to"} value={low} error={errors.low} onChange={setLow} hint="Optional. Left empty, it counts as low when fewer than 2 batches are left." />
         <SaveError error={save.error} />
       </form>

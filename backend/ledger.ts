@@ -85,11 +85,13 @@ export function itemsOut(db: Db, shopId: number, result: Result): Item[] {
       SELECT item_id, date FROM price_notes WHERE shop_id = ?1 UNION ALL
       SELECT l.item_id, p.date FROM purchase_lines l JOIN purchases p ON p.id = l.purchase_id WHERE l.shop_id = ?1 AND p.deleted = 0) GROUP BY item_id`, shopId)) priceDates.set(r.item_id, r.d);
   const packs = new Map(db.all('SELECT l.item_id, l.size, l.unit FROM purchase_lines l JOIN purchases p ON p.id = l.purchase_id WHERE l.shop_id = ? AND p.deleted = 0 ORDER BY p.date, p.seq, l.pos', shopId).map((r) => [r.item_id as number, toBase(r.size, r.unit)]));
+  const buyOf = new Map(db.all('SELECT id, purchase_id FROM purchase_lines WHERE shop_id = ?', shopId).map((r) => [`p${r.id}`, r.purchase_id as number]));
+  const cameFrom = (key = ''): Item['priceFrom'] => (key[0] === 'p' ? { kind: 'purchase', id: buyOf.get(key)! } : key[0] === 'm' ? { kind: 'move', id: Number(key.slice(1)) } : null);
   return db.all('SELECT * FROM items WHERE shop_id = ? ORDER BY name COLLATE NOCASE', shopId).map((r) => {
     const s = result.items.get(r.id);
     return {
       id: r.id, kind: r.kind, name: r.name, dim: r.dim, unit: r.unit, lowAt: r.low_at,
-      density: r.dens_w ? { weight: r.dens_w, volume: r.dens_v } : null, price: s?.last ?? null, priceDate: priceDates.get(r.id) ?? null, pack: packs.get(r.id) ?? null,
+      density: r.dens_w ? { weight: r.dens_w, volume: r.dens_v } : null, price: s?.last ?? null, priceDate: priceDates.get(r.id) ?? null, priceFrom: cameFrom(s?.from), pack: packs.get(r.id) ?? null,
       onHand: s?.q ?? 0, value: s?.v ?? 0, tracked: s?.tracked ?? false, lastCount: s?.lastCount ?? null, archived: r.archived === 1,
     };
   });

@@ -17,6 +17,8 @@ export interface Item {
   /** Latest price paid. */
   price: Rate | null;
   priceDate: string | null;
+  /** The purchase or the starting stock the latest price came from. Null for a price that was typed. */
+  priceFrom: { kind: 'purchase' | 'move'; id: number } | null;
   /** What one pack held the last time it was bought, in base units. */
   pack: number | null;
   onHand: number;

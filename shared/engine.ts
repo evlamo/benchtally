@@ -38,6 +38,8 @@ export interface ItemState {
   q: number;
   v: number;
   last: Rate | null;
+  /** The entry the last price came from. */
+  from?: string;
   /** Bought, counted, made or given a starting amount at least once. */
   tracked: boolean;
   lastCount: string | null;
@@ -235,11 +237,11 @@ function run(
     return { cost, missing };
   };
   /** Adds stock. Returns the correction needed when it arrives after the shelf went below zero. `part`: its value is only some of what it cost. */
-  const receive = (id: number, qty: number, value: number, part = false): number => {
+  const receive = (id: number, qty: number, value: number, part = false, from?: string): number => {
     const s = state(id);
     s.tracked = true;
     // Stock with no price at all says nothing about what the next one costs.
-    if (qty > 0 && !(part && value === 0)) { s.last = { cost: value, qty }; if (part) partRate.add(id); else partRate.delete(id); }
+    if (qty > 0 && !(part && value === 0)) { s.last = { cost: value, qty }; if (from) s.from = from; if (part) partRate.add(id); else partRate.delete(id); }
     if (part && s.q + qty > 0) partStock.add(id);
     if (s.q < 0) {
       const q = s.q + qty;
@@ -278,7 +280,7 @@ function run(
   for (const e of sorted) {
     placeStarts(e.date);
     if (e.type === 'price') {
-      if (e.rate.qty > 0) { state(e.item).last = e.rate; partRate.delete(e.item); }
+      if (e.rate.qty > 0) { const s = state(e.item); s.last = e.rate; s.from = e.key; partRate.delete(e.item); }
       note(e, 'price', e.item, 0, 0);
       continue;
     }
@@ -286,7 +288,7 @@ function run(
     switch (e.type) {
       case 'opening':
       case 'purchase': {
-        const late = receive(e.item, e.qty, e.value);
+        const late = receive(e.item, e.qty, e.value, false, e.key);
         f.late += late;
         if (e.type === 'opening') f.opening += e.value; else f.purchases += e.value;
         costs.set(e.key, { cost: e.value, missing: false, late });

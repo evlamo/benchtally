@@ -46,7 +46,8 @@ export const materialEdit = z.object({
   price: rate.extend({ fix: z.boolean() }).nullable(), date: day,
 }).partial();
 
-const recipeLine = z.object({ itemId: id, amount: amount('The amount'), unit: unitId });
+/** `add` is a material that is not on the shelf yet. It is added with the recipe or not at all, and its `itemId` is 0. */
+const recipeLine = z.object({ itemId: id.or(z.literal(0)), add: materialIn.optional(), amount: amount('The amount'), unit: unitId });
 export const recipeIn = z.object({
   name: name('The product'),
   makes: int('Batch size').min(1, 'A batch has to make at least 1.').max(1_000_000, 'That batch size is too large.'),

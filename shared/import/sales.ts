@@ -90,7 +90,7 @@ function share(label: string, qty: number, total: number): SaleLine[] {
 }
 const CENT = 10_000;
 
-const hash = (text: string): string => {
+export const hash = (text: string): string => {
   let a = 0xdeadbeef; let b = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {
     a = Math.imul(a ^ text.charCodeAt(i), 2654435761);

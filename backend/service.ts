@@ -101,6 +101,10 @@ export class Service {
     if (m.density !== undefined) this.db.run('UPDATE items SET dens_w = ?, dens_v = ? WHERE id = ?', m.density?.weight ?? null, m.density?.volume ?? null, id);
     if (m.price) {
       const last = this.db.get('SELECT * FROM price_notes WHERE shop_id = ? AND item_id = ? ORDER BY date DESC, seq DESC LIMIT 1', this.shopId, id);
+      if (m.price.fix) {
+        const from = load(this.db, this.shopId).result.items.get(id)?.from;
+        if (from && from[0] !== 'n') throw new Oops(409, 'not_typed', `The latest price of ${old.name} came from ${from[0] === 'p' ? 'something you bought' : 'its starting stock'}, so correct it there.`, 'price');
+      }
       if (m.price.fix && last) {
         this.openYear(last.date);
         this.db.run('UPDATE price_notes SET cost = ?, qty = ? WHERE id = ?', m.price.cost, m.price.qty, last.id);
@@ -186,22 +190,23 @@ export class Service {
     for (const l of lines) this.db.run('UPDATE sale_lines SET snap = ? WHERE id = ?', l.snap, l.id);
     return batches.length + lines.length;
   }
-  private writeLines(recipeId: number, lines: RecipeIn['lines']): void {
+  private writeLines(recipeId: number, lines: RecipeIn['lines'], today: string): void {
     this.db.run('DELETE FROM recipe_lines WHERE recipe_id = ?', recipeId);
     lines.forEach((l, pos) => {
-      this.item(l.itemId, 'material');
-      this.db.insert('recipe_lines', { shop_id: this.shopId, recipe_id: recipeId, item_id: l.itemId, amount: l.amount, unit: l.unit, pos });
+      const itemId = l.add && !l.itemId ? this.addMaterial(l.add, today) : l.itemId;
+      this.item(itemId, 'material');
+      this.db.insert('recipe_lines', { shop_id: this.shopId, recipe_id: recipeId, item_id: itemId, amount: l.amount, unit: l.unit, pos });
     });
   }
   private checkFee(id: number | null): void { if (id !== null) this.one('fee_sets', id, 'fee set'); }
-  addRecipe(r: RecipeIn): number {
+  addRecipe(r: RecipeIn, today: string): number {
     this.checkFee(r.feeId);
     const product = this.newItem('product', r.name, 'each');
     const id = this.db.insert('recipes', { shop_id: this.shopId, product_id: product, makes: r.makes, waste: r.waste, minutes: r.minutes, price: r.price, postage: r.postage, fee_id: r.feeId, note: r.note });
-    this.writeLines(id, r.lines);
+    this.writeLines(id, r.lines, today);
     return id;
   }
-  editRecipe(id: number, r: RecipeIn): { filled: number } {
+  editRecipe(id: number, r: RecipeIn, today: string): { filled: number } {
     const old = this.recipe(id);
     const { name } = this.item(old.product_id);
     if (r.was !== undefined && r.was !== recipeMark({ ...this.like(old), name, feeId: old.fee_id, note: old.note })) {
@@ -212,7 +217,7 @@ export class Service {
     if (same) throw new Oops(409, 'same_name', `You already have a product called ${r.name}.`, 'name');
     this.db.run('UPDATE items SET name = ?, name_key = ? WHERE id = ?', r.name, nameKey(r.name), old.product_id);
     this.db.run('UPDATE recipes SET makes = ?, waste = ?, minutes = ?, price = ?, postage = ?, fee_id = ?, note = ? WHERE id = ?', r.makes, r.waste, r.minutes, r.price, r.postage, r.feeId, r.note, id);
-    this.writeLines(id, r.lines);
+    this.writeLines(id, r.lines, today);
     return { filled: this.finish() };
   }
   setPrice(id: number, price: number | null): void { this.recipe(id); this.db.run('UPDATE recipes SET price = ? WHERE id = ?', price, id); }
@@ -549,7 +554,7 @@ export class Service {
         const itemId = ids.get(l.key);
         if (!itemId) throw new Oops(400, 'import', `A material in ${r.name} was missing from the import. Nothing was saved.`);
         return { itemId, amount: l.amount, unit: l.unit };
-      }));
+      }), input.date);
       recipes.push(id);
     }
     // Only for materials this import added. One that is already tracked has better figures than an old sheet.

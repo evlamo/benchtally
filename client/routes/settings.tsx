@@ -29,7 +29,7 @@ function ShopForm() {
   const toast = useToast();
   const [name, setName] = useState(s.shop.name); const [currency, setCurrency] = useState<string>(s.shop.currency); const [units, setUnits] = useState<string>(s.shop.units);
   const [hourly, setHourly] = useState(plain(s.shop.hourly, 2)); const [auto, setAuto] = useState(s.shop.autoMake); const [start, setStart] = useState(s.shop.recordsStart);
-  const [opened] = useState(s.shop);
+  const [opened, setOpened] = useState(s.shop);
   const { errors, refuse } = useErrors();
   const go = (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,7 +39,7 @@ function ShopForm() {
     // Only what was changed is sent, so a page left open in another tab does not undo a later change.
     const all = { name: name.trim(), currency, units, hourly: h.value, autoMake: auto, recordsStart: start };
     const changed = Object.fromEntries(Object.entries(all).filter(([k, v]) => v !== opened[k as keyof typeof opened]));
-    void save.run(async (key) => { await api.send('PATCH', '/shop', changed, key); await s.refresh(); toast('Settings saved.'); });
+    void save.run(async (key) => { await api.send('PATCH', '/shop', changed, key); setOpened({ ...opened, ...changed }); await s.refresh(); toast('Settings saved.'); });
   };
   return (
     <section className="sheet" aria-labelledby="shop-h"><form className="stack" onSubmit={go} noValidate>

@@ -230,7 +230,7 @@ function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDo
         const cost = inField(l.price); const size = inField(l.size);
         itemId = -(i + 1);
         const by = l.priceUnit || l.unit; if (!by) return [];
-        byId.set(itemId, { id: itemId, kind: 'material', name: l.name || 'New material', dim: unit(by).dim, unit: by, lowAt: null, density: null, price: cost !== null && size && l.priceUnit ? { cost, qty: toBase(size, by) } : null, priceDate: null, pack: null, onHand: 0, value: 0, tracked: false, lastCount: null, archived: false });
+        byId.set(itemId, { id: itemId, kind: 'material', name: l.name || 'New material', dim: unit(by).dim, unit: by, lowAt: null, density: null, price: cost !== null && size && l.priceUnit ? { cost, qty: toBase(size, by) } : null, priceDate: null, priceFrom: null, pack: null, onHand: 0, value: 0, tracked: false, lastCount: null, archived: false });
       }
       const amount = inField(l.amount);
       return itemId && amount && amount > 0 && l.unit ? [{ key: l.key, id: 0, itemId, amount, unit: l.unit }] : [];
@@ -262,19 +262,15 @@ function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDo
     });
     if (refuse(bad)) return;
     await save.run(async (key) => {
-      const ids: number[] = [];
-      for (const r of read) {
-        if (r.l.itemId !== 'new') { ids.push(Number(r.l.itemId)); continue; }
-        const { id } = await api.send<{ id: number }>('POST', '/materials', { name: r.l.name, unit: r.l.priceUnit || r.l.unit, price: r.cost !== null && r.size !== null ? { cost: r.cost, qty: toBase(r.size, r.l.priceUnit) } : null, date: today() }, `${key}-${r.l.key}`);
-        ids.push(id);
-      }
-      const body = { name, makes: m.value, waste: Math.round(w.value! / 100), minutes: mins.value, price: p.value, postage: post.value, feeId: fee ? Number(fee) : null, note, lines: read.map((r, i) => ({ itemId: ids[i], amount: r.amount, unit: r.l.unit })) };
+      // A new material goes in the same request as the recipe, so a refused save leaves nothing behind.
+      const body = { name, makes: m.value, waste: Math.round(w.value! / 100), minutes: mins.value, price: p.value, postage: post.value, feeId: fee ? Number(fee) : null, note, lines: read.map((r) => ({ ...(r.l.itemId === 'new' ? { itemId: 0, add: { name: r.l.name, unit: r.l.priceUnit || r.l.unit, price: r.cost !== null && r.size !== null ? { cost: r.cost, qty: toBase(r.size, r.l.priceUnit) } : null, date: today() } } : { itemId: Number(r.l.itemId) }), amount: r.amount, unit: r.l.unit })) };
       if (recipe) {
-        try { await api.send('PATCH', `/recipes/${recipe.id}`, { ...body, was: over?.mark ?? mark }, key); } catch (x) {
+        let filled = 0;
+        try { filled = (await api.send<{ filled: number }>('PATCH', `/recipes/${recipe.id}`, { ...body, was: over?.mark ?? mark }, key)).filled; } catch (x) {
           if (x instanceof ApiFail && x.code === 'changed') setNewer((await s.refresh())?.recipes.find((r) => r.id === recipe.id) ?? null);
           throw x;
         }
-        forget(); await s.refresh(); onDone?.(); toast('Recipe saved.'); return;
+        forget(); await s.refresh(); onDone?.(); toast(`Recipe saved.${filledText(filled)}`); return;
       }
       const { id } = await api.send<{ id: number }>('POST', '/recipes', body, key);
       forget();
