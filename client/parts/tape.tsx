@@ -108,7 +108,7 @@ export function Tape({ data, pull = false, onAddTime, onAddPrice, tight = false 
                 : isKept && data.price === null ? onAddPrice ?? 'Add a price' : isKept && data.part ? 'Not finished' : null;
               return (
                 <tr key={p.id}>
-                  <th scope="row"><span className={`swatch c-${p.id}`} aria-hidden="true" />{isKept && loss ? p.name.replace('Kept', 'Lost') : p.name}</th>
+                  <th scope="row"><span className={`swatch c-${isKept && loss ? 'loss' : p.id}`} aria-hidden="true" />{isKept && loss ? p.name.replace('Kept', 'Lost') : p.name}</th>
                   <td className={words !== null ? 'right nowrap' : `right num${isKept && loss ? ' loss' : ''}`}>{words ?? m(value)}</td>
                   <td className="right num quiet">{words !== null || price === 0 ? '' : `${Math.round((value / price) * 100)}%`}</td>
                 </tr>);

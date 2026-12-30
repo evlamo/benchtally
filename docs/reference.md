@@ -127,7 +127,7 @@ Units of the same kind mix freely. To go between weight and volume, Benchtally n
 
 **Pay per hour** is the price less materials, fees and postage, divided by your minutes for one.
 
-**Rounding.** Unit prices are kept to a millionth, because a gram can cost less than a cent. Everything you pay or are paid is in whole cents. Halves round away from zero. In tables that add up, each line is rounded first and the total is the sum of the lines.
+**Rounding.** Unit prices are kept to a millionth, because a gram can cost less than a cent. Everything you pay or are paid is in whole cents. Halves round away from zero. In tables that add up, each line is rounded first and the total is the sum of the lines. Year-end records add up the exact values of the stock and round once, so the stock there can be a few cents off the total on the Shelf. The file with the stock shows that difference on a line of its own.
 
 ## Year-end records
 

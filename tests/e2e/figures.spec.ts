@@ -94,5 +94,5 @@ test('printed year-end records run over pages without one block landing on anoth
 test('a tape of a loss has no minus either', async ({ page }) => {
   await guest(page); await recipes(page, ['Fig candle'], { price: 2 * M });
   await page.goto('/recipes/' + (await call(page, 'GET', '/state')).body.recipes[0].id);
-  const last = page.locator('.tape-key tbody tr').last(); await expect(last).toContainText('Lost'); await expect(last).not.toContainText('-$');
+  const last = page.locator('.tape-key tbody tr').last(); await expect(last).toContainText('Lost'); await expect(last).not.toContainText('-$'); await expect(last.locator('.swatch')).toHaveClass(/c-loss/);
 });
