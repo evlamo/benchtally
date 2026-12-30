@@ -320,7 +320,7 @@ export function rolesFor(grid: Grid, cells: Cell[][], section: Pick<Section, 'st
   const isUsed = (c: number) => { const s = shapes[c]!; const h = tidy(heading(c)); return (USED_WORD.test(h) || (/^batch (qty|quantity|amount|amt)$/.test(h) && s.varied)) && s.numeric * 2 > s.used && !s.money && !s.rate && !isPerOne(heading(c)) && !MONEY_WORD.test(h) && headingRole(h)?.role !== 'yield' && (s.amount > 0 || AMOUNT_WORD.test(h) || headingRole(h)?.role !== 'lineCost'); };
   const uses = shapes.flatMap((_, c) => (isUsed(c) ? [c] : []));
 
-  const pairs = kind === null || kind === 'grid' || kind === 'gridRows' ? pairsIn(Array.from({ length: width }, (_, c) => (shapes[c]!.numeric ? heading(c) : ''))) : [];
+  const pairs = kind === null || kind === 'grid' || kind === 'gridRows' ? pairsIn(Array.from({ length: width }, (_, c) => (shapes[c]!.numeric ? heading(c) : '')), (c) => shapes[c]!.money > 0) : [];
   if (pairs.length > 1) {
     for (const p of pairs) { roles[p.amount] = 'grid'; roles[p.cost] = 'lineCost'; units[p.amount] = p.unit; }
     const side = shapes.findIndex((s, c) => roles[c] === 'ignore' && s.text > 0);
@@ -815,12 +815,14 @@ const PAIR_COST = /^(.+?)[\s:-]+(?:cost|price|total|[$€£]|\([$€£]\))$/i;
 /** "Rose qty", "Rose oz" or "Rose (oz)". */
 const pairAmount = (heading: string): { name: string; unit: string | null } | null => { const word = PAIR_AMOUNT.exec(heading)?.[1]; const u = headAndUnit(heading); return word ? { name: word, unit: null } : u.unit ? u : null; };
 const NOT_PRODUCT = /^(the )?(pack|package|purchase|bulk|unit|total|line|batch|recipe|material|ingredient|item|stock|net|gross|sub|buy|each|per)\b/i;
-/** "Rose qty" beside "Rose cost", again for each product. */
-const pairsIn = (headings: string[]): { amount: number; cost: number; unit: string | null }[] =>
-  headings.flatMap((h, amount) => {
-    const x = pairAmount(h); const cost = amount + 1;
-    return x && !NOT_PRODUCT.test(x.name) && PAIR_COST.exec(headings[cost] ?? '')?.[1]?.toLowerCase() === x.name.toLowerCase() ? [{ amount, cost, unit: x.unit }] : [];
+/** "Rose qty" beside "Rose cost", again for each product. A bare "Beads" beside "Bead cost" says the same, unless it holds money. */
+const pairsIn = (headings: string[], money: (c: number) => boolean): { amount: number; cost: number; unit: string | null }[] => {
+  const same = (name: string) => name.trim().toLowerCase().replace(/s$/, '');
+  return headings.flatMap((h, amount) => {
+    const x = pairAmount(h) ?? (h.trim() && !money(amount) ? { name: h, unit: null } : null); const cost = PAIR_COST.exec(headings[amount + 1] ?? '')?.[1];
+    return x && cost && !NOT_PRODUCT.test(x.name) && same(cost) === same(x.name) ? [{ amount, cost: amount + 1, unit: x.unit }] : [];
   });
+};
 /** The product's name in a pair's first heading. */
 export const pairName = (heading: string): string => pairAmount(heading)?.name ?? heading;
 

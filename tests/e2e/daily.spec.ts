@@ -179,7 +179,6 @@ test('S12, S13, S14: tape, math and price finder match the example', async ({ pa
   await page.keyboard.press('Escape');
   await page.getByLabel('Pay I want per hour').fill('60');
   await expect(page.getByTestId('found-price')).toHaveText('$13.14');
-  await expect(page.getByText('exactly 13.1344')).toBeVisible();
   await page.getByRole('button', { name: 'Try it' }).click();
   expect((await call(page, 'GET', '/state')).body.recipes.find((r: { id: number }) => r.id === id).price).toBe(18_000_000);
   await page.getByRole('button', { name: 'Use this price' }).click();

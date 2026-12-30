@@ -18,8 +18,8 @@ export function Recipes() {
   const [q, setQ] = useState('');
   const views = s.recipes.map((r) => viewRecipe(r, s, s.byId)).filter((v) => v.recipe.name.toLowerCase().includes(q.toLowerCase()));
   views.sort((a, b) => sort === 'name' ? a.recipe.name.localeCompare(b.recipe.name) : sort === 'cost' ? b.costing.each - a.costing.each : (b.pay?.perHour ?? -Infinity) - (a.pay?.perHour ?? -Infinity) || a.recipe.name.localeCompare(b.recipe.name));
-  const actions = <><Link className="btn plain" to="/import">Import a spreadsheet</Link><Link className="btn" to="/recipes/new">Add a recipe</Link></>;
-  if (!s.recipes.length) return <Page title="Recipes"><Unfinished /><Empty action={<div className="row"><Link className="btn yellow" to="/import">Paste my spreadsheet</Link><Link className="btn plain" to="/recipes/new">Type one recipe</Link></div>}>No recipes yet. A recipe is one product, what goes in it, and how many a batch makes.</Empty></Page>;
+  const actions = <><Link className="btn plain" to="/import">Import a spreadsheet</Link><Link className="btn plain" to="/recipes/new">Add a recipe</Link></>;
+  if (!s.recipes.length) return <Page title="Recipes" record={false}><Unfinished /><Empty action={<div className="row"><Link className="btn yellow" to="/import">Paste my spreadsheet</Link><Link className="btn plain" to="/recipes/new">Type one recipe</Link></div>}>No recipes yet. A recipe is one product, what goes in it, and how many a batch makes.</Empty></Page>;
   const max = Math.max(...views.map((v) => { const m = tapeMath(v.tape); return Math.max(m.price, m.spent); }), 1);
   return (
     <Page title="Recipes" actions={actions}>
@@ -168,7 +168,7 @@ function PriceFinder({ v }: { v: View }) {
       {!minutesEach ? <p>Add how many minutes a batch takes, and this works out what to charge for the pay you want.</p> : (
         <>
           <MoneyField currency={s.shop.currency} label="Pay I want per hour" value={want} onChange={setWant} error={wrongPay} />
-          {found && <div className="between"><p>Charge <span className="strong num" data-testid="found-price">{s.$(found.price)}</span> {plain(found.exact, 4) !== plain(found.price, 4) && <span className="quiet small">(exactly {plain(found.exact, 4)}, rounded up)</span>}</p><button type="button" className="btn plain small" onClick={() => setPrice(plain(found.price, 2))}>Try it</button></div>}
+          {found && <div className="between"><p>Charge <span className="strong num" data-testid="found-price">{s.$(found.price)}</span></p><button type="button" className="btn plain small" onClick={() => setPrice(plain(found.price, 2))}>Try it</button></div>}
         </>)}
       <MoneyField currency={s.shop.currency} label="Try a price" value={price} onChange={setPrice} error={wrongPrice} hint="Nothing changes until you choose it" />
       {test && test.pay && tried !== v.recipe.price && (

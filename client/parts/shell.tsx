@@ -80,7 +80,7 @@ function Frame({ children }: { children: ReactNode }) {
           <Link to="/bench" className="logo"><Mark />Benchtally</Link>
           <nav aria-label="Main">{NAV.map(([to, name]) => <NavLink key={to} to={to}>{name}</NavLink>)}</nav>
           <div className="foot">
-            <NavLink to="/settings" className="link">Settings</NavLink>
+            <NavLink to="/settings">Settings</NavLink>
           </div>
         </header>
         {children}

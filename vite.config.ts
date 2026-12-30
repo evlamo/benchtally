@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -32,10 +32,31 @@ const pages: Plugin = {
   },
 };
 
+/** The license of every package that ended up in the built files, in one text file. A package without one stops the build. */
+const licenses: Plugin = {
+  name: 'licenses',
+  apply: 'build',
+  generateBundle(_, bundle) {
+    const found = new Set<string>();
+    for (const id of [...this.getModuleIds(), ...Object.values(bundle).flatMap((f) => (f.type === 'asset' ? f.originalFileNames : []))]) {
+      const name = /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(id.replaceAll('\\', '/'))?.[1];
+      if (name) found.add(name);
+    }
+    const texts = [...found].sort().map((name) => {
+      const folder = resolve('node_modules', name);
+      const { version, license } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as { version: string; license: string };
+      const file = readdirSync(folder).find((f) => /^licen[cs]e/i.test(f));
+      if (!file) throw new Error(`${name} has no license file`);
+      return `${name} ${version} (${license})\n\n${readFileSync(join(folder, file), 'utf8').trim()}`;
+    });
+    this.emitFile({ type: 'asset', fileName: 'licenses.txt', source: `Benchtally\n\n${readFileSync(resolve('LICENSE'), 'utf8').trim()}\n\n${'-'.repeat(72)}\n\n${texts.join(`\n\n${'-'.repeat(72)}\n\n`)}\n` });
+  },
+};
+
 export default defineConfig({
   root: 'client',
   base,
-  plugins: [react(), pages],
+  plugins: [react(), pages, licenses],
   // Small files stay as files: the content security policy allows nothing inline.
   build: { outDir, emptyOutDir: true, assetsInlineLimit: 0 },
   optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },

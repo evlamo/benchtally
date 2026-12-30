@@ -9,7 +9,8 @@ export function Privacy() {
       <h2>What is kept</h2><p>Your recipes, materials, purchases, batches, sales and counts, and anything you have half typed. Buyer names and addresses in a sales file are left out when you import it. Notes are kept as you type them, so leave buyer details out of those.</p>
       <h2>Who can see it</h2><p>Anyone who can use this browser on this computer. The records are not encrypted.</p>
       <h2>Keeping it safe</h2><p>Clearing the browser's data erases your shop, and nobody can bring it back. Save a backup from Settings and keep it somewhere else.</p>
-      <h2>The website itself</h2><p>If you opened Benchtally from a website, the company hosting that site can see that your computer loaded the page. It can't see what you type.</p></div></Pub>
+      <h2>The website itself</h2><p>If you opened Benchtally from a website, the company hosting that site can see that your computer loaded the page. It can't see what you type.</p>
+      <p><a href={`${import.meta.env.BASE_URL}licenses.txt`}>Licenses of the software and fonts inside</a></p></div></Pub>
   );
 }
 

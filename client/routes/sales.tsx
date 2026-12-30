@@ -32,7 +32,7 @@ export function Sales() {
   }, [at, show, find]);
   useEffect(fetchRows, [fetchRows, s.items]);
   const actions = <Link className="btn plain" to="/sales/import">Import a file</Link>;
-  if (!s.counts.sales) return <Page title="Sales" actions={actions}><Empty action={<div className="row"><button type="button" className="btn yellow" onClick={() => open.open('sale')}>Record a sale</button><Link className="btn plain" to="/sales/import">Import a file</Link></div>}>No sales yet. Record one, or import a file. Materials come off your shelf either way.</Empty></Page>;
+  if (!s.counts.sales) return <Page title="Sales" record={false}><Empty action={<div className="row"><button type="button" className="btn yellow" onClick={() => open.open('sale')}>Record a sale</button><Link className="btn plain" to="/sales/import">Import a file</Link></div>}>No sales yet. Record one, or import a file. Materials come off your shelf either way.</Empty></Page>;
   const months = new Map(s.months.map((m) => [m.month, m]));
   let last = '';
   return (
@@ -138,7 +138,7 @@ export function History() {
   }, [type, at]);
   useEffect(fetchRows, [fetchRows, s.items]);
   return (
-    <Page title="History">
+    <Page title="History" record={!!rows?.length || type !== ''}>
       <div style={{ maxWidth: 280 }}><SelectField label="Show" value={type} onChange={(v) => { setAt(0); setParams(v ? { type: v } : {}, { replace: true }); }}><option value="">Everything</option><option value="batch">Batches</option><option value="sale">Sales</option><option value="purchase">Purchases</option><option value="move">Counts, waste, gifts, personal use</option><option value="price">Prices set</option></SelectField></div>
       {fail ? <LoadError message={fail} retry={fetchRows} /> : !rows ? <Loading /> : !rows.length ? <Empty action={<button type="button" className="btn yellow" onClick={() => open.menu()}>Record something</button>}>Nothing here yet. Batches, sales, purchases and counts all land here, newest first.</Empty> : (
         <section className="sheet flush" aria-label="History"><ul className="rows" data-testid="history-list">

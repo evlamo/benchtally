@@ -36,7 +36,7 @@ export function Records() {
   );
 }
 
-/** Lines are shown to the cent and added up exactly, so by hand they can come to a cent more or less. */
+/** A year locked by an early version kept exact lines, so by hand they can come to a cent more or less. Newer years say it in a line of their own. */
 const roundedNote = (total: number, lines: number[]): string => {
   const cents = (n: number) => Math.sign(n) * Math.round(Math.abs(n) / 10_000);
   return lines.reduce((a, n) => a + cents(n), 0) === cents(total) ? '' : 'Each line is rounded to the cent, and the total comes from the exact amounts. Added by hand, the lines can be a cent or two off.';
@@ -139,7 +139,7 @@ function CatchUp({ d, again }: { d: RecordsOut; again: () => void }) {
         <div className="fields">{FIELDS.map(([k, name, hint]) => <MoneyField key={k} currency={s.shop.currency} label={name} hint={hint} value={v[k] ?? ''} error={errors[k]} onChange={(x) => setV({ ...v, [k]: x })} />)}</div>
         {both && <div className="note"><p>You also recorded {count(d.detailedPurchases, 'purchase')} one by one in {d.year}. Your typed total is added on top, so the same purchase may be counted twice.</p><label className="check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />My total leaves those out</label></div>}
         <SaveError error={save.error} />
-        <div><button type="submit" className="btn" disabled={save.busy}>{save.busy ? 'Saving' : 'Save these totals'}</button></div>
+        <div><button type="submit" className="btn plain" disabled={save.busy}>{save.busy ? 'Saving' : 'Save these totals'}</button></div>
       </form>
     </section>
   );

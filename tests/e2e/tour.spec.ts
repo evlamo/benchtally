@@ -125,3 +125,25 @@ test('review round 5', async ({ page }) => {
   await form(/Bought supplies/); const box = page.getByRole('dialog'); await box.getByLabel('What did you buy?').selectOption({ label: 'Soy wax' }); await box.getByLabel('Total paid').fill('50'); await box.getByLabel('In each pack').fill('10'); await box.getByRole('button', { name: 'Save purchase' }).click(); await page.getByTestId('ripple').waitFor(); await all('ripple', false);
   await page.goto('/records'); await all('records'); await page.goto('/'); await all('landing');
 });
+
+// The pictures the README and docs use. Copy them from shots/docs/ to docs/images/ after a change to a screen.
+test('docs', async ({ page }) => {
+  const take = async (name: string, size: keyof typeof SIZES = 'desk') => {
+    await page.setViewportSize(size === 'desk' ? { width: 1280, height: 800 } : SIZES.phone);
+    await page.waitForTimeout(650);
+    await page.screenshot({ path: `shots/docs/${name}.png` });
+  };
+  await page.goto('/');
+  await take('first-page');
+  await page.getByLabel('Paste cells').fill(readFileSync('tests/fixtures/2-candle-long.csv', 'utf8'));
+  await page.getByRole('button', { name: 'Read my sheet' }).click();
+  await page.getByTestId('found').waitFor();
+  await take('import');
+  await page.goto('/start');
+  await page.getByRole('button', { name: 'Look around a sample shop' }).click();
+  await page.waitForURL('**/bench');
+  await take('bench'); await take('bench-phone', 'phone');
+  await page.goto('/recipes'); await page.getByTestId('recipe-list').getByRole('link').first().click();
+  await take('recipe');
+  for (const name of ['shelf', 'records']) { await page.goto(`/${name}`); await page.getByRole('heading', { level: 2 }).first().waitFor(); await take(name); }
+});

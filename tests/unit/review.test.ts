@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../backend/app.ts';
 import { Db } from '../../backend/db.ts';
+import { splitText } from '../../shared/import/grid.ts';
+import { NO_FIXES, readSheet } from '../../shared/import/read.ts';
 import { M } from '../../shared/money.ts';
 import { toBase } from '../../shared/units.ts';
 import type { SaleOut, State } from '../../shared/types.ts';
@@ -67,5 +69,21 @@ describe('the unit of a material', () => {
     await call('POST', '/purchases', { date: ago(1), supplier: '', delivery: 0, note: '', lines: [{ itemId: oil, packs: c(1), size: c(16), unit: 'each', cost: c(24) }] });
     const { error } = await call('PATCH', `/materials/${oil}`, { unit: 'oz' }, 409);
     expect(error.code).toBe('unit_in_use');
+  });
+});
+
+describe('one product to a row, with a cost beside each amount', () => {
+  const read = (heads: string) => {
+    const s = splitText(`${heads}\nHoops,2,$1.10,14,$2.25,1,$1.50,$4.85,$24\nStuds,4,$0.80,6,$0.60,1,$0.50,$1.90,$18`);
+    if (!s.ok) throw new Error(s.reason);
+    return readSheet(s.grid, NO_FIXES);
+  };
+  it.each([
+    'Product,Beads,Bead cost,Wire (in),Wire cost,Clasp,Clasp cost,Total,Price',
+    'Product,Bead qty,Bead cost,Wire qty,Wire cost,Clasp qty,Clasp cost,Total,Price',
+  ])('takes every cost from the sheet: %s', (heads) => {
+    const d = read(heads);
+    expect(d.recipes.map((r) => [r.name, r.batch, r.price])).toEqual([['Hoops', c(4.85), c(24)], ['Studs', c(1.9), c(18)]]);
+    expect(d.questions.map((q) => q.kind)).toEqual(['makes', 'makes']);
   });
 });

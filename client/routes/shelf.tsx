@@ -24,7 +24,7 @@ export function Shelf() {
   const total = value(live);
   const uncounted = live.filter((i) => i.kind === 'material' && !i.tracked).length;
   const steps = live.filter((i) => i.tracked && i.value !== 0).sort((a, b) => b.value - a.value).map((i) => ({ label: i.name, work: `${amountText(i.onHand, i.unit)} at the average paid`, value: s.$(i.value) }));
-  if (!live.length) return <Page title="Shelf"><Empty action={<div className="row"><button type="button" className="btn yellow" onClick={() => setAdd(true)}>Add a material</button><Link className="btn plain" to="/import">Import a spreadsheet</Link></div>}>Your shelf is empty. Materials land here when you add a recipe, a purchase or a spreadsheet.</Empty>{add && <MaterialDialog onClose={() => setAdd(false)} />}</Page>;
+  if (!live.length) return <Page title="Shelf" record={false}><Empty action={<div className="row"><button type="button" className="btn yellow" onClick={() => setAdd(true)}>Add a material</button><Link className="btn plain" to="/import">Import a spreadsheet</Link></div>}>Your shelf is empty. Materials land here when you add a recipe, a purchase or a spreadsheet.</Empty>{add && <MaterialDialog onClose={() => setAdd(false)} />}</Page>;
   return (
     <Page title="Shelf" actions={<>{s.recipes.length > 0 && <Link className="btn plain" to="/shelf/plan">What to buy</Link>}<Link className="btn plain" to="/count">Count the shelf</Link><button type="button" className="btn plain" onClick={() => setAdd(true)}>Add a material</button></>}>
       <div className="between" style={{ alignItems: 'end' }}>

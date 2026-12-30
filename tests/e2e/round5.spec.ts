@@ -109,13 +109,13 @@ test('F7: a canceled purchase leaves nothing behind, and a sale with no price is
   await box.getByLabel('Price each').fill('18'); await expect(sum).toContainText('$15.00'); await expect(sum).not.toContainText('Add a price');
 });
 
-test('F7: rounded lines on the year-end page are never called exact', async ({ page }) => {
+test('F7: rounded lines on the year-end page add up by hand, with the odd cent on a line of its own', async ({ page }) => {
   await guest(page); await recipes(page, ['Fig candle']); const s = await state(page); const date = await day(page); const id = (name: string) => s.items.find((i: { name: string }) => i.name === name).id;
   // $3.9444 thrown away and $7.5144 given away: $3.94 and $7.51 stand over $11.46.
   await call(page, 'POST', '/purchases', { date, supplier: '', delivery: 0, note: '', lines: [{ itemId: id('Jar'), packs: M, size: 10 * M, unit: 'each', cost: 39_444_000 }, { itemId: id('Soy wax'), packs: M, size: 10 * M, unit: 'lb', cost: 75_144_000 }] });
   await call(page, 'POST', '/moves', { date, type: 'waste', itemId: id('Jar'), qty: M, note: '' }); await call(page, 'POST', '/moves', { date, type: 'gift', itemId: id('Soy wax'), qty: 453_592_370, note: '' });
   await page.goto(`/records?year=${date.slice(0, 4)}`); await expect(page.getByTestId('cogs')).toHaveText('$11.46');
-  await expect(page.getByText(/Each line is rounded to the cent/).first()).toBeVisible(); await expect(page.getByText(/The two totals match to the cent\./)).toBeVisible();
+  await expect(page.getByRole('row', { name: 'Rounding each line to the cent $0.01' })).toBeVisible(); await expect(page.getByText(/The two totals match to the cent\./)).toBeVisible();
 });
 
 test('a dearer purchase says what to charge to earn the same', async ({ page }) => {

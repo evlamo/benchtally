@@ -5,7 +5,7 @@ import { extname, join, resolve, sep } from 'node:path';
 
 const [port = '4381', folder = 'dist', base = '/'] = process.argv.slice(2);
 const root = resolve(folder);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.csv': 'text/csv; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.csv': 'text/csv; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
 const isFile = (p) => existsSync(p) && statSync(p).isFile();
 
 /** The same rules a plain file host follows: the file, the file with .html, or 404.html. */
