@@ -1,4 +1,5 @@
 import type { YearFlow } from './engine.ts';
+import { cents } from './money.ts';
 
 export type LumpKind = 'opening' | 'purchases' | 'personal' | 'closing';
 export interface Lump { year: number; kind: LumpKind; value: number; extraOk?: boolean }
@@ -14,15 +15,18 @@ export interface YearSum {
   cost: number;
   other: {
     sold: number; waste: number; gift: number; countDiff: number; late: number; lumps: number; cost: number;
+    /** What rounding each line to the cent leaves over. Missing from years locked by early versions. */
+    rounding?: number;
   };
   lumps: Partial<Record<LumpKind, number>>;
-  /** True when the first and second sums agree exactly. */
+  /** True when the first and second sums agree exactly, before any rounding. */
   matches: boolean;
 }
 
 /**
  * A typed end value becomes the next year's start value unless that year has its own.
  * Both sums come from separate parts of the replay, which is why showing both means something.
+ * Every line is a whole cent and the total is the sum of the lines, so the page adds up by hand.
  */
 export function yearSum(year: number, flows: Map<number, YearFlow>, lumps: Lump[]): YearSum {
   const flow = flows.get(year) ?? carried(year, flows);
@@ -34,18 +38,22 @@ export function yearSum(year: number, flows: Map<number, YearFlow>, lumps: Lump[
   const lumpOwn = typed.personal ?? 0;
   const lumpEnd = typed.closing ?? 0;
 
-  const start = flow.startValue + flow.opening + lumpStart;
-  const purchases = flow.purchases + lumpBuys;
-  const personal = flow.personal + lumpOwn;
-  const end = flow.endValue + lumpEnd;
-  const unrecorded = flow.startBelow - flow.endBelow;
-  const cost = start + purchases + unrecorded - personal - end;
-  const lumpNet = lumpStart + lumpBuys - lumpOwn - lumpEnd;
-  const other = {
-    sold: flow.sold, waste: flow.waste, gift: flow.gift, countDiff: flow.countDiff, late: flow.late, lumps: lumpNet,
-    cost: flow.sold + flow.waste + flow.gift + flow.countDiff + flow.late + lumpNet,
+  const exact = {
+    start: flow.startValue + flow.opening + lumpStart, purchases: flow.purchases + lumpBuys, personal: flow.personal + lumpOwn,
+    end: flow.endValue + lumpEnd, unrecorded: flow.startBelow - flow.endBelow,
   };
-  return { year, start, purchases, personal, end, unrecorded, cost, other, lumps: typed, matches: other.cost === cost };
+  const lumpNet = lumpStart + lumpBuys - lumpOwn - lumpEnd;
+  const matches = exact.start + exact.purchases + exact.unrecorded - exact.personal - exact.end === flow.sold + flow.waste + flow.gift + flow.countDiff + flow.late + lumpNet;
+
+  const start = cents(exact.start); const purchases = cents(exact.purchases); const personal = cents(exact.personal);
+  const end = cents(exact.end); const unrecorded = cents(exact.unrecorded);
+  const cost = start + purchases + unrecorded - personal - end;
+  const lines = { sold: cents(flow.sold), waste: cents(flow.waste), gift: cents(flow.gift), countDiff: cents(flow.countDiff), late: cents(flow.late), lumps: cents(lumpNet) };
+  const added = lines.sold + lines.waste + lines.gift + lines.countDiff + lines.late + lines.lumps;
+  // A real mismatch is never hidden as rounding.
+  const rounding = matches ? cost - added : 0;
+  const other = { ...lines, rounding, cost: added + rounding };
+  return { year, start, purchases, personal, end, unrecorded, cost, other, lumps: typed, matches };
 }
 
 function carried(year: number, flows: Map<number, YearFlow>): YearFlow {

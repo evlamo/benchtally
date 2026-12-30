@@ -456,7 +456,7 @@ describe('sales files', () => {
     expect(['31/31/2026', 'soon', '2026-02-30', ''].map((d) => readDate(d, 'mdy'))).toEqual([null, null, null, null]);
     expect(dateOrder(['3/4/2026', '5/6/2026'])).toBeNull();
   });
-  it('takes fees and postage for each order, and refuses a fee set that isn't there', async () => {
+  it('takes fees and postage for each order, and refuses a fee set that does not exist', async () => {
     const x = await maker();
     const s = await candleShop(x);
     const order = (key: string, over: object) => ({ key, order: key, date: ago(2), lines: [{ label: 'Candle', qty: 1, price: c(18) }], postage: 0, discount: 0, refund: 0, fee: null, ...over });

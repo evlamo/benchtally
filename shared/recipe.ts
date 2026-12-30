@@ -1,4 +1,4 @@
-import { M, mulDiv } from './money.ts';
+import { CENT, M, cents, mulDiv } from './money.ts';
 import { atRate, type Rate, type Use } from './engine.ts';
 import { convertDim, toBase, unit, type Density, type Dim } from './units.ts';
 
@@ -11,9 +11,9 @@ export interface FeeRule {
 
 export const NO_FEES: FeeRule = { pct: 0, perOrder: 0, perItem: 0 };
 
-/** Selling fees on one order. `total` is what the buyer paid, without sales tax. */
+/** Selling fees on one order, in whole cents as a shop charges them. `total` is what the buyer paid, without sales tax. */
 export function orderFees(total: number, items: number, fee: FeeRule): number {
-  return mulDiv(Math.max(0, total), fee.pct, M) + fee.perOrder + fee.perItem * items;
+  return cents(mulDiv(Math.max(0, total), fee.pct, M) + fee.perOrder + fee.perItem * items);
 }
 
 /** What a recipe says, as text. A copy that was opened before someone else changed it reads differently. */
@@ -102,7 +102,7 @@ export interface Pay {
   materials: number;
   fees: number;
   postage: number;
-  /** Kept before the maker's own time. */
+  /** Kept before the maker's own time. Whole cents, so the parts shown add up. */
   kept: number;
   minutesEach: number | null;
   time: number | null;
@@ -110,24 +110,29 @@ export interface Pay {
   perHour: number | null;
 }
 
-/** Where the selling price goes when one is sold on its own. */
+/** Where the selling price goes when one is sold on its own. Pay an hour comes from the exact cost, so quick work is not rounded away. */
 export function payFor(each: number, price: number, fee: FeeRule, postage: number, minutes: number | null, makes: number, hourly: number): Pay {
   const fees = orderFees(price, 1, fee);
-  const kept = price - fees - postage - each;
+  const exact = price - fees - postage - each;
+  const kept = price - fees - postage - cents(each);
   const minutesEach = minutes !== null && minutes > 0 && makes > 0 ? mulDiv(minutes, 1, makes) : null;
-  const time = minutesEach === null ? null : mulDiv(minutesEach, hourly, 60 * M);
+  const time = minutesEach === null ? null : cents(mulDiv(minutesEach, hourly, 60 * M));
   return {
     materials: each, fees, postage, kept, minutesEach, time,
     keptAfterTime: kept - (time ?? 0),
-    perHour: minutesEach === null || minutesEach === 0 ? null : mulDiv(kept, 60 * M, minutesEach),
+    perHour: minutesEach === null || minutesEach === 0 ? null : mulDiv(exact, 60 * M, minutesEach),
   };
 }
 
-/** The exact price that pays `target` an hour, and the same rounded up to a whole cent. */
+/** The exact price that pays `target` an hour, and the lowest whole-cent price that still does once the fee is rounded. */
 export function priceFor(each: number, fee: FeeRule, postage: number, minutesEach: number, target: number): { exact: number; price: number } | null {
   const rest = M - fee.pct;
   if (rest <= 0) return null;
   const need = each + postage + fee.perOrder + fee.perItem + mulDiv(minutesEach, target, 60 * M);
   const exact = mulDiv(need, M, rest);
-  return { exact, price: Math.ceil(exact / 10_000) * 10_000 };
+  // What is left after fees never falls as the price rises, so the lowest price that reaches it can be searched for.
+  const enough = (price: number): boolean => price - orderFees(price, 1, fee) - postage - each >= need - each - postage - fee.perOrder - fee.perItem;
+  let low = 0; let high = Math.ceil(mulDiv(need + 2 * CENT, M, rest) / CENT) + 1;
+  while (low < high) { const mid = Math.floor((low + high) / 2); if (enough(mid * CENT)) high = mid; else low = mid + 1; }
+  return { exact, price: low * CENT };
 }

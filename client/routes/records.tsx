@@ -57,7 +57,7 @@ function Year({ d, again }: { d: RecordsOut; again: () => void }) {
     { label: 'Cost of goods', value: s.$(sum.cost), strong: true },
   ];
   const o = sum.other;
-  const other: [string, number][] = [['Used in goods sold', o.sold], ['Thrown away or broken', o.waste], ['Given away', o.gift], ['Count differences', o.countDiff], ['Corrections from late or changed prices', o.late], ['From the totals you typed', o.lumps]];
+  const other: [string, number][] = [['Used in goods sold', o.sold], ['Thrown away or broken', o.waste], ['Given away', o.gift], ['Count differences', o.countDiff], ['Corrections from late or changed prices', o.late], ['From the totals you typed', o.lumps], ['Rounding each line to the cent', o.rounding ?? 0]];
   const top = roundedNote(sum.cost, [sum.start, sum.purchases, sum.unrecorded, -sum.personal, -sum.end]); const second = roundedNote(o.cost, other.map(([, v]) => v));
   const file = (name: string) => save.run(() => download(`year/${d.year}/${name}.csv`));
   return (

@@ -92,6 +92,10 @@ export function fixed(value: number, decimals: number): string {
   return value < 0 && n !== 0 ? `-${body}` : body;
 }
 
+export const CENT = 10_000;
+/** The nearest whole cent, half away from zero. Sums people can check by hand are made of these. */
+export const cents = (value: number): number => mulDiv(value, 1, CENT) * CENT;
+
 /** Money for people. Costs under ten cents keep four decimals so they do not vanish. */
 export function money(value: number, currency: Currency = 'USD', opts: { fine?: boolean } = {}): string {
   const tiny = opts.fine === true && value !== 0 && Math.abs(value) < 100_000;

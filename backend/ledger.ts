@@ -1,5 +1,5 @@
 import { belowZero, replay, yearOf, type Entry, type ItemInfo, type Result, type Settings } from '../shared/engine.ts';
-import { M, money, type Currency } from '../shared/money.ts';
+import { cents, M, money, type Currency } from '../shared/money.ts';
 import { amountText, toBase } from '../shared/units.ts';
 import { checklist, yearStatus, yearSum, type CheckInput, type Lump } from '../shared/yearend.ts';
 import type { CountCheck, Effect, HistoryRow, Item, MonthSum, RecordsOut, Recipe, SaleOut, Shop, State, TraceOut } from '../shared/types.ts';
@@ -118,7 +118,7 @@ export function saleOut(sale: Row, lines: Row[], loaded: Loaded, items: Map<numb
   });
   const goods = outLines.reduce((a, l) => a + l.price * l.qty, 0);
   const total = goods + sale.postage_charged - sale.discount;
-  const cost = outLines.reduce((a, l) => a + l.cost, 0);
+  const cost = cents(outLines.reduce((a, l) => a + l.cost, 0));
   return {
     id: sale.id, date: sale.date, orderNo: sale.order_no, channel: sale.channel, note: sale.note,
     postageCharged: sale.postage_charged, postagePaid: sale.postage_paid, discount: sale.discount, refund: sale.refund,
@@ -156,7 +156,7 @@ function monthSums(db: Db, shopId: number, loaded: Loaded): { months: MonthSum[]
     const total = goods + s.postage_charged - s.discount;
     m.orders++;
     m.sales += total - s.refund;
-    m.kept += total - s.refund - s.fee - s.postage_paid - cost;
+    m.kept += total - s.refund - s.fee - s.postage_paid - cents(cost);
   }
   return { months: [...by.values()].sort((a, b) => (a.month < b.month ? 1 : -1)), unmatched, missing, sold };
 }

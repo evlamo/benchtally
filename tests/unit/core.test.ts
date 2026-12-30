@@ -90,8 +90,8 @@ describe('worked example', () => {
     const y = yearSum(2026, r.years, []);
     expect(four(y.start)).toBe(x.opening);
     expect(four(y.purchases)).toBe(x.purchases);
-    expect(four(y.end)).toBe(x.closing);
-    expect(four(y.cost)).toBe(x.cost_of_goods);
+    expect(money(y.end)).toBe(money(Math.round(Number(x.closing) * M)));
+    expect(money(y.cost)).toBe(money(Math.round(Number(x.cost_of_goods) * M)));
     expect(money(y.cost)).toBe('$37.00');
     expect(y.matches).toBe(true);
   });
@@ -272,12 +272,12 @@ describe('recipe math', () => {
     expect(four(c.each)).toBe(x.materials);
     const pay = payFor(c.each, recipe.price, fee, 0, recipe.minutes, 6, cents(20));
     expect(four(pay.fees)).toBe(x.fees);
-    expect(four(pay.kept)).toBe(x.kept_before_time);
+    expect(money(pay.kept)).toBe(money(Math.round(Number(x.kept_before_time) * M)));
     expect(four(pay.minutesEach!)).toBe(x.minutes_each);
     expect(four(pay.perHour!)).toBe(x.pay_per_hour);
     expect(four(pay.time!)).toBe(x.own_time_at_20_per_hour);
-    expect(four(pay.keptAfterTime)).toBe(x.left_after_time);
-    expect(pay.materials + pay.fees + pay.postage + pay.time! + pay.keptAfterTime).toBe(recipe.price);
+    expect(money(pay.keptAfterTime)).toBe(money(Math.round(Number(x.left_after_time) * M)));
+    expect(cents(Number(fixed(pay.materials, 2))) + pay.fees + pay.postage + pay.time! + pay.keptAfterTime).toBe(recipe.price);
     const found = priceFor(c.each, fee, 0, pay.minutesEach!, cents(60))!;
     expect(four(found.exact)).toBe(x.price_needed_for_60_per_hour);
     expect(money(found.price)).toBe('$13.14');
@@ -320,8 +320,8 @@ describe('year-end', () => {
     expect(y.matches).toBe(true);
   });
   it('uses a typed end value as the next start value', () => {
-    expect(yearSum(2027, new Map(), [{ year: 2026, kind: 'closing', value: 500 }]).start).toBe(500);
-    expect(yearSum(2027, new Map(), [{ year: 2026, kind: 'closing', value: 500 }, { year: 2027, kind: 'opening', value: 300 }]).start).toBe(300);
+    expect(yearSum(2027, new Map(), [{ year: 2026, kind: 'closing', value: cents(5) }]).start).toBe(cents(5));
+    expect(yearSum(2027, new Map(), [{ year: 2026, kind: 'closing', value: cents(5) }, { year: 2027, kind: 'opening', value: cents(3) }]).start).toBe(cents(3));
   });
   it('never says ready while something is missing', () => {
     const cases: Partial<CheckInput>[] = [
