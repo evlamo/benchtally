@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { test, type Page } from '@playwright/test';
+import { test, type Locator, type Page } from '@playwright/test';
 import { call, guest, recipes, sheet as fixture } from './help.ts';
 
 // Takes pictures of every screen at phone and desk size into shots/. It checks nothing.
@@ -127,23 +127,38 @@ test('review round 5', async ({ page }) => {
 });
 
 // The pictures the README and docs use. Copy them from shots/docs/ to docs/images/ after a change to a screen.
-test('docs', async ({ page }) => {
-  const take = async (name: string, size: keyof typeof SIZES = 'desk') => {
-    await page.setViewportSize(size === 'desk' ? { width: 1280, height: 800 } : SIZES.phone);
-    await page.waitForTimeout(650);
-    await page.screenshot({ path: `shots/docs/${name}.png` });
-  };
-  await page.goto('/');
-  await take('first-page');
-  await page.getByLabel('Paste cells').fill(readFileSync('tests/fixtures/2-candle-long.csv', 'utf8'));
-  await page.getByRole('button', { name: 'Read my sheet' }).click();
-  await page.getByTestId('found').waitFor();
-  await take('import');
-  await page.goto('/start');
-  await page.getByRole('button', { name: 'Look around a sample shop' }).click();
-  await page.waitForURL('**/bench');
-  await take('bench'); await take('bench-phone', 'phone');
-  await page.goto('/recipes'); await page.getByTestId('recipe-list').getByRole('link').first().click();
-  await take('recipe');
-  for (const name of ['shelf', 'records']) { await page.goto(`/${name}`); await page.getByRole('heading', { level: 2 }).first().waitFor(); await take(name); }
+test.describe(() => {
+  test.use({ deviceScaleFactor: 2 });
+  test('docs', async ({ page }) => {
+    // The window ends just below `last`, so no card is cut in half. `room` adds space for a bar that sticks to the bottom, or trims it before the next card.
+    const take = async (name: string, last?: Locator, room = 0) => {
+      await page.setViewportSize({ width: 1100, height: 760 });
+      await page.waitForTimeout(650);
+      if (last) {
+        const end = await last.evaluate((e) => e.getBoundingClientRect().bottom + window.scrollY);
+        await page.setViewportSize({ width: 1100, height: Math.ceil(end) + 24 + room });
+        await page.waitForTimeout(300);
+      }
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: `shots/docs/${name}.png` });
+    };
+    await page.goto('/');
+    await take('first-page', page.locator('.ways'));
+    await page.getByLabel('Paste cells').fill(readFileSync('tests/fixtures/2-candle-long.csv', 'utf8'));
+    await page.getByRole('button', { name: 'Read my sheet' }).click();
+    await page.getByTestId('found').waitFor();
+    await take('import', page.getByTestId('columns'), 60);
+    await page.goto('/start');
+    await page.getByRole('button', { name: 'Look around a sample shop' }).click();
+    await page.waitForURL('**/bench');
+    await take('bench', page.locator('section[aria-labelledby="month-h"]'));
+    await page.goto('/recipes'); await page.getByTestId('recipe-list').getByRole('link').first().click();
+    await page.getByTestId('tape').waitFor();
+    await take('recipe', page.getByTestId('wholesale'), 4);
+    await page.goto('/shelf'); await page.getByRole('heading', { level: 2 }).first().waitFor();
+    await take('shelf', page.locator('section.sheet').first());
+    await page.goto('/records'); await page.getByRole('heading', { level: 2 }).first().waitFor();
+    await take('records', page.getByTestId('sum'), -3);
+  });
 });
