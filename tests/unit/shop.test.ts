@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../backend/app.ts';
 import { tab } from './tab.ts';
 import { csvCell } from '../../backend/export.ts';
@@ -14,6 +14,11 @@ import { splitText } from '../../shared/import/grid.ts';
 import type { CountCheck, RecordsOut, SaleOut, State } from '../../shared/types.ts';
 
 const c = (n: number) => Math.round(n * M);
+// The examples reach nine days back, and a year's opening shelf is counted from January 1. On the
+// real clock the first nine days of a year would put half of an example in the year before.
+const fixClock = () => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15T12:00:00Z') });
+fixClock();
+afterAll(() => { vi.useRealTimers(); });
 const TODAY = new Date().toISOString().slice(0, 10);
 const YEAR = Number(TODAY.slice(0, 4));
 const ago = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -95,7 +100,7 @@ describe('worked example from start to end', () => {
 
   describe('on New Year\'s Eve, when it is already January in London', () => {
     beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T03:00:00Z') }); });
-    afterEach(() => { vi.useRealTimers(); });
+    afterEach(() => { fixClock(); });
     it('downloads use the day where the person is', async () => {
       const x = await maker();
       await candleShopOn(x, '2026-12-20');
