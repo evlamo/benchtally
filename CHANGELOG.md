@@ -2,6 +2,26 @@
 
 What changed in Benchtally, newest first.
 
+## 1.0.1, December 30, 2026
+
+### Changed
+
+- The first page says who Benchtally is for, and that a file you choose is not uploaded.
+- In the list of recipes, each small bar is one whole price. Before, a dearer product had a longer bar, which looked like better pay. The key is above the list and names the stripes of a loss.
+- Figures inside a sentence are set like the sentence, so a price no longer seems to have a gap in it.
+- The README starts with what the tool is and how it is built. The pictures in the docs are new, and the list of other tools has its own page.
+
+### Fixed
+
+- A product without a price has no empty bar. **Add a selling price** looks like the link it is.
+- On the ruler of a loss, the marker of the price no longer covers a number.
+- The save bar of an import sits on the edge under it, and nothing shows in between.
+- On a phone, the fields of a material in the calculator fill their rows, and the sales and costs of a year have more room between them.
+
+### Not tested
+
+- Firefox was not run again for this version. The rest is as listed under 1.0.0.
+
 ## 1.0.0, December 29, 2026
 
 The first public version. Benchtally was built as a paid online service. It is now free and open source.
