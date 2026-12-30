@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { mergeEdit } from '../../shared/edit.ts';
 import { M, mulDiv, plain } from '../../shared/money.ts';
 import { orderDefaults, orderFees, priceFor, recipeUses } from '../../shared/recipe.ts';
 import { amountText, fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
 import type { BatchIn, PurchaseIn, SaleIn } from '../../shared/schema.ts';
-import { FREE_RECIPES, type Effect, type SaleOut, type State } from '../../shared/types.ts';
+import { type Effect, type SaleOut, type State } from '../../shared/types.ts';
 import { api, ApiFail, today } from '../api.ts';
 import { feeRule, perHourText, rateText, useShop, viewRecipe, type Shop } from '../store.tsx';
 import { count, Cross, dayText, Dialog, inField, LoadError, Loading, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from './ui.tsx';
@@ -165,7 +165,7 @@ function ClashNote<T extends object, R>({ clash: { fields, mine, there }, words 
   return (
     <div className="stack" ref={ref} role="group" tabIndex={-1} aria-labelledby={`${id}-h`} aria-describedby={`${id}-p`}>
       <p className="strong" id={`${id}-h`}>This was also changed somewhere else.</p>
-      <p id={`${id}-p`}>Another tab or device saved this after you opened it here. Nothing was saved over it. Pick which to use, then check the form and save.</p>
+      <p id={`${id}-p`}>Another tab saved this after you opened it here. Nothing was saved over it. Pick which to use, then check the form and save.</p>
       <div className="scroll"><table data-testid="clash"><thead><tr><th scope="col">Changed twice</th><th scope="col">Saved there</th><th scope="col">Yours</th></tr></thead><tbody>
         {fields.map((k) => { const [name, says] = words[k]!; return <tr key={String(k)}><th scope="row">{name}</th><td className="wrap-any">{says(there) || 'Empty'}</td><td className="wrap-any strong">{says(mine) || 'Empty'}</td></tr>; })}
       </tbody></table></div>
@@ -181,8 +181,7 @@ const dateError = (d: string): string | null => (!d ? 'Pick a date.' : d > today
 function BatchForm({ preset, onClose }: { preset: Preset; onClose: () => void }) {
   const s = useShop();
   const toast = useToast();
-  const working = s.recipes.filter((r) => r.status === 'working');
-  const [recipeId, setRecipe] = useState(String(preset.recipeId ?? working[0]?.id ?? ''));
+  const [recipeId, setRecipe] = useState(String(preset.recipeId ?? s.recipes[0]?.id ?? ''));
   const recipe = s.recipes.find((r) => r.id === Number(recipeId));
   const [planned, setPlanned] = useState(recipe ? String(recipe.makes) : '');
   const [made, setMade] = useState<string | null>(null);
@@ -199,7 +198,7 @@ function BatchForm({ preset, onClose }: { preset: Preset; onClose: () => void })
     },
   });
   const { setEffect, commit } = entry;
-  if (!working.length && !preset.id) {
+  if (!s.recipes.length && !preset.id) {
     return <Dialog title="Made a batch" onClose={onClose}><p>A batch needs a recipe first, so Benchtally knows what to take off the shelf.</p><NewRecipeLink onClose={onClose} /></Dialog>;
   }
   const n = Number(planned) || 0;
@@ -219,7 +218,7 @@ function BatchForm({ preset, onClose }: { preset: Preset; onClose: () => void })
   return (
     <EntryDialog title={preset.id ? 'Edit batch' : 'Made a batch'} label="Save batch" entry={entry} onClose={onClose} onSubmit={submit}>
         <SelectField label="What did you make?" value={recipeId} error={errors.recipe} onChange={(v) => { setRecipe(v); setEffect(null); const r = s.recipes.find((x) => x.id === Number(v)); if (r) { setPlanned(String(r.makes)); setMade(null); } }}>
-          {s.recipes.filter((r) => r.status === 'working' || r.id === Number(recipeId)).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          {s.recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </SelectField>
         <div className="fields">
           <NumField label="Set out to make" value={planned} error={errors.planned} onChange={(v) => { setPlanned(v); setEffect(null); }} />
@@ -252,7 +251,7 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
   const s = useShop();
   const toast = useToast();
   const priceOf = (itemId: number) => { const p = s.recipes.find((r) => r.productId === itemId)?.price; return p == null ? '' : plain(p, 2); };
-  const firstId = preset.productId ?? s.recipes.find((r) => r.status === 'working')?.productId;
+  const firstId = preset.productId ?? s.recipes[0]?.productId;
   const start = (id?: number): LineEdit => ({ key: ++lineKey, itemId: id ? String(id) : '', label: '', qty: '1', price: id ? priceOf(id) : '' });
   const [lines, setLines] = useState<LineEdit[]>([start(firstId)]);
   const [date, setDate] = useState(today());
@@ -302,13 +301,13 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
   const total = goods + money(charged) - money(discount);
   // An old sale keeps the fee it was charged unless the fee set or the amount changes.
   const fees = saved && saved.fee === fee && fee !== 'typed' && saved.total === total && saved.items === items ? saved.amount : fee === 'typed' ? money(feeAmount) : fee === 'none' ? 0 : orderFees(total, items, feeRule(s.fees, Number(fee)));
-  let short = 0; let cost = 0; let unknown = false; const asleep: Shop['recipes'] = []; const unfinished: { name: string; problem: string }[] = [];
+  let short = 0; let cost = 0; let unknown = false; const unfinished: { name: string; problem: string }[] = [];
   // What is on the shelf goes to the first line that asks for it, so two lines of one product never both count on it.
   const left = new Map<string, number>();
   for (const l of lines) {
     const r = s.recipes.find((x) => String(x.productId) === l.itemId); const q = Number(l.qty) || 0;
     const item = s.byId.get(Number(l.itemId));
-    if (!r || r.status === 'paused') { unknown = true; if (r && !asleep.includes(r)) asleep.push(r); continue; }
+    if (!r) { unknown = true; continue; }
     const all = Math.max(0, item?.onHand ?? 0) / M; const stocked = Math.min(q, left.get(l.itemId) ?? all);
     left.set(l.itemId, (left.get(l.itemId) ?? all) - stocked);
     if (s.shop.autoMake) short += q - stocked;
@@ -316,9 +315,6 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
     if (!v.costing.complete) { unknown = true; if (!unfinished.some((x) => x.name === r.name)) unfinished.push({ name: r.name, problem: v.problems[0] ?? 'Its cost is not complete' }); }
     cost += (all > 0 ? Math.round((item!.value / all) * stocked) : 0) + Math.round(v.costing.each * (q - stocked));
   }
-  const waking = useSave();
-  const canWake = s.plan.tier !== 'free' || s.recipes.filter((r) => r.status === 'working').length + asleep.length <= FREE_RECIPES;
-  const wake = () => waking.run(async (key) => { for (const r of asleep) await api.send('POST', `/recipes/${r.id}/wake`, { deductPast: false }, `${key}-${r.id}`); await s.refresh(); });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const bad: Record<string, string> = {};
@@ -352,7 +348,7 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
           <fieldset key={l.key} className="stack-s" style={i ? { borderTop: '1px solid var(--rule)', paddingTop: 16 } : {}}>
             <legend className="sr">Item {i + 1}</legend>
             <SelectField label="What sold?" value={l.itemId} onChange={(v) => set(l.key, { itemId: v, price: v ? priceOf(Number(v)) || l.price : l.price })}>
-              {s.recipes.map((r) => <option key={r.id} value={r.productId}>{r.name}{r.status === 'paused' ? ' (paused)' : ''}</option>)}
+              {s.recipes.map((r) => <option key={r.id} value={r.productId}>{r.name}</option>)}
               <option value="">Something without a recipe</option>
             </SelectField>
             {!l.itemId && <TextField label="Name" value={l.label} error={errors[`name${l.key}`]} onChange={(v) => set(l.key, { label: v })} hint="Counts as a sale. Its cost stays missing until it has a recipe." />}
@@ -362,7 +358,7 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
               {lines.length > 1 && <button type="button" className="iconbtn" style={{ marginTop: 26 }} aria-label={`Remove item ${i + 1}`} onClick={() => { setLines(lines.filter((x) => x.key !== l.key)); setEffect(null); }}><Cross /></button>}
             </div>
           </fieldset>))}
-        <div className="between"><button type="button" className="link" onClick={() => setLines([...lines, start(s.recipes.find((r) => r.status === 'working' && !lines.some((l) => l.itemId === String(r.productId)))?.productId)])}>Add another item</button>
+        <div className="between"><button type="button" className="link" onClick={() => setLines([...lines, start(s.recipes.find((r) => !lines.some((l) => l.itemId === String(r.productId)))?.productId)])}>Add another item</button>
           <button type="button" className="link" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Hide postage and fees' : 'Postage, discount, fees'}</button></div>
         <TextField label="Date" type="date" value={date} max={today()} error={errors.date} onChange={(v) => { setDate(v); setEffect(null); }} />
         {more && (
@@ -380,17 +376,14 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
             <div className="fields"><TextField label="Order number" value={orderNo} onChange={setOrder} /><TextField label="Where it sold" value={channel} onChange={setChannel} /></div>
             <TextField label="Note" value={note} onChange={setNote} hint="Leave out the buyer's name and address" />
           </div>)}
-        {!preset.id && asleep.length > 0 && (
-          <div className="note stack-s" data-testid="paused-sale"><p className="wrap-any"><span className="strong">{asleep.map((r) => r.name).join(' and ')} {asleep.length > 1 ? 'are' : 'is'} paused.</span> You can save this sale, but no materials come off the shelf and its cost stays missing until you wake {asleep.length > 1 ? 'them' : 'it'}. Then one tap on the recipe takes them off.</p>
-            <div className="row">{canWake ? <button type="button" className="btn small" disabled={waking.busy} onClick={wake}>Wake {asleep.length > 1 ? 'them' : 'it'} now</button> : <><span className="small">Free keeps {FREE_RECIPES} working.</span><Link to="/choose" className="link" onClick={onClose}>Swap it in</Link><Link to="/upgrade" className="link" onClick={onClose}>Wake all recipes</Link></>}</div><SaveError error={waking.error} /></div>)}
         <div className="sheet stack-s" style={{ background: 'var(--bench)' }} data-testid="sale-sum">
           <div className="between"><span>Buyer pays</span><span className="num strong">{s.$(total)}</span></div>
           <div className="between"><span>Fees{fee !== 'none' && fee !== 'typed' && <span className="small quiet">, {s.fees.find((f) => f.id === Number(fee))?.name}</span>}</span><span className="num">{s.$(-fees)}</span></div>
           {money(paid) > 0 && <div className="between"><span>Postage you pay</span><span className="num">{s.$(-money(paid))}</span></div>}
-          {!preset.id && <div className="between"><span>Goods, about</span><span className={unknown ? 'quiet' : 'num'}>{asleep.length ? 'Not known while paused' : unknown ? 'Part missing' : s.$(-cost)}</span></div>}
+          {!preset.id && <div className="between"><span>Goods, about</span><span className={unknown ? 'quiet' : 'num'}>{unknown ? 'Part missing' : s.$(-cost)}</span></div>}
           {!preset.id && !unknown && <div className="between"><span><span className="strong">Kept, about</span> <span className="small quiet">before your time</span></span><span className={priced ? 'num strong' : 'quiet'}>{priced ? s.$(total - fees - money(paid) - money(refund) - cost) : 'Add a price'}</span></div>}
           {own.mixed && (pickedFee === null || typedPaid === null) && <p className="small quiet">These products have different fees or postage. One order is one parcel, so it uses the fees of the first product and the highest postage. <button type="button" className="link small" style={{ padding: 0, minHeight: 24 }} onClick={() => setMore(true)}>Change them</button></p>}
-          {!preset.id && !asleep.length && unfinished.map((x) => <p key={x.name} className="small quiet wrap-any">{x.name}: {x.problem}. The sale can be saved now and gets its cost once that is filled in.</p>)}
+          {!preset.id && unfinished.map((x) => <p key={x.name} className="small quiet wrap-any">{x.name}: {x.problem}. The sale can be saved now and gets its cost once that is filled in.</p>)}
           {short > 0 && !preset.id && <p className="small quiet">{short} will be made for this sale. The materials come off by themselves.</p>}
         </div>
     </EntryDialog>

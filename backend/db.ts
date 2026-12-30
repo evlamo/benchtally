@@ -1,6 +1,4 @@
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
+import sqlite3InitModule, { type Database, type PreparedStatement, type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 
 const MIGRATIONS: string[] = [
   `
@@ -77,50 +75,101 @@ const MIGRATIONS: string[] = [
   CREATE INDEX sessions_shop ON sessions(shop_id);
   CREATE INDEX shops_user ON shops(user_id);
   `,
+  // Benchtally used to have accounts, plans and a limit on recipes. All of that goes, and every recipe a plan had paused works again.
+  // Sales recorded while a recipe was paused keep mode 'none', so the maker decides whether they take materials.
+  `
+  DROP INDEX shops_user;
+  DROP TABLE sessions; DROP TABLE resets; DROP TABLE mail_outbox; DROP TABLE checkouts;
+  ALTER TABLE shops DROP COLUMN user_id; ALTER TABLE shops DROP COLUMN interval; ALTER TABLE shops DROP COLUMN paid_until;
+  ALTER TABLE shops DROP COLUMN first_paid; ALTER TABLE shops DROP COLUMN cancel_at_end; ALTER TABLE shops DROP COLUMN trial_ends;
+  ALTER TABLE shops DROP COLUMN trial_used; ALTER TABLE shops DROP COLUMN ended; ALTER TABLE shops DROP COLUMN last_used;
+  DROP TABLE users;
+  ALTER TABLE recipes DROP COLUMN status;
+  `,
 ];
+export const LATEST = MIGRATIONS.length;
 
 export type Row = Record<string, any>;
+export type Value = string | number | null;
 
-/** A thin wrapper so every query is prepared once and every value is bound, never pasted into SQL. */
+const sqlite: Sqlite3Static = await sqlite3InitModule();
+
+/** A saved file that is not a database this version can read. */
+export class NotOurs extends Error {}
+
+const MAGIC = 'SQLite format 3\0';
+export const isDatabase = (bytes: Uint8Array): boolean => bytes.length >= 512 && [...MAGIC].every((ch, i) => bytes[i] === ch.charCodeAt(0));
+
+/**
+ * SQLite running in memory, the same in the browser and in the tests. Whoever holds it saves the image.
+ * Every query is prepared once and every value is bound, never pasted into SQL.
+ */
 export class Db {
-  readonly raw: DatabaseSync;
-  private cache = new Map<string, StatementSync>();
+  readonly raw: Database;
+  /** Goes up with every change that was kept, so the holder knows when to save. */
+  changes = 0;
+  private cache = new Map<string, PreparedStatement>();
 
-  constructor(path: string) {
-    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-    this.raw = new DatabaseSync(path);
-    this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 4000; PRAGMA synchronous = NORMAL;');
-    const at = (this.raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-    MIGRATIONS.slice(at).forEach((sql, i) => {
-      this.raw.exec('BEGIN');
-      try {
-        this.raw.exec(sql);
-        this.raw.exec(`PRAGMA user_version = ${at + i + 1}`);
-        this.raw.exec('COMMIT');
-      } catch (e) { this.raw.exec('ROLLBACK'); throw e; }
-    });
+  constructor(image?: Uint8Array, stopAt = LATEST) {
+    this.raw = new sqlite.oo1.DB(':memory:');
+    if (image) this.fill(image);
+    const at = this.raw.selectValue('PRAGMA user_version') as number;
+    if (at > LATEST) { this.close(); throw new NotOurs('That backup was made by a newer Benchtally. Update this one first.'); }
+    // Only after the changes to the tables: dropping one with this on would empty the tables that point at it.
+    this.raw.exec('PRAGMA foreign_keys = OFF');
+    MIGRATIONS.slice(at, stopAt).forEach((sql, i) => this.tx(() => this.raw.exec(`${sql}; PRAGMA user_version = ${at + i + 1}`)));
+    this.raw.exec('PRAGMA foreign_keys = ON');
+    this.changes = 0;
   }
-  private prep(sql: string): StatementSync {
+  private fill(image: Uint8Array): void {
+    const { capi, wasm } = sqlite;
+    const copy = image.slice();
+    // A file from the old server says it has a log beside it. In memory there is none.
+    if (copy[18] === 2) copy[18] = 1;
+    if (copy[19] === 2) copy[19] = 1;
+    const p = wasm.allocFromTypedArray(copy);
+    this.raw.checkRc(capi.sqlite3_deserialize(this.raw.pointer!, 'main', p, copy.length, copy.length, capi.SQLITE_DESERIALIZE_FREEONCLOSE | capi.SQLITE_DESERIALIZE_RESIZEABLE));
+  }
+  private prep(sql: string): PreparedStatement {
     let s = this.cache.get(sql);
     if (!s) { s = this.raw.prepare(sql); this.cache.set(sql, s); }
     return s;
   }
-  all(sql: string, ...args: SQLInputValue[]): Row[] { return this.prep(sql).all(...args) as Row[]; }
-  get(sql: string, ...args: SQLInputValue[]): Row | undefined { return this.prep(sql).get(...args) as Row | undefined; }
-  run(sql: string, ...args: SQLInputValue[]): number { return Number(this.prep(sql).run(...args).changes); }
-  insert(table: string, row: Record<string, SQLInputValue>): number {
+  private ask<T>(sql: string, args: Value[], read: (s: PreparedStatement) => T): T {
+    const s = this.prep(sql);
+    try {
+      if (args.length) s.bind(args);
+      return read(s);
+    } finally { s.reset(true); }
+  }
+  all(sql: string, ...args: Value[]): Row[] { return this.ask(sql, args, (s) => { const out: Row[] = []; while (s.step()) out.push(s.get({}) as Row); return out; }); }
+  get(sql: string, ...args: Value[]): Row | undefined { return this.ask(sql, args, (s) => (s.step() ? s.get({}) as Row : undefined)); }
+  run(sql: string, ...args: Value[]): number {
+    this.ask(sql, args, (s) => { s.step(); });
+    this.changes++;
+    return Number(this.raw.changes());
+  }
+  insert(table: string, row: Record<string, Value>): number {
     const keys = Object.keys(row);
-    const r = this.prep(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...Object.values(row));
-    return Number(r.lastInsertRowid);
+    this.run(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...Object.values(row));
+    return Number(sqlite.capi.sqlite3_last_insert_rowid(this.raw.pointer!));
   }
   /** Runs fn in one transaction. `keep` decides at the end whether to save or roll back. */
   tx<T>(fn: () => T, keep = true): T {
-    this.raw.exec('BEGIN IMMEDIATE');
+    const before = this.changes;
+    this.raw.exec('BEGIN');
     try {
       const out = fn();
       this.raw.exec(keep ? 'COMMIT' : 'ROLLBACK');
+      if (!keep) this.changes = before;
       return out;
-    } catch (e) { this.raw.exec('ROLLBACK'); throw e; }
+    } catch (e) { this.raw.exec('ROLLBACK'); this.changes = before; throw e; }
   }
-  close() { this.raw.close(); }
+  /** The whole database as the bytes of an ordinary SQLite file. */
+  image(): Uint8Array<ArrayBuffer> { return new Uint8Array(sqlite.capi.sqlite3_js_db_export(this.raw)); }
+  close(): void {
+    for (const s of this.cache.values()) s.finalize();
+    this.cache.clear();
+    this.raw.close();
+  }
 }

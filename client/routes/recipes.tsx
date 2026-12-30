@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { M, plain } from '../../shared/money.ts';
 import { NO_FEES, payFor, priceFor, recipeMark } from '../../shared/recipe.ts';
 import { toBase, unit, unitName } from '../../shared/units.ts';
-import { FREE_RECIPES, type Item, type Recipe } from '../../shared/types.ts';
+import type { Item, Recipe } from '../../shared/types.ts';
 import { api, ApiFail, today } from '../api.ts';
 import { blankLine, changedIn, dropDraft, findDraft, formOf, keepDraft, openDrafts, textOf, type Form, type LineEdit, type Slot } from '../drafts.ts';
 import { Page } from '../parts/shell.tsx';
@@ -18,14 +18,12 @@ export function Recipes() {
   const [q, setQ] = useState('');
   const views = s.recipes.map((r) => viewRecipe(r, s, s.byId)).filter((v) => v.recipe.name.toLowerCase().includes(q.toLowerCase()));
   views.sort((a, b) => sort === 'name' ? a.recipe.name.localeCompare(b.recipe.name) : sort === 'cost' ? b.costing.each - a.costing.each : (b.pay?.perHour ?? -Infinity) - (a.pay?.perHour ?? -Infinity) || a.recipe.name.localeCompare(b.recipe.name));
-  const working = s.recipes.filter((r) => r.status === 'working').length;
   const actions = <><Link className="btn plain" to="/import">Import a spreadsheet</Link><Link className="btn" to="/recipes/new">Add a recipe</Link></>;
   if (!s.recipes.length) return <Page title="Recipes"><Unfinished /><Empty action={<div className="row"><Link className="btn yellow" to="/import">Paste my spreadsheet</Link><Link className="btn plain" to="/recipes/new">Type one recipe</Link></div>}>No recipes yet. A recipe is one product, what goes in it, and how many a batch makes.</Empty></Page>;
   const max = Math.max(...views.map((v) => { const m = tapeMath(v.tape); return Math.max(m.price, m.spent); }), 1);
   return (
     <Page title="Recipes" actions={actions}>
       <Unfinished />
-      {s.plan.tier === 'free' && <p className="quiet">{working} of {FREE_RECIPES} recipes working on Free. <Link to="/upgrade">See what a plan adds</Link></p>}
       <div className="between" style={{ alignItems: 'end' }}>
         <div className="fields" style={{ flex: '1 1 260px', maxWidth: 560 }}>
           <SelectField label="Sort by" value={sort} onChange={setSort}><option value="pay">Pay per hour</option><option value="cost">Cost each</option><option value="name">Name</option></SelectField>
@@ -37,7 +35,7 @@ export function Recipes() {
         <ul className="rows" data-testid="recipe-list">
           {views.map((v) => (
             <li key={v.recipe.id}><Link className="rowlink" to={`/recipes/${v.recipe.id}`}>
-              <span className="between"><span className="name">{v.recipe.name}</span>{v.recipe.status === 'paused' ? <span className="tag">Paused{s.plan.tier === 'free' ? ' on Free' : ''}</span> : v.problems.length > 0 && <span className="tag low">{v.problems[0]}</span>}</span>
+              <span className="between"><span className="name">{v.recipe.name}</span>{v.problems.length > 0 && <span className="tag low">{v.problems[0]}</span>}</span>
               <MiniTape data={v.tape} max={max} />
               <span className="recline small">
                 <span className="quiet">Costs <span className="num strong" style={{ color: 'var(--ink)' }}>{v.costing.complete ? s.$(v.costing.each, true) : 'not finished'}</span>{v.recipe.price !== null && <>, sells for <span className="num strong" style={{ color: 'var(--ink)' }}>{s.$(v.recipe.price)}</span></>}</span>
@@ -82,32 +80,26 @@ function Detail({ recipe }: { recipe: Recipe }) {
   const [kill, setKill] = useState(false);
   const [, redraw] = useState(0);
   const v = viewRecipe(recipe, s, s.byId);
-  const paused = recipe.status === 'paused';
-  const frozen = paused && s.plan.tier === 'free';
   const product = s.byId.get(recipe.productId);
-  const wake = (deductPast: boolean) => save.run(async (key) => { await api.send('POST', `/recipes/${recipe.id}/wake`, { deductPast }, key); await s.refresh(); toast(deductPast ? 'Materials for those sales are off the shelf.' : `${recipe.name} is working again.`); });
-  const pause = () => save.run(async (key) => { await api.send('POST', `/recipes/${recipe.id}/pause`, {}, key); await s.refresh(); });
+  const takeOff = () => save.run(async (key) => { await api.send('POST', `/recipes/${recipe.id}/deduct`, {}, key); await s.refresh(); toast('Materials for those sales are off the shelf.'); });
   const remove = () => save.run(async (key) => {
     await api.send('DELETE', `/recipes/${recipe.id}`, {}, key);
     await go('/recipes'); await s.refresh();
     toast(`${recipe.name} deleted.`, { label: 'Undo', run: () => { void api.send('POST', `/recipes/${recipe.id}/restore`).then(() => s.refresh()); } });
   });
-  if (params.get('edit') === '1' && !frozen) return <Editor recipe={recipe} onDone={() => setEdit(false)} />;
-  const unsaved = !frozen && findDraft(s, recipe.id) !== null;
+  if (params.get('edit') === '1') return <Editor recipe={recipe} onDone={() => setEdit(false)} />;
+  const unsaved = findDraft(s, recipe.id) !== null;
   const hourly = s.shop.hourly;
   return (
-    <Page title={recipe.name} actions={<>{!frozen && <button type="button" className="btn plain" onClick={() => setEdit(true)}>Edit recipe</button>}<Link className="btn plain" to={`/recipes/new?from=${recipe.id}`}>Copy this recipe</Link>{!paused && <button type="button" className="btn plain" onClick={() => open.open('batch', { recipeId: recipe.id })}>Made a batch</button>}</>}>
+    <Page title={recipe.name} actions={<><button type="button" className="btn plain" onClick={() => setEdit(true)}>Edit recipe</button><Link className="btn plain" to={`/recipes/new?from=${recipe.id}`}>Copy recipe</Link><button type="button" className="btn plain" onClick={() => open.open('batch', { recipeId: recipe.id })}>Made a batch</button></>}>
       {unsaved && <div className="note between"><span>You changed this recipe and didn't save it.</span><span className="row"><button type="button" className="btn small" onClick={() => setEdit(true)}>Carry on</button><button type="button" className="link" onClick={() => { dropDraft(s.shop.id, recipe.id); redraw((n) => n + 1); }}>Throw the changes away</button></span></div>}
-      {paused && (
-        <div className="note between"><span><span className="strong">Paused{s.plan.tier === 'free' ? ' on Free' : ''}.</span> You can read everything here. Sales of it are recorded, but materials don't come off.</span>
-          {frozen && s.recipes.filter((r) => r.status === 'working').length >= FREE_RECIPES ? <span className="row"><Link to="/upgrade" className="btn small">Wake all recipes</Link><Link to="/choose" className="link">Swap it in</Link></span> : <button type="button" className="btn small" disabled={save.busy} onClick={() => wake(false)}>Wake this recipe</button>}</div>)}
-      {!paused && recipe.waiting > 0 && <div className="note between"><span>{count(recipe.waiting, 'sale was', 'sales were')} recorded while this was paused, so no materials came off.</span><button type="button" className="btn small" disabled={save.busy} onClick={() => wake(true)}>Take them off now</button></div>}
+      {recipe.waiting > 0 && <div className="note between"><span>{count(recipe.waiting, 'sale was', 'sales were')} recorded with no materials taken off, so the cost is missing.</span><button type="button" className="btn small" disabled={save.busy} onClick={takeOff}>Take them off now</button></div>}
       <SaveError error={save.error} />
       <div className="split">
         <div className="stack-l">
           <section className="sheet stack" aria-labelledby="tape-h">
             <div className="between"><h2 id="tape-h">Where the price goes</h2><span className="quiet">{recipe.price !== null ? `One sold at ${s.$(recipe.price)}` : 'No price yet'}</span></div>
-            <Tape data={v.tape} pull onAddTime={frozen ? undefined : <button type="button" className="link" onClick={() => setEdit(true)}>Add your time</button>} onAddPrice={frozen ? undefined : <button type="button" className="link" onClick={() => setEdit(true)}>Add a price</button>} />
+            <Tape data={v.tape} pull onAddTime={<button type="button" className="link" onClick={() => setEdit(true)}>Add your time</button>} onAddPrice={<button type="button" className="link" onClick={() => setEdit(true)}>Add a price</button>} />
             <Figures v={v} hourly={hourly} />
           </section>
           <section className="sheet stack" aria-labelledby="lines-h">
@@ -126,12 +118,12 @@ function Detail({ recipe }: { recipe: Recipe }) {
           </section>
         </div>
         <div className="stack-l">
-          <PriceFinder v={v} frozen={frozen} />
+          <PriceFinder v={v} />
           <section className="sheet stack-s"><h2>On the shelf</h2>
             <p>{product && below(product) ? <span className="loss">{plain(-product.onHand, 0)} more went out than you made. Add the missing batch, or <Link to={`/count?item=${product.id}`}>count what is there</Link>.</span> : product && product.onHand !== 0 ? <><span className="strong num">{plain(product.onHand, 0)}</span> finished, worth {s.$(product.value)}</> : 'None made ahead. When one sells, it counts as made for that sale and materials come off.'}</p>
             <p className="quiet small">{count(s.sold[recipe.productId] ?? 0, 'sold', 'sold')} so far. <Link to={`/shelf/${recipe.productId}`}>See its history</Link></p>
           </section>
-          <div className="row">{!paused && <button type="button" className="link" disabled={save.busy} onClick={pause}>Pause</button>}<button type="button" className="link loss" onClick={() => setKill(true)}>Delete recipe</button></div>
+          <div className="row"><button type="button" className="link loss" onClick={() => setKill(true)}>Delete recipe</button></div>
         </div>
       </div>
       {kill && <Dialog title={`Delete ${recipe.name}?`} onClose={() => setKill(false)} foot={<><button type="button" className="btn danger" disabled={save.busy} onClick={remove}>Delete</button><button type="button" className="btn plain" onClick={() => setKill(false)}>Keep it</button></>}><p>Past sales and batches stay as they are, with their costs. You can undo this straight after.</p><SaveError error={save.error} /></Dialog>}
@@ -155,7 +147,7 @@ function Figures({ v, hourly }: { v: View; hourly: number }) {
 }
 
 /** Asks what to charge for a wanted hourly pay. Nothing is saved until "Use this price". */
-function PriceFinder({ v, frozen }: { v: View; frozen: boolean }) {
+function PriceFinder({ v }: { v: View }) {
   const s = useShop();
   const save = useSave();
   const toast = useToast();
@@ -183,7 +175,7 @@ function PriceFinder({ v, frozen }: { v: View; frozen: boolean }) {
         <div className="stack-s">
           <Tape data={test.tape} tight />
           <p>{test.pay.perHour === null ? `Keeps ${s.$(test.pay.kept)} each` : <>Pays <span className="strong num">{s.$(test.pay.perHour)}</span> an hour</>}{v.pay?.perHour != null && test.pay.perHour !== null && <span className="quiet"> instead of {s.$(v.pay.perHour)}</span>}</p>
-          {!frozen && <button type="button" className="btn" disabled={save.busy} onClick={use}>Use this price</button>}
+          <button type="button" className="btn" disabled={save.busy} onClick={use}>Use this price</button>
         </div>)}
       {trade && <p data-testid="wholesale"><span className="strong">Selling to shops?</span> At half that price, {s.$(half)}, {trade.kept < 0 ? <span className="loss">you lose {s.$(-trade.kept)} on each one</span> : trade.perHour === null ? <>you keep {s.$(trade.kept)} each</> : <>it pays <span className="strong num">{s.$(trade.perHour)}</span> an hour</>}. <span className="quiet small">Without selling fees or postage.</span></p>}
       <SaveError error={save.error} />
@@ -195,17 +187,16 @@ function PriceFinder({ v, frozen }: { v: View; frozen: boolean }) {
 
 export function NewRecipe() {
   const s = useShop();
-  const full = s.plan.tier === 'free' && s.recipes.filter((r) => r.status === 'working').length >= FREE_RECIPES;
   const [params] = useSearchParams();
   const from = s.recipes.find((r) => r.id === Number(params.get('from')));
-  return <Editor key={from?.id ?? 0} full={full} {...(from ? { copy: from } : {})} />;
+  return <Editor key={from?.id ?? 0} {...(from ? { copy: from } : {})} />;
 }
 
 /** A new material starts with the units of the last one added here, or with none: beads are not ounces. */
 const lastUnits = (lines: LineEdit[], but?: number): Pick<LineEdit, 'unit' | 'priceUnit'> => { const x = lines.findLast((l) => l.key !== but && l.itemId === 'new' && l.unit); return { unit: x?.unit ?? '', priceUnit: x?.priceUnit ?? '' }; };
 
 /** `recipe` is the one being changed. `copy` is the one a new recipe starts from. */
-function Editor({ recipe, copy, onDone, full = false }: { recipe?: Recipe; copy?: Recipe; onDone?: () => void; full?: boolean }) {
+function Editor({ recipe, copy, onDone }: { recipe?: Recipe; copy?: Recipe; onDone?: () => void }) {
   const s = useShop();
   const go = useNavigate();
   const toast = useToast();
@@ -226,7 +217,6 @@ function Editor({ recipe, copy, onDone, full = false }: { recipe?: Recipe; copy?
   const put = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }));
   const setLines = (next: (l: LineEdit[]) => LineEdit[]) => setForm((f) => ({ ...f, lines: next(f.lines) }));
   const { errors, refuse } = useErrors();
-  const [limit, setLimit] = useState(false);
   const [weigh, setWeigh] = useState<Item | null>(null);
   const set = (key: number, change: Partial<LineEdit>) => setLines((l) => l.map((x) => (x.key === key ? { ...x, ...change } : x)));
 
@@ -244,13 +234,13 @@ function Editor({ recipe, copy, onDone, full = false }: { recipe?: Recipe; copy?
       const amount = inField(l.amount);
       return itemId && amount && amount > 0 && l.unit ? [{ key: l.key, id: 0, itemId, amount, unit: l.unit }] : [];
     });
-    const r: Recipe = { id: 0, productId: 0, name, makes: Math.max(0, Math.floor(Number(makes)) || 0), waste: Math.round((inField(waste) ?? 0) / 100), minutes: inField(minutes), price: price.trim() ? inField(price) : null, postage: inField(postage) ?? 0, feeId: fee ? Number(fee) : null, status: 'working', note, lines: drafted, waiting: 0 };
+    const r: Recipe = { id: 0, productId: 0, name, makes: Math.max(0, Math.floor(Number(makes)) || 0), waste: Math.round((inField(waste) ?? 0) / 100), minutes: inField(minutes), price: price.trim() ? inField(price) : null, postage: inField(postage) ?? 0, feeId: fee ? Number(fee) : null, note, lines: drafted, waiting: 0 };
     return { view: viewRecipe(r, s, byId), byId, keys: drafted.map((l) => l.key) };
   }, [lines, name, makes, waste, minutes, price, postage, fee, note, s]);
   const costOf = (key: number) => { const i = draft.keys.indexOf(key); return i < 0 ? null : draft.view.costing.lines[i]!; };
 
   /** `over` is what to save, and the newer recipe it goes over, once the user has seen that one. */
-  const submit = async (e: React.FormEvent | null, { paused = false, again = false, over }: { paused?: boolean; again?: boolean; over?: { form: Form; mark: string } } = {}) => {
+  const submit = async (e: React.FormEvent | null, { again = false, over }: { again?: boolean; over?: { form: Form; mark: string } } = {}) => {
     e?.preventDefault();
     const { name, makes, minutes, price, waste, postage, fee, note, lines } = over?.form ?? form;
     const bad: Record<string, string> = {};
@@ -270,7 +260,6 @@ function Editor({ recipe, copy, onDone, full = false }: { recipe?: Recipe; copy?
       return { l, amount: a.value!, cost: cost.value, size: size.value };
     });
     if (refuse(bad)) return;
-    if (full && !paused && !recipe) { setLimit(true); return; }
     await save.run(async (key) => {
       const ids: number[] = [];
       for (const r of read) {
@@ -278,7 +267,7 @@ function Editor({ recipe, copy, onDone, full = false }: { recipe?: Recipe; copy?
         const { id } = await api.send<{ id: number }>('POST', '/materials', { name: r.l.name, unit: r.l.priceUnit || r.l.unit, price: r.cost !== null && r.size !== null ? { cost: r.cost, qty: toBase(r.size, r.l.priceUnit) } : null, date: today() }, `${key}-${r.l.key}`);
         ids.push(id);
       }
-      const body = { name, makes: m.value, waste: Math.round(w.value! / 100), minutes: mins.value, price: p.value, postage: post.value, feeId: fee ? Number(fee) : null, note, lines: read.map((r, i) => ({ itemId: ids[i], amount: r.amount, unit: r.l.unit })), ...(recipe ? {} : { status: paused ? 'paused' : 'working' }) };
+      const body = { name, makes: m.value, waste: Math.round(w.value! / 100), minutes: mins.value, price: p.value, postage: post.value, feeId: fee ? Number(fee) : null, note, lines: read.map((r, i) => ({ itemId: ids[i], amount: r.amount, unit: r.l.unit })) };
       if (recipe) {
         try { await api.send('PATCH', `/recipes/${recipe.id}`, { ...body, was: over?.mark ?? mark }, key); } catch (x) {
           if (x instanceof ApiFail && x.code === 'changed') setNewer((await s.refresh())?.recipes.find((r) => r.id === recipe.id) ?? null);
@@ -293,7 +282,6 @@ function Editor({ recipe, copy, onDone, full = false }: { recipe?: Recipe; copy?
       window.scrollTo(0, 0);
       await go(again ? `/recipes/new?from=${id}` : `/recipes/${id}`, { replace: true });
     });
-    setLimit(false);
   };
   const leave = () => { forget(); if (onDone) onDone(); else void go(copy ? `/recipes/${copy.id}` : '/recipes'); };
   const startOver = () => { setForm({ ...start, lines: start.lines.map((l) => ({ ...l })) }); refuse({}); setRestored(false); };
@@ -369,7 +357,6 @@ function Editor({ recipe, copy, onDone, full = false }: { recipe?: Recipe; copy?
           <div className="row"><button type="submit" className="btn" disabled={save.busy}>{save.busy ? 'Saving' : 'Save recipe'}</button>{copy && <button type="button" className="btn plain" disabled={save.busy} onClick={() => void submit(null, { again: true })}>Save and copy again</button>}<button type="button" className="btn plain" onClick={leave}>Cancel</button></div>
         </div>
       </form>
-      {limit && <LimitDialog onClose={() => setLimit(false)} onPause={() => void submit(null, { paused: true })} busy={save.busy} />}
       {newer && <NewerDialog began={began} mine={form} newer={newer} onClose={() => setNewer(null)} onDrop={leave} onSave={(next) => { setNewer(null); setForm(next); void submit(null, { over: { form: next, mark: recipeMark(newer) } }); }} />}
       {weigh && <WeighDialog item={weigh} onClose={() => setWeigh(null)} />}
     </Page>
@@ -393,22 +380,9 @@ function NewerDialog({ began, mine, newer, onClose, onDrop, onSave }: { began: F
   };
   return (
     <Dialog title="This recipe has changed" onClose={onClose} foot={<>{!clash && <button type="button" className="btn" onClick={() => onSave(both)}>Keep both changes</button>}<button type="button" className={clash ? 'btn' : 'btn plain'} onClick={() => onSave(mine)}>{clash ? 'Save mine' : 'Save only mine'}</button><button type="button" className="btn plain" onClick={onDrop}>Keep the saved one</button></>}>
-      <p>It was saved in another tab or on another device after you opened it here. Nothing has been saved over it yet.</p>
+      <p>It was saved in another tab after you opened it here. Nothing has been saved over it yet.</p>
       <table data-testid="newer"><thead><tr><th>What differs</th><th>Saved there</th><th>Yours</th></tr></thead><tbody>
         {differ.map((k) => <tr key={k}><th scope="row">{FIELD_NAMES[k]}</th><td className="wrap-any">{say(theirs, k)}</td><td className="wrap-any">{say(mine, k)}</td></tr>)}</tbody></table>
-    </Dialog>
-  );
-}
-
-export function LimitDialog({ onClose, onPause, busy }: { onClose: () => void; onPause: () => void; busy: boolean }) {
-  const s = useShop();
-  return (
-    <Dialog title="Free keeps 3 recipes working" onClose={onClose} foot={<button type="button" className="btn plain" disabled={busy} onClick={onPause}>Save it paused</button>}>
-      <p>This would be number four. Paused recipes stay readable and are never deleted. They just don't take materials off the shelf.</p>
-      <ul className="ticks">
-        {!s.plan.trialUsed && <li><Link to="/upgrade" className="strong">Try everything free for 14 days</Link><br /><span className="quiet small">No card, so it can't charge you. Save this one as paused first, and the trial wakes it.</span></li>}
-        <li><Link to="/upgrade" className="strong">See plans</Link><br /><span className="quiet small">$19 a month or $149 a year for every recipe.</span></li>
-      </ul>
     </Dialog>
   );
 }

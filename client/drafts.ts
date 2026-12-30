@@ -1,6 +1,7 @@
 import { nameKey } from '../shared/import/names.ts';
 import { plain } from '../shared/money.ts';
 import type { Recipe, State } from '../shared/types.ts';
+import { today } from './api.ts';
 
 // A recipe being typed is kept in the browser until it is saved or thrown away.
 
@@ -62,3 +63,11 @@ export function openDrafts(shop: number): { slot: Slot; name: string }[] {
       .flatMap((k) => { const d = read(k); return d ? [{ slot: k.slice(prefix(shop).length) as Slot, name: d.form.name.trim() }] : []; });
   } catch { return []; }
 }
+
+/** Shops can reuse a number once another is gone, so anything half typed goes with the shop it was for. */
+export function forgetTyping(): void {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('bt-')) localStorage.removeItem(k); } catch { /* storage is off */ }
+}
+const BACKUP = 'bt-backup';
+export const lastBackup = (): string | null => { try { return localStorage.getItem(BACKUP); } catch { return null; } };
+export const markBackup = (): void => { try { localStorage.setItem(BACKUP, today()); } catch { /* storage is off */ } };

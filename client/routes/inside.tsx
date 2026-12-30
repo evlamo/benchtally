@@ -1,9 +1,8 @@
 import { Outlet, Route, Routes } from 'react-router';
-import { Signed } from '../parts/shell.tsx';
+import { Inner } from '../parts/shell.tsx';
 import { Bench } from './bench.tsx';
 import { ImportSheet } from './import.tsx';
 import { Plan } from './plan.tsx';
-import { Checkout, Choose, Upgrade } from './plans.tsx';
 import { Prices } from './prices.tsx';
 import { NotFound } from './public.tsx';
 import { NewRecipe, RecipePage, Recipes } from './recipes.tsx';
@@ -13,11 +12,11 @@ import { ImportSales } from './sales-import.tsx';
 import { Settings } from './settings.tsx';
 import { Count, Shelf, ShelfItem } from './shelf.tsx';
 
-/** Every page behind a shop, loaded as one piece, so a visitor to the public pages does not wait for it. */
+/** Every page that needs a shop, loaded as one piece, so the first page does not wait for it. */
 export default function Inside() {
   return (
     <Routes>
-      <Route element={<Signed><Outlet /></Signed>}>
+      <Route element={<Inner><Outlet /></Inner>}>
         <Route path="/bench" element={<Bench />} />
         <Route path="/recipes" element={<Recipes />} />
         <Route path="/recipes/new" element={<NewRecipe />} />
@@ -32,9 +31,6 @@ export default function Inside() {
         <Route path="/history" element={<History />} />
         <Route path="/records" element={<Records />} />
         <Route path="/import" element={<ImportSheet />} />
-        <Route path="/upgrade" element={<Upgrade />} />
-        <Route path="/checkout" element={<Checkout />} />
-        <Route path="/choose" element={<Choose />} />
         <Route path="/settings" element={<Settings />} />
       </Route>
       <Route path="*" element={<NotFound />} />

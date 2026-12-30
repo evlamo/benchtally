@@ -91,7 +91,7 @@ function SaleRow({ o }: { o: SaleOut }) {
         <div className="stack-s" style={{ padding: '4px 16px 16px' }} data-testid="sale-detail">
           <dl className="stats"><div><dt>Fees</dt><dd style={{ fontSize: 20 }}>{s.$(o.fee)}</dd></div><div><dt>Cost</dt><dd style={{ fontSize: 20 }}>{o.missing ? 'Missing' : s.$(o.cost)}</dd></div><div><dt>Kept</dt><dd style={{ fontSize: 20 }}>{o.missing ? 'Not known' : s.$(o.kept)}</dd></div></dl>
           {o.lines.filter((l) => l.made > 0).map((l) => <p key={l.id} className="small quiet">{l.made} made for this sale. Used {l.uses.map((u) => `${amountText(u.qty, u.unit)} ${u.name}`).join(', ')}.</p>)}
-          {o.lines.filter((l) => l.paused).map((l) => { const r = s.recipes.find((x) => x.productId === l.itemId); return <p key={l.id} className="small note">Recorded while {r?.name ?? 'the recipe'} was paused, so no materials came off. {r && <Link to={`/recipes/${r.id}`}>{r.status === 'paused' ? 'Wake it on its page' : 'Take them off on its page'}</Link>}</p>; })}
+          {o.lines.filter((l) => l.waiting).map((l) => { const r = s.recipes.find((x) => x.productId === l.itemId); return <p key={l.id} className="small note">No materials came off for {r?.name ?? 'this'}. {r && <Link to={`/recipes/${r.id}`}>Take them off</Link>}</p>; })}
           {o.note && <p className="small wrap-any">{o.note}</p>}
           <div className="row"><MathButton title={`Sale on ${dayText(o.date)}`} steps={steps} /><button type="button" className="link small" onClick={() => open.open('sale', { id: o.id })}>Edit or refund</button><button type="button" className="link small loss" onClick={() => open.remove('sale', o.id, 'Sale')}>Delete</button></div>
         </div>)}

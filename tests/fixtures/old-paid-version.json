@@ -1,0 +1,603 @@
+{
+ "about": "Everything Benchtally holds for this shop. Money is in millionths of the currency unit. Quantities are in millionths of a gram, millilitre, metre or piece.",
+ "exported": "2026-12-30T04:20:30.208Z",
+ "account": "maker@example.com",
+ "shop": {
+  "name": "My shop",
+  "currency": "USD",
+  "units": "us",
+  "hourly": 20000000,
+  "autoMake": true,
+  "recordsStart": "2026-01-01"
+ },
+ "items": [
+  {
+   "id": 5,
+   "kind": "product",
+   "name": "Candle",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 6066683,
+    "qty": 5000000
+   },
+   "priceDate": null,
+   "pack": null,
+   "onHand": 1000000,
+   "value": 1213337,
+   "tracked": true,
+   "lastCount": null,
+   "archived": false
+  },
+  {
+   "id": 3,
+   "kind": "material",
+   "name": "Fragrance",
+   "dim": "weight",
+   "unit": "oz",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 24000000,
+    "qty": 453592370
+   },
+   "priceDate": "2026-02-01",
+   "pack": 453592370,
+   "onHand": 411067872,
+   "value": 21749988,
+   "tracked": true,
+   "lastCount": null,
+   "archived": false
+  },
+  {
+   "id": 2,
+   "kind": "material",
+   "name": "Jar",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 36000000,
+    "qty": 24000000
+   },
+   "priceDate": "2026-02-01",
+   "pack": 24000000,
+   "onHand": 21000000,
+   "value": 31500000,
+   "tracked": true,
+   "lastCount": null,
+   "archived": false
+  },
+  {
+   "id": 7,
+   "kind": "product",
+   "name": "Melt",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 4600016,
+    "qty": 3000000
+   },
+   "priceDate": null,
+   "pack": null,
+   "onHand": 0,
+   "value": 0,
+   "tracked": true,
+   "lastCount": null,
+   "archived": false
+  },
+  {
+   "id": 4,
+   "kind": "material",
+   "name": "Old wick",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": null,
+   "priceDate": null,
+   "pack": null,
+   "onHand": 0,
+   "value": 0,
+   "tracked": false,
+   "lastCount": null,
+   "archived": true
+  },
+  {
+   "id": 8,
+   "kind": "product",
+   "name": "Pillar",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": null,
+   "priceDate": null,
+   "pack": null,
+   "onHand": 0,
+   "value": 0,
+   "tracked": false,
+   "lastCount": null,
+   "archived": false
+  },
+  {
+   "id": 6,
+   "kind": "product",
+   "name": "Tin",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": null,
+   "priceDate": null,
+   "pack": null,
+   "onHand": 0,
+   "value": 0,
+   "tracked": false,
+   "lastCount": null,
+   "archived": false
+  },
+  {
+   "id": 9,
+   "kind": "product",
+   "name": "Votive",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": null,
+   "priceDate": null,
+   "pack": null,
+   "onHand": 0,
+   "value": 0,
+   "tracked": false,
+   "lastCount": null,
+   "archived": false
+  },
+  {
+   "id": 1,
+   "kind": "material",
+   "name": "Wax",
+   "dim": "weight",
+   "unit": "lb",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 32000000,
+    "qty": 4535923700
+   },
+   "priceDate": "2026-02-10",
+   "pack": 4535923700,
+   "onHand": 2721554220,
+   "value": 18800000,
+   "tracked": true,
+   "lastCount": "2026-04-10",
+   "archived": false
+  }
+ ],
+ "recipes": [
+  {
+   "id": 1,
+   "productId": 5,
+   "name": "Candle",
+   "makes": 6,
+   "waste": 5,
+   "minutes": 45000000,
+   "price": 18000000,
+   "postage": 0,
+   "feeId": 2,
+   "status": "working",
+   "note": "Pour at 60",
+   "lines": [
+    {
+     "id": 1,
+     "itemId": 1,
+     "amount": 500000,
+     "unit": "lb"
+    },
+    {
+     "id": 2,
+     "itemId": 2,
+     "amount": 2000000,
+     "unit": "each"
+    },
+    {
+     "id": 3,
+     "itemId": 3,
+     "amount": 1000000,
+     "unit": "oz"
+    }
+   ],
+   "waiting": 0
+  },
+  {
+   "id": 3,
+   "productId": 7,
+   "name": "Melt",
+   "makes": 6,
+   "waste": 5,
+   "minutes": 45000000,
+   "price": 18000000,
+   "postage": 0,
+   "feeId": 2,
+   "status": "working",
+   "note": "Pour at 60",
+   "lines": [
+    {
+     "id": 7,
+     "itemId": 1,
+     "amount": 1500000,
+     "unit": "lb"
+    },
+    {
+     "id": 8,
+     "itemId": 2,
+     "amount": 2000000,
+     "unit": "each"
+    },
+    {
+     "id": 9,
+     "itemId": 3,
+     "amount": 1000000,
+     "unit": "oz"
+    }
+   ],
+   "waiting": 0
+  },
+  {
+   "id": 4,
+   "productId": 8,
+   "name": "Pillar",
+   "makes": 6,
+   "waste": 5,
+   "minutes": 45000000,
+   "price": 18000000,
+   "postage": 0,
+   "feeId": 2,
+   "status": "paused",
+   "note": "Pour at 60",
+   "lines": [
+    {
+     "id": 10,
+     "itemId": 1,
+     "amount": 2000000,
+     "unit": "lb"
+    },
+    {
+     "id": 11,
+     "itemId": 2,
+     "amount": 2000000,
+     "unit": "each"
+    },
+    {
+     "id": 12,
+     "itemId": 3,
+     "amount": 1000000,
+     "unit": "oz"
+    }
+   ],
+   "waiting": 1
+  },
+  {
+   "id": 2,
+   "productId": 6,
+   "name": "Tin",
+   "makes": 6,
+   "waste": 5,
+   "minutes": 45000000,
+   "price": 18000000,
+   "postage": 0,
+   "feeId": 2,
+   "status": "working",
+   "note": "Pour at 60",
+   "lines": [
+    {
+     "id": 4,
+     "itemId": 1,
+     "amount": 1000000,
+     "unit": "lb"
+    },
+    {
+     "id": 5,
+     "itemId": 2,
+     "amount": 2000000,
+     "unit": "each"
+    },
+    {
+     "id": 6,
+     "itemId": 3,
+     "amount": 1000000,
+     "unit": "oz"
+    }
+   ],
+   "waiting": 0
+  },
+  {
+   "id": 5,
+   "productId": 9,
+   "name": "Votive",
+   "makes": 6,
+   "waste": 5,
+   "minutes": 45000000,
+   "price": 18000000,
+   "postage": 0,
+   "feeId": 2,
+   "status": "paused",
+   "note": "Pour at 60",
+   "lines": [
+    {
+     "id": 13,
+     "itemId": 1,
+     "amount": 2500000,
+     "unit": "lb"
+    },
+    {
+     "id": 14,
+     "itemId": 2,
+     "amount": 2000000,
+     "unit": "each"
+    },
+    {
+     "id": 15,
+     "itemId": 3,
+     "amount": 1000000,
+     "unit": "oz"
+    }
+   ],
+   "waiting": 0
+  }
+ ],
+ "sales": [
+  {
+   "id": 1,
+   "date": "2026-03-05",
+   "orderNo": "",
+   "channel": "Stall",
+   "note": "",
+   "postageCharged": 0,
+   "postagePaid": 0,
+   "discount": 0,
+   "refund": 0,
+   "fee": 7890000,
+   "feeId": 2,
+   "feeManual": false,
+   "lines": [
+    {
+     "id": 1,
+     "itemId": 5,
+     "label": "Candle",
+     "qty": 4,
+     "price": 18000000,
+     "cost": 4853346,
+     "missing": false,
+     "made": 0,
+     "paused": false,
+     "uses": []
+    }
+   ],
+   "total": 72000000,
+   "cost": 4853346,
+   "kept": 59256654,
+   "missing": false
+  },
+  {
+   "id": 2,
+   "date": "2026-03-06",
+   "orderNo": "",
+   "channel": "Stall",
+   "note": "",
+   "postageCharged": 0,
+   "postagePaid": 4200000,
+   "discount": 0,
+   "refund": 2000000,
+   "fee": 5980000,
+   "feeId": 2,
+   "feeManual": false,
+   "lines": [
+    {
+     "id": 2,
+     "itemId": 7,
+     "label": "Melt",
+     "qty": 3,
+     "price": 18000000,
+     "cost": 4600016,
+     "missing": false,
+     "made": 3,
+     "paused": false,
+     "uses": [
+      {
+       "name": "Wax",
+       "qty": 340195979,
+       "unit": "lb",
+       "cost": 2350012
+      },
+      {
+       "name": "Jar",
+       "qty": 1000000,
+       "unit": "each",
+       "cost": 1500000
+      },
+      {
+       "name": "Fragrance",
+       "qty": 14174833,
+       "unit": "oz",
+       "cost": 750004
+      }
+     ]
+    }
+   ],
+   "total": 54000000,
+   "cost": 4600016,
+   "kept": 37219984,
+   "missing": false
+  },
+  {
+   "id": 3,
+   "date": "2026-04-02",
+   "orderNo": "",
+   "channel": "Stall",
+   "note": "",
+   "postageCharged": 0,
+   "postagePaid": 0,
+   "discount": 0,
+   "refund": 0,
+   "fee": 4070000,
+   "feeId": 2,
+   "feeManual": false,
+   "lines": [
+    {
+     "id": 3,
+     "itemId": 8,
+     "label": "Pillar",
+     "qty": 2,
+     "price": 18000000,
+     "cost": 0,
+     "missing": true,
+     "made": 0,
+     "paused": true,
+     "uses": []
+    }
+   ],
+   "total": 36000000,
+   "cost": 0,
+   "kept": 31930000,
+   "missing": true
+  }
+ ],
+ "purchases": [
+  {
+   "id": 1,
+   "date": "2026-02-01",
+   "seq": 2,
+   "supplier": "Made-up Supply",
+   "delivery": 0,
+   "note": "",
+   "deleted": 0
+  },
+  {
+   "id": 2,
+   "date": "2026-02-10",
+   "seq": 3,
+   "supplier": "Made-up Supply",
+   "delivery": 4000000,
+   "note": "",
+   "deleted": 0
+  }
+ ],
+ "purchaseLines": [
+  {
+   "id": 1,
+   "purchase_id": 1,
+   "item_id": 2,
+   "packs": 1000000,
+   "size": 24000000,
+   "unit": "each",
+   "cost": 36000000,
+   "qty": 24000000,
+   "delivered": 36000000,
+   "pos": 0
+  },
+  {
+   "id": 2,
+   "purchase_id": 1,
+   "item_id": 3,
+   "packs": 1000000,
+   "size": 16000000,
+   "unit": "oz",
+   "cost": 24000000,
+   "qty": 453592370,
+   "delivered": 24000000,
+   "pos": 1
+  },
+  {
+   "id": 3,
+   "purchase_id": 2,
+   "item_id": 1,
+   "packs": 1000000,
+   "size": 10000000,
+   "unit": "lb",
+   "cost": 28000000,
+   "qty": 4535923700,
+   "delivered": 32000000,
+   "pos": 0
+  }
+ ],
+ "batches": [
+  {
+   "id": 1,
+   "date": "2026-03-01",
+   "seq": 4,
+   "product_id": 5,
+   "planned": 6,
+   "made": 5,
+   "uses": [
+    {
+     "item": 1,
+     "qty": 226797319
+    },
+    {
+     "item": 2,
+     "qty": 2000000
+    },
+    {
+     "item": 3,
+     "qty": 28349665
+    }
+   ],
+   "incomplete": 0,
+   "note": "One cracked",
+   "deleted": 0
+  }
+ ],
+ "shelfEntries": [
+  {
+   "id": 1,
+   "date": "2026-01-01",
+   "seq": 1,
+   "type": "opening",
+   "item_id": 1,
+   "qty": 2267961850,
+   "value": 15000000,
+   "note": "",
+   "deleted": 0
+  },
+  {
+   "id": 2,
+   "date": "2026-04-10",
+   "seq": 8,
+   "type": "count",
+   "item_id": 1,
+   "qty": 2721554220,
+   "value": 0,
+   "note": "",
+   "deleted": 0
+  }
+ ],
+ "prices": [],
+ "fees": [
+  {
+   "id": 1,
+   "name": "Online shop (example, check your own)",
+   "pct": 95000,
+   "per_order": 250000,
+   "per_item": 200000,
+   "is_default": 0
+  },
+  {
+   "id": 2,
+   "name": "Market stall",
+   "pct": 95000,
+   "per_order": 250000,
+   "per_item": 200000,
+   "is_default": 0
+  }
+ ],
+ "yearTotals": [],
+ "listingNames": [],
+ "lockedYears": []
+}

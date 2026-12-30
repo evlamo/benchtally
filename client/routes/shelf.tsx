@@ -220,7 +220,7 @@ export function Count() {
     return { itemId: r.i.id, qty: r.qty, ...(each ? { rate: each } : {}) };
   });
   const body = JSON.stringify({ date, lines });
-  // The server works the review out with the same steps that will save it, then throws them away.
+  // The review is worked out with the same steps that will save it, then throws them away.
   const [check, setCheck] = useState<{ body: string; out: CountCheck } | null>(null);
   const [fail, setFail] = useState(''); const [again, setAgain] = useState(0);
   useEffect(() => {

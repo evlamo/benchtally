@@ -73,7 +73,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const read = useMemo(() => (ready ? readSales(grid, cols, use!, mark, addUp) : null), [ready, grid, cols, use, mark, addUp]);
   const future = read ? read.orders.filter((o) => o.date > today()) : [];
   const dated = read ? read.orders.filter((o) => o.date <= today()) : [];
-  // Which of them are here from an earlier import. Null until the server has said.
+  // Which of them are here from an earlier import. Null until that has been looked up.
   const [here, setHere] = useState<Set<string> | null>(null);
   const keys = dated.map((o) => o.key).join('\n');
   useEffect(() => {

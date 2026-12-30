@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { CURRENCIES, type Currency } from './money.ts';
 import { isUnit } from './units.ts';
 
-// One set of rules for what the server accepts. Messages are plain sentences because people see them.
+// One set of rules for what can be saved. Messages are plain sentences because people see them.
 
 const MAX = 9_000_000_000_000; // nine million units of money, or nine tonnes
 const text = (max: number, what: string) => z.string().transform((s) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).pipe(z.string().max(max, `${what} is too long.`));
@@ -26,12 +26,6 @@ export const pricesIn = z.object({ prices: z.array(z.object({ id, price: moneyIn
 const rate = z.object({ cost: moneyIn('The price'), qty: amount('The pack size') });
 const density = z.object({ weight: amount('The weight'), volume: amount('The volume') });
 
-export const credentials = z.object({
-  email: z.string().trim().toLowerCase().pipe(z.email('Enter a full email address, like sam@example.com.')).pipe(z.string().max(200)),
-  password: z.string().min(8, 'Use at least 8 characters.').max(200, 'That password is too long.'),
-});
-export const loginIn = z.object({ email: z.string().trim().toLowerCase().max(200), password: z.string().max(200) });
-
 export const shopIn = z.object({
   name: name('Your shop'), currency: z.enum(Object.keys(CURRENCIES) as [Currency, ...Currency[]]), units: z.enum(['us', 'metric']),
   hourly: moneyIn('Your hourly rate'), autoMake: z.boolean(), recordsStart: day,
@@ -53,7 +47,6 @@ export const recipeIn = z.object({
   waste: int('Waste').min(0, "Waste can't be negative.").max(900_000, 'Waste has to be 90% or less.'),
   minutes: moneyIn('Minutes').nullable(), price: moneyIn('The price').nullable(), postage: moneyIn('Postage'),
   feeId: id.nullable(), note: text(2000, 'The note'), lines: z.array(recipeLine).max(200, 'That is over 200 materials.'),
-  status: z.enum(['working', 'paused']).optional(),
   /** The recipe as it was when it was opened for changing. A save over a newer one is refused. */
   was: z.string().max(40_000).optional(),
 });
@@ -101,7 +94,7 @@ export const importIn = z.object({
   recipes: z.array(z.object({
     name: name('The product'), makes: int('Batch size').min(1).max(1_000_000), minutes: moneyIn('Minutes').nullable(), price: moneyIn('The price').nullable(),
     waste: int('Waste').min(0).max(900_000).optional(), postage: moneyIn('Postage').optional(), fee: feeIn.nullable().optional(),
-    working: z.boolean(), lines: z.array(z.object({ key: z.string().max(200), amount: amount('The amount'), unit: unitId })).max(400),
+    lines: z.array(z.object({ key: z.string().max(200), amount: amount('The amount'), unit: unitId })).max(400),
   })).min(1, 'There are no recipes to save.').max(1000),
   /** What the maker confirmed the columns mean, by a fingerprint of the headings. None of the sheet's text is kept. */
   columns: z.record(z.string().regex(/^r-[0-9a-z]{4,40}$/), z.object({

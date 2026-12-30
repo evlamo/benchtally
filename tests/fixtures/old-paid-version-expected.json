@@ -1,0 +1,87 @@
+{
+ "recipes": [
+  {
+   "name": "Candle",
+   "status": "working"
+  },
+  {
+   "name": "Melt",
+   "status": "working"
+  },
+  {
+   "name": "Pillar",
+   "status": "paused"
+  },
+  {
+   "name": "Tin",
+   "status": "working"
+  },
+  {
+   "name": "Votive",
+   "status": "paused"
+  }
+ ],
+ "items": [
+  {
+   "name": "Candle",
+   "onHand": 1000000
+  },
+  {
+   "name": "Fragrance",
+   "onHand": 411067872
+  },
+  {
+   "name": "Jar",
+   "onHand": 21000000
+  },
+  {
+   "name": "Melt",
+   "onHand": 0
+  },
+  {
+   "name": "Old wick",
+   "onHand": 0
+  },
+  {
+   "name": "Pillar",
+   "onHand": 0
+  },
+  {
+   "name": "Tin",
+   "onHand": 0
+  },
+  {
+   "name": "Votive",
+   "onHand": 0
+  },
+  {
+   "name": "Wax",
+   "onHand": 2721554220
+  }
+ ],
+ "sales": [
+  {
+   "date": "2026-04-02",
+   "fee": 4070000,
+   "cost": 0,
+   "kept": 31930000,
+   "missing": true
+  },
+  {
+   "date": "2026-03-06",
+   "fee": 5980000,
+   "cost": 4600016,
+   "kept": 37219984,
+   "missing": false
+  },
+  {
+   "date": "2026-03-05",
+   "fee": 7890000,
+   "cost": 4853346,
+   "kept": 59256654,
+   "missing": false
+  }
+ ],
+ "cost": 33736675,
+ "plan": "free"
+}

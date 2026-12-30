@@ -130,7 +130,7 @@ function Sheet({ craft }: { craft: string }) {
     ...(out.pay?.perHour != null ? [{ label: 'Pay per hour', work: `${money(out.pay.kept)} x 60 / ${plain(out.pay.minutesEach!, 2)} minutes each`, value: money(out.pay.perHour), strong: true }] : []),
   ];
   const share = async () => {
-    const b = pack(c); const url = `${location.origin}/calculator${craft ? `/${craft}` : ''}?b=${b}`;
+    const b = pack(c); const url = `${location.origin}${import.meta.env.BASE_URL}calculator${craft ? `/${craft}` : ''}?b=${b}`;
     setParams({ b }, { replace: true }); setLink(url);
     try { await navigator.clipboard.writeText(url); toast('Link copied. The numbers travel inside it, and nothing is stored.'); } catch { toast('Copy the link below.'); }
   };
@@ -144,10 +144,10 @@ function Sheet({ craft }: { craft: string }) {
       if (!mats.has(k)) mats.set(k, { key: k, name, unit: l.per, price: out.materials.get(i)!.price, density: null });
       return [{ key: k, amount, unit: l.unit }];
     });
-    const r = await api.send<{ recipes: number[]; paused: number; kept: string[] }>('POST', '/imports/recipes', { date: today(), materials: [...mats.values()], recipes: [{ name: c.name.trim() || 'My product', makes: Math.max(1, out.recipe.makes), minutes: out.recipe.minutes, price: out.recipe.price, postage: out.recipe.postage, fee: { name: 'From the calculator', ...out.fee }, working: true, lines }] }, key);
+    const r = await api.send<{ recipes: number[]; kept: string[] }>('POST', '/imports/recipes', { date: today(), materials: [...mats.values()], recipes: [{ name: c.name.trim() || 'My product', makes: Math.max(1, out.recipe.makes), minutes: out.recipe.minutes, price: out.recipe.price, postage: out.recipe.postage, fee: { name: 'From the calculator', ...out.fee }, lines }] }, key);
     await refresh();
     const own = r.kept.length ? ` It uses the price your shop already had for ${r.kept.slice(0, 3).join(', ')}${r.kept.length > 3 ? ' and more' : ''}.` : '';
-    toast(`${r.paused ? 'Saved as paused, because Free keeps 3 working.' : 'Kept. It is a working recipe now.'}${own}`);
+    toast(`Recipe saved.${own}`);
     await go(`/recipes/${r.recipes[0]}`);
   });
   const usable = out.costing.lines.length > 0 && !badMakes;
@@ -175,9 +175,8 @@ function Sheet({ craft }: { craft: string }) {
             {part && <p className="note small">{out.costing.batch > 0 ? `${money(out.costing.batch)} for one batch so far. ` : ''}A material still needs an amount, a pack price or a pack size.</p>}
             {!badMakes && <Tape data={{ price: out.recipe.price, materials: out.costing.each, part, fees: (out.sums?.fees ?? 0) + out.recipe.postage, time: out.sums?.time ?? null, currency: 'USD' }} />}
           </section>
-          <div className="row no-print"><button type="button" className="btn" disabled={save.busy || !usable} onClick={keep}>Keep this recipe</button><button type="button" className="btn plain" onClick={share}>Copy a link</button><button type="button" className="btn plain" onClick={() => window.print()}>Print</button></div>
+          <div className="row no-print"><button type="button" className="btn" disabled={save.busy || !usable} onClick={keep}>Save as a recipe</button><button type="button" className="btn plain" onClick={share}>Copy a link</button><button type="button" className="btn plain" onClick={() => window.print()}>Print</button></div>
           {link && <TextField label="Link to these numbers" value={link} onChange={() => {}} />}
-          <p className="small quiet no-print">Keeping it opens Benchtally with this recipe in it. No account needed.</p>
           <p className="print-only">Worked out with Benchtally.</p>
           <SaveError error={save.error} />
         </div>

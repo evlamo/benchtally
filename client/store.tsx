@@ -8,7 +8,7 @@ import { api, ApiFail } from './api.ts';
 import type { Step } from './parts/ui.tsx';
 import type { TapeData } from './parts/tape.tsx';
 
-type Load = { status: 'loading' } | { status: 'none'; local: boolean } | { status: 'error'; message: string } | { status: 'ready'; state: State };
+type Load = { status: 'loading' } | { status: 'none' } | { status: 'error'; message: string } | { status: 'ready'; state: State };
 interface Store { load: Load; refresh: () => Promise<State | null>; ensure: () => Promise<State>; mine: () => Promise<State> }
 const Ctx = createContext<Store | null>(null);
 
@@ -16,8 +16,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const refresh = useCallback(async () => {
     try {
-      const s = await api.get<State | { none: true; local: boolean }>('/state');
-      if ('none' in s) { setLoad({ status: 'none', local: s.local }); return null; }
+      const s = await api.get<State | { none: true }>('/state');
+      if ('none' in s) { setLoad({ status: 'none' }); return null; }
       setLoad({ status: 'ready', state: s });
       return s;
     } catch (e) {
@@ -26,13 +26,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return null;
     }
   }, []);
-  /** Starts a guest shop the first time something has to be saved. */
+  /** Starts a shop the first time something has to be saved. */
   const ensure = useCallback(async () => {
     const now = await refresh();
     if (now) return now;
-    await api.send('POST', '/guest');
+    await api.send('POST', '/shop');
     const s = await refresh();
-    if (!s) throw new ApiFail('cookies', 'Your browser is blocking cookies, so work can\'t be saved. Allow cookies for this site and try again.');
+    if (!s) throw new ApiFail('storage', "This browser isn't letting Benchtally save. Turn storage on for this page, or leave the private window, and try again.");
     return s;
   }, [refresh]);
   /** Same, but never the sample shop, so real work cannot land in it. */
@@ -81,7 +81,7 @@ export const feeRule = (fees: FeeSet[], id: number | null): FeeRule => fees.find
 /** `pay` is null while the price or part of the cost is missing: what a sale keeps is not known then. */
 export interface View { recipe: Recipe; costing: Costing; fee: FeeRule; pay: Pay | null; tape: TapeData; problems: string[] }
 
-/** Everything a page says about a recipe, worked out in one place with the same code the server uses. */
+/** Everything a page says about a recipe, worked out in one place with the same code that records a sale. */
 export function viewRecipe(recipe: Recipe, s: Pick<State, 'items' | 'fees' | 'shop'>, byId = new Map(s.items.map((i) => [i.id, i]))): View {
   const costing = costRecipe(recipe, byId);
   const fee = feeRule(s.fees, recipe.feeId);
@@ -107,11 +107,10 @@ export const eachText = (v: View, $: Shop['$']): string => (v.costing.complete ?
 
 export const perHourText = (n: number | null, currency: Currency): string => (n === null ? 'Add your time' : `${money(n, currency)} an hour`);
 
-/** Batches this material can still cover, for the working recipe that needs it most. */
+/** Batches this material can still cover, for the recipe that needs it most. */
 export function batchesLeft(item: Item, recipes: Recipe[], byId: Map<number, Item>): { n: number; recipe: string } | null {
   let worst: { n: number; recipe: string } | null = null;
   for (const r of recipes) {
-    if (r.status !== 'working') continue;
     const need = costRecipe(r, byId).lines.filter((l) => l.line.itemId === item.id).reduce((a, l) => a + l.qty, 0);
     if (need <= 0) continue;
     const n = Math.max(0, Math.floor(item.onHand / need));

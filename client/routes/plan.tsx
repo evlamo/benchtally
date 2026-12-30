@@ -16,7 +16,7 @@ export function Plan() {
   const key = `bt-plan-${s.shop.id}`;
   const [typed, setTyped] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, string>; } catch { return {}; } });
   const change = (next: Record<string, string>) => { setTyped(next); try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* storage is full or off */ } };
-  const recipes = s.recipes.filter((r) => r.status === 'working' && r.lines.length > 0);
+  const recipes = s.recipes.filter((r) => r.lines.length > 0);
   if (!recipes.length) return <Page title="What to buy" record={false}><Empty action={<Link className="btn yellow" to="/recipes/new">Type one recipe</Link>}>This page needs a recipe that says what goes in it.</Empty></Page>;
 
   const plan = recipes.map((recipe) => ({ recipe, batches: batchesIn(typed[recipe.id] ?? '') ?? 0 })).filter((p) => p.batches > 0);

@@ -5,10 +5,9 @@ import { M, mulDiv } from '../shared/money.ts';
 import { nameKey } from '../shared/import/names.ts';
 import { orderFees, recipeMark, recipeUses, costRecipe, type MaterialLike, type RecipeLike } from '../shared/recipe.ts';
 import { toBase, unit } from '../shared/units.ts';
-import { FREE_RECIPES } from '../shared/types.ts';
 import type { batchEdit, BatchIn, countIn, FeeIn, ImportIn, lumpIn, MaterialIn, materialEdit, moveEdit, moveIn, openingIn, purchaseEdit, PurchaseIn, RecipeIn, saleEdit, SaleIn, SalesImportIn } from '../shared/schema.ts';
 import type { Db, Row } from './db.ts';
-import { load, lockedThrough, planOf, recordsOut } from './ledger.ts';
+import { load, lockedThrough, recordsOut } from './ledger.ts';
 
 export class Oops extends Error {
   readonly status: number;
@@ -21,7 +20,7 @@ export class Oops extends Error {
 }
 const missing = (what: string) => new Oops(404, 'missing', `That ${what} isn't here. It may have been deleted.`);
 
-/** Every function here takes the shop from the session. An id from another shop is simply not found. */
+/** Works on one shop. An id from another shop, such as the sample, is simply not found. */
 export class Service {
   readonly db: Db;
   readonly shopId: number;
@@ -130,15 +129,6 @@ export class Service {
       id: r.id, name: r.name, dim: r.dim, price: null, density: r.dens_w ? { weight: r.dens_w, volume: r.dens_v } : null,
     }]));
   }
-  isFree(): boolean { return planOf(this.shop).tier === 'free'; }
-  workingCount(): number {
-    return this.db.get("SELECT COUNT(*) AS n FROM recipes WHERE shop_id = ? AND deleted = 0 AND status = 'working'", this.shopId)!.n;
-  }
-  private needRoom(): void {
-    if (this.isFree() && this.workingCount() >= FREE_RECIPES) {
-      throw new Oops(402, 'limit', `The Free plan keeps ${FREE_RECIPES} recipes working. Try everything free for 14 days, upgrade, or save this one as paused.`);
-    }
-  }
   private recipe(id: number): Row { return this.one('recipes', id, 'recipe', true); }
   private like(r: Row): RecipeLike {
     return {
@@ -162,17 +152,14 @@ export class Service {
   }
   private checkFee(id: number | null): void { if (id !== null) this.one('fee_sets', id, 'fee set'); }
   addRecipe(r: RecipeIn): number {
-    const status = r.status ?? 'working';
-    if (status === 'working') this.needRoom();
     this.checkFee(r.feeId);
     const product = this.newItem('product', r.name, 'each');
-    const id = this.db.insert('recipes', { shop_id: this.shopId, product_id: product, makes: r.makes, waste: r.waste, minutes: r.minutes, price: r.price, postage: r.postage, fee_id: r.feeId, status, note: r.note });
+    const id = this.db.insert('recipes', { shop_id: this.shopId, product_id: product, makes: r.makes, waste: r.waste, minutes: r.minutes, price: r.price, postage: r.postage, fee_id: r.feeId, note: r.note });
     this.writeLines(id, r.lines);
     return id;
   }
   editRecipe(id: number, r: RecipeIn): void {
     const old = this.recipe(id);
-    if (old.status === 'paused' && this.isFree()) throw new Oops(402, 'paused', 'This recipe is paused on Free. Wake it to change it. Everything in it is still here to read.');
     const { name } = this.item(old.product_id);
     if (r.was !== undefined && r.was !== recipeMark({ ...this.like(old), name, feeId: old.fee_id, note: old.note })) {
       throw new Oops(409, 'changed', `${name} was changed somewhere else after you opened it. Nothing was saved over it. Save again to carry on with the newer one.`);
@@ -192,36 +179,17 @@ export class Service {
   }
   restoreRecipe(id: number): void {
     const r = this.one('recipes', id, 'recipe');
-    if (r.status === 'working' && this.isFree() && this.workingCount() >= FREE_RECIPES) this.db.run("UPDATE recipes SET status = 'paused' WHERE id = ?", id);
     this.db.run('UPDATE recipes SET deleted = 0 WHERE id = ?', id);
     this.db.run('UPDATE items SET archived = 0 WHERE id = ?', r.product_id);
   }
-  pause(id: number): void { this.recipe(id); this.db.run("UPDATE recipes SET status = 'paused' WHERE id = ?", id); }
-  wake(id: number, deductPast: boolean): void {
+  /** Takes the materials for sales that were recorded while an old version had this recipe paused. */
+  deductWaiting(id: number): void {
     const r = this.recipe(id);
-    if (r.status !== 'working') { this.needRoom(); this.db.run("UPDATE recipes SET status = 'working' WHERE id = ?", id); }
-    if (deductPast) this.deductWaiting(r);
-  }
-  private deductWaiting(r: Row): void {
     const rows = this.db.all("SELECT l.id, s.date FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND l.item_id = ? AND l.mode = 'none'", this.shopId, r.product_id);
     if (!rows.length) return;
     const locked = lockedThrough(this.db, this.shopId);
     const snap = JSON.stringify(this.snap(r));
     for (const l of rows) if (!locked || Number(l.date.slice(0, 4)) > locked) this.db.run('UPDATE sale_lines SET mode = ?, snap = ? WHERE id = ?', this.shop.auto_make ? 'auto' : 'stock', snap, l.id);
-  }
-  /** Wakes everything that fits: all of them on a plan, and none past the limit on Free. */
-  wakeAll(deductPast: boolean): void {
-    for (const r of this.db.all("SELECT id FROM recipes WHERE shop_id = ? AND deleted = 0 AND status = 'paused' ORDER BY id", this.shopId)) {
-      if (this.isFree() && this.workingCount() >= FREE_RECIPES) return;
-      this.wake(r.id, deductPast);
-    }
-  }
-  choose(ids: number[]): void {
-    if (this.isFree() && ids.length > FREE_RECIPES) throw new Oops(402, 'limit', `Pick up to ${FREE_RECIPES}.`);
-    for (const id of ids) this.recipe(id);
-    this.db.run("UPDATE recipes SET status = 'paused' WHERE shop_id = ? AND deleted = 0", this.shopId);
-    for (const id of ids) this.db.run("UPDATE recipes SET status = 'working' WHERE id = ?", id);
-    this.db.run('UPDATE shops SET ended = NULL WHERE id = ?', this.shopId);
   }
 
   // Fees
@@ -282,7 +250,6 @@ export class Service {
   addBatch(b: BatchIn): number {
     this.openYear(b.date);
     const r = this.recipe(b.recipeId);
-    if (r.status === 'paused') throw new Oops(402, 'paused', 'This recipe is paused. Wake it to record a batch.');
     const { uses, incomplete } = this.batchUses(r, b.planned);
     return this.db.insert('batches', { shop_id: this.shopId, date: b.date, seq: this.seq(), product_id: r.product_id, planned: b.planned, made: b.made, uses: JSON.stringify(uses), incomplete: incomplete ? 1 : 0, note: b.note });
   }
@@ -312,7 +279,6 @@ export class Service {
     this.item(itemId, 'product');
     const r = this.db.get('SELECT * FROM recipes WHERE shop_id = ? AND product_id = ? AND deleted = 0', this.shopId, itemId);
     if (!r) return { mode: 'stock', snap: null };
-    if (r.status === 'paused') return { mode: 'none', snap: null };
     return { mode: this.shop.auto_make ? 'auto' : 'stock', snap: JSON.stringify(this.snap(r, materials)) };
   }
   /** What selling fees are worked out from. */
@@ -491,17 +457,13 @@ export class Service {
       items.push(id);
       ids.set(m.key, id);
     }
-    const free = this.isFree();
     const defaultFee = this.db.get('SELECT id FROM fee_sets WHERE shop_id = ? AND is_default = 1', this.shopId)?.id ?? null;
-    let paused = 0;
     for (const r of input.recipes) {
-      const status = r.working && (!free || this.workingCount() < FREE_RECIPES) ? 'working' : 'paused';
-      if (status === 'paused') paused++;
       let feeId = defaultFee as number | null;
       if (r.fee) { feeId = this.addFee({ ...r.fee, isDefault: false }); fees.push(feeId); }
       const product = this.newItem('product', this.freeName('product', r.name), 'each');
       items.push(product);
-      const id = this.db.insert('recipes', { shop_id: this.shopId, product_id: product, makes: r.makes, waste: r.waste ?? 0, minutes: r.minutes, price: r.price, postage: r.postage ?? 0, fee_id: feeId, status });
+      const id = this.db.insert('recipes', { shop_id: this.shopId, product_id: product, makes: r.makes, waste: r.waste ?? 0, minutes: r.minutes, price: r.price, postage: r.postage ?? 0, fee_id: feeId });
       this.writeLines(id, r.lines.map((l) => {
         const itemId = ids.get(l.key);
         if (!itemId) throw new Oops(400, 'import', `A material in ${r.name} was missing from the import. Nothing was saved.`);
@@ -515,7 +477,7 @@ export class Service {
     const moves = lines.length ? this.addCounts({ date: input.date, lines }) : [];
     const importId = this.db.insert('imports', { shop_id: this.shopId, kind: 'recipes', date: input.date, detail: JSON.stringify({ items, recipes, notes, fees, moves, columns: Object.keys(input.columns ?? {}) }) });
     for (const [print, columns] of Object.entries(input.columns ?? {})) this.keepColumns(print, columns);
-    return { importId, recipes, paused, counted: moves.length, kept };
+    return { importId, recipes, counted: moves.length, kept };
   }
   private note(itemId: number, date: string, price: { cost: number; qty: number }): number {
     return this.db.insert('price_notes', { shop_id: this.shopId, item_id: itemId, date, seq: this.seq(), cost: price.cost, qty: price.qty });

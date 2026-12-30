@@ -14,7 +14,7 @@ export function Mark({ size = 28 }: { size?: number }) {
 
 // Fields
 
-/** What is wrong with a field. One found on saving, by a form or the server, goes away as soon as the field is changed. */
+/** What is wrong with a field. One found on saving, by a form or by the records, goes away as soon as the field is changed. */
 export type Problem = string | { message: string } | null | undefined;
 /** The message to show now. Refusing the same value again brings the same words back. */
 function useProblem(error: Problem, value: string): string | null {

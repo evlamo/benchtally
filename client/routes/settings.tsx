@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { CURRENCIES, mulDiv, plain, type Currency } from '../../shared/money.ts';
 import type { FeeSet } from '../../shared/types.ts';
-import { api, ApiFail, today } from '../api.ts';
+import { api, ApiFail, download, giveFile, today } from '../api.ts';
+import { backup } from '../desk.ts';
+import { forgetTyping, lastBackup, markBackup } from '../drafts.ts';
+import { OpenBackup } from '../parts/backup.tsx';
 import { Page } from '../parts/shell.tsx';
 import { dayText, Dialog, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { pct, useShop } from '../store.tsx';
@@ -14,7 +17,7 @@ export function Settings() {
   useEffect(() => { if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }); }, [hash]);
   return (
     <Page title="Settings" record={false}>
-      <div className="stack-l" style={{ maxWidth: 760 }}><ShopForm /><Fees /><PlanPart /><Data /><DeletePart /></div>
+      <div className="stack-l" style={{ maxWidth: 760 }}><ShopForm /><Fees /><Data /><DeletePart /></div>
     </Page>
   );
 }
@@ -91,36 +94,27 @@ function FeeDialog({ fee, onClose }: { fee: FeeSet | null; onClose: () => void }
   );
 }
 
-function PlanPart() {
-  const s = useShop();
-  const save = useSave();
-  const toast = useToast();
-  const [ask, setAsk] = useState<'cancel' | 'refund' | null>(null);
-  const p = s.plan;
-  const act = (path: string, done: string) => save.run(async () => { await api.send('POST', path); await s.refresh(); setAsk(null); toast(done); });
-  const canRefund = p.refundUntil !== null && p.refundUntil >= today();
-  return (
-    <section className="sheet stack" id="plan" aria-labelledby="plan-h" style={{ scrollMarginTop: 16 }}><h2 id="plan-h">Plan</h2>
-      {s.shop.sample ? <p>The sample shop has everything switched on. Plans apply to your own shop.</p> : p.tier === 'paid' ? (
-        <>
-          <p data-testid="plan-text"><span className="strong">Benchtally, {p.interval === 'year' ? '$149 a year' : '$19 a month'}.</span> {p.cancelAtEnd ? `Cancelled. Everything works until ${dayText(p.paidUntil!)}, then you choose 3 recipes to keep working.` : `Renews on ${dayText(p.paidUntil!)}.`}</p>
-          <p className="small quiet">Local test plan. No card is on file and nothing is charged.</p>
-          <div className="row">{p.cancelAtEnd ? <button type="button" className="btn plain" disabled={save.busy} onClick={() => act('/resume', 'Your plan carries on.')}>Keep my plan</button> : <button type="button" className="btn plain" onClick={() => setAsk('cancel')}>Cancel plan</button>}{canRefund && <button type="button" className="link" onClick={() => setAsk('refund')}>Get a full refund</button>}</div>
-        </>
-      ) : <><p data-testid="plan-text">{p.tier === 'trial' ? `Free trial until ${dayText(p.trialEnds!)}. It never charges you.` : 'Free. 3 working recipes, no order limit.'}</p><div className="row"><Link to="/upgrade" className="btn">{p.trialUsed || p.tier === 'trial' ? 'See plans' : 'See plans and the free trial'}</Link>{p.tier === 'free' && s.recipes.length > 3 && <Link to="/choose" className="link">Choose which 3 work</Link>}</div></>}
-      <p className="small quiet">Refund rule: the full amount back within 30 days of your first payment, no reason needed. Cancelling keeps everything working until the time you paid for ends. Nothing is ever deleted because a plan ended.</p>
-      {s.local && (p.tier === 'paid' || p.tier === 'trial') && !s.shop.sample && <div className="note stack-s"><p><span className="strong">Local test tool.</span> Skip ahead to the day your {p.tier === 'trial' ? 'trial' : 'plan'} ends.</p><div><button type="button" className="link" disabled={save.busy} onClick={() => act('/local/end-plan', 'Done. You are back on Free.')}>End it now</button></div></div>}
-      <SaveError error={save.error} />
-      {ask && <Dialog title={ask === 'cancel' ? 'Cancel your plan?' : 'Get a full refund?'} onClose={() => setAsk(null)} foot={<><button type="button" className="btn danger" disabled={save.busy} onClick={() => (ask === 'cancel' ? act('/cancel', 'Plan cancelled.') : act('/refund', 'Refunded in test mode. You are back on Free.'))}>{ask === 'cancel' ? 'Cancel plan' : 'Refund and go to Free'}</button><button type="button" className="btn plain" onClick={() => setAsk(null)}>Keep my plan</button></>}><p>{ask === 'cancel' ? `Everything keeps working until ${dayText(p.paidUntil!)}. After that you choose 3 recipes, the rest pause, and all your records stay.` : 'Your plan ends now. You choose 3 recipes to keep working, and all your records stay. This is a test plan, so no money moves.'}</p></Dialog>}
-    </section>
-  );
-}
-
 const FILES = [['recipes', 'Recipes'], ['materials', 'Materials'], ['stock', 'Shelf'], ['purchases', 'Purchases'], ['batches', 'Batches'], ['sales', 'Sales']];
 function Data() {
+  const s = useShop();
+  const save = useSave();
+  const [last, setLast] = useState(lastBackup);
+  const keep = () => save.run(async () => {
+    const image = await backup();
+    if (!image) return;
+    giveFile(`benchtally-backup-${today()}.db`, image, 'application/vnd.sqlite3');
+    markBackup(); setLast(today());
+  });
+  const file = (path: string) => save.run(() => download(path));
   return (
-    <section className="sheet stack-s" id="data" aria-labelledby="data-h" style={{ scrollMarginTop: 16 }}><h2 id="data-h">Take your data</h2><p className="quiet">Works on every plan. The spreadsheets open in Excel, Numbers and Google Sheets. The full file has everything in one place.</p>
-      <ul className="ticks">{FILES.map(([f, n]) => <li key={f}><a href={`/api/export/${f}.csv?today=${today()}`} download>{n} (CSV)</a></li>)}<li><a href="/api/export/everything.json" download>Everything (JSON)</a></li></ul></section>
+    <section className="sheet stack" id="data" aria-labelledby="data-h" style={{ scrollMarginTop: 16 }}><h2 id="data-h">Your data</h2>
+      <p>Your shop is kept in this browser, on this computer. Clearing the browser's data erases it, so save a backup now and then.</p>
+      <div className="row"><button type="button" className="btn" disabled={save.busy} onClick={keep}>Save a backup</button><OpenBackup /></div>
+      {!s.shop.sample && <p className="small quiet">{last ? `Last backup: ${dayText(last)}.` : 'No backup saved yet.'}</p>}
+      <h3>Spreadsheets</h3>
+      <div className="row">{FILES.map(([f, n]) => <button key={f} type="button" className="link" disabled={save.busy} onClick={() => file(`${f}.csv`)}>{n}</button>)}<button type="button" className="link" disabled={save.busy} onClick={() => file('everything.json')}>Everything (JSON)</button></div>
+      <SaveError error={save.error} />
+    </section>
   );
 }
 
@@ -135,16 +129,16 @@ function DeletePart() {
     e.preventDefault();
     if (typed.trim() !== s.shop.name) { save.setError(new ApiFail('name', `Type ${s.shop.name} exactly as shown.`, 'name')); return; }
     void save.run(async () => {
-      await api.send('POST', '/account/delete', { name: typed });
-      try { localStorage.removeItem('bt-account'); localStorage.removeItem(`bt-import-${s.shop.id}`); localStorage.removeItem(`bt-count-${s.shop.id}`); } catch { /* storage is off */ }
-      await go('/'); await s.refresh();
-      toast(s.user ? 'Your account and everything in it is gone.' : 'Everything in your shop is gone.');
+      await api.send('POST', '/shop/delete', { name: typed });
+      forgetTyping();
+      await go('/start'); await s.refresh();
+      toast('Everything in your shop is gone.');
     });
   };
   return (
-    <section className="sheet stack-s" aria-labelledby="del-h"><h2 id="del-h">{s.user ? 'Delete my account' : 'Delete my shop'}</h2><p>Removes {s.user ? 'your login and ' : ''}every recipe, purchase, batch and sale from this server, right away. It can't be undone, so take your data first.</p>
-      <div><button type="button" className="btn danger" onClick={() => setOpen(true)}>{s.user ? 'Delete account' : 'Delete shop'}</button></div>
-      {open && <Dialog title="Delete everything?" onClose={() => { setOpen(false); save.setError(null); }} foot={<><button type="submit" form="del" className="btn danger" disabled={save.busy}>Delete everything</button><button type="button" className="btn plain" onClick={() => setOpen(false)}>Keep it</button></>}><form id="del" className="stack" onSubmit={remove} noValidate><p>To confirm, type <span className="strong">{s.shop.name}</span></p><TextField label="Shop name" value={typed} onChange={setTyped} autoComplete="off" error={save.error} /></form></Dialog>}
+    <section className="sheet stack-s" aria-labelledby="del-h"><h2 id="del-h">Delete my shop</h2><p>Erases every recipe, purchase, batch and sale from this browser. It can't be undone.</p>
+      <div><button type="button" className="btn danger" onClick={() => setOpen(true)}>Delete shop</button></div>
+      {open && <Dialog title="Delete everything?" onClose={() => { setOpen(false); save.setError(null); }} foot={<><button type="submit" form="del" className="btn danger" disabled={save.busy}>Delete everything</button><button type="button" className="btn plain" onClick={() => setOpen(false)}>Cancel</button></>}><form id="del" className="stack" onSubmit={remove} noValidate><p>To confirm, type <span className="strong">{s.shop.name}</span></p><TextField label="Shop name" value={typed} onChange={setTyped} autoComplete="off" error={save.error} /></form></Dialog>}
     </section>
   );
 }

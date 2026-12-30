@@ -30,9 +30,8 @@ export function Bench() {
   }
   if (s.unmatched) todo.push({ key: 'u', text: `${count(s.unmatched, 'sold item')} not matched to a recipe`, detail: 'Their cost is missing until you match them.', to: '/sales?show=unmatched' });
   for (const v of views) {
-    if (v.recipe.waiting && v.recipe.status === 'paused') todo.push({ key: `z${v.recipe.id}`, text: `${count(v.recipe.waiting, 'sale')} of ${v.recipe.name} with no cost`, detail: 'It is paused, so no materials came off. Wake it, then take them off.', to: `/recipes/${v.recipe.id}` });
-    else if (v.recipe.waiting) todo.push({ key: `w${v.recipe.id}`, text: `${v.recipe.name} has sales from while it was paused`, detail: 'Take their materials off the shelf.', to: `/recipes/${v.recipe.id}` });
-    else if (v.problems.length && v.recipe.status === 'working') todo.push({ key: `p${v.recipe.id}`, text: v.recipe.name, detail: v.problems[0]!, to: `/recipes/${v.recipe.id}` });
+    if (v.recipe.waiting) todo.push({ key: `w${v.recipe.id}`, text: `${count(v.recipe.waiting, 'sale')} of ${v.recipe.name} with no cost`, detail: 'Take their materials off the shelf.', to: `/recipes/${v.recipe.id}` });
+    else if (v.problems.length) todo.push({ key: `p${v.recipe.id}`, text: v.recipe.name, detail: v.problems[0]!, to: `/recipes/${v.recipe.id}` });
   }
 
   if (!s.recipes.length) {
@@ -51,7 +50,7 @@ export function Bench() {
           {best && (
             <div style={{ padding: '20px 16px 12px' }}>
               <p className="hero-figure" data-testid="best-pay">{s.$(best.pay!.perHour!)}</p>
-              <p className="quiet" style={{ marginTop: 6 }}>an hour for {best.recipe.name}{best.recipe.status === 'paused' && ' (paused)'}, {best.recipe.feeId === null ? <>after materials{best.recipe.postage ? ' and postage' : ''}. No selling fees are counted for it</> : 'after materials, fees and postage'}</p>
+              <p className="quiet" style={{ marginTop: 6 }}>an hour for {best.recipe.name}, {best.recipe.feeId === null ? <>after materials{best.recipe.postage ? ' and postage' : ''}. No selling fees are counted for it</> : 'after materials, fees and postage'}</p>
             </div>)}
           <ul className="rows">
             {ranked.slice(0, 8).map((v) => <PayRow key={v.recipe.id} v={v} max={max} text={perHourText(v.pay!.perHour, cur)} />)}
@@ -85,7 +84,7 @@ export function Bench() {
 function PayRow({ v, max, text, quiet }: { v: View; max: number; text: string; quiet?: boolean }) {
   return (
     <li><Link className="rowlink payrow" to={`/recipes/${v.recipe.id}`}>
-      <span className="name">{v.recipe.name}{v.recipe.status === 'paused' && <> <span className="tag">Paused</span></>}</span>
+      <span className="name">{v.recipe.name}</span>
       <MiniTape data={v.tape} max={max} />
       <span className={`pay right ${quiet ? 'small quiet' : 'num strong'}`}>{text.replace(' an hour', '')}{!quiet && <span className="sr"> an hour</span>}</span>
     </Link></li>

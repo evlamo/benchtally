@@ -2,7 +2,7 @@ import { belowZero, replay, yearOf, type Entry, type ItemInfo, type Result, type
 import { M, money, type Currency } from '../shared/money.ts';
 import { amountText, toBase } from '../shared/units.ts';
 import { checklist, yearStatus, yearSum, type CheckInput, type Lump } from '../shared/yearend.ts';
-import type { CountCheck, Effect, HistoryRow, Item, MonthSum, Plan, RecordsOut, Recipe, SaleOut, Shop, State, TraceOut } from '../shared/types.ts';
+import type { CountCheck, Effect, HistoryRow, Item, MonthSum, RecordsOut, Recipe, SaleOut, Shop, State, TraceOut } from '../shared/types.ts';
 import type { Db, Row } from './db.ts';
 
 export interface Loaded { entries: Entry[]; infos: ItemInfo[]; settings: Settings; result: Result }
@@ -69,24 +69,6 @@ export function lumpsOf(db: Db, shopId: number): Lump[] {
   return db.all('SELECT year, kind, value, extra_ok FROM lumps WHERE shop_id = ?', shopId).map((r) => ({ year: r.year, kind: r.kind, value: r.value, extraOk: r.extra_ok === 1 }));
 }
 
-const isoDay = (ms: number | null): string | null => (ms ? new Date(ms).toISOString().slice(0, 10) : null);
-const DAY = 86_400_000;
-
-export function planOf(shop: Row, now = Date.now()): Plan {
-  const paid = shop.sample === 1 || (shop.paid_until !== null && shop.paid_until > now);
-  const trial = shop.trial_ends !== null && shop.trial_ends > now;
-  return {
-    tier: paid ? 'paid' : trial ? 'trial' : 'free',
-    interval: paid ? shop.interval : null,
-    paidUntil: paid ? isoDay(shop.paid_until) : null,
-    cancelAtEnd: paid && shop.cancel_at_end === 1,
-    refundUntil: paid && shop.first_paid && now < shop.first_paid + 30 * DAY ? isoDay(shop.first_paid + 30 * DAY) : null,
-    trialEnds: trial && !paid ? isoDay(shop.trial_ends) : null,
-    trialUsed: shop.trial_used === 1,
-    ended: shop.ended ?? null,
-  };
-}
-
 export function shopOut(db: Db, shop: Row): Shop {
   return {
     id: shop.id, name: shop.name, currency: shop.currency, units: shop.units, hourly: shop.hourly, autoMake: shop.auto_make === 1,
@@ -120,7 +102,7 @@ export function recipesOut(db: Db, shopId: number): Recipe[] {
   const waiting = new Map(db.all("SELECT l.item_id, COUNT(*) AS n FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND s.deleted = 0 AND l.mode = 'none' AND l.item_id IS NOT NULL GROUP BY l.item_id", shopId).map((r) => [r.item_id as number, r.n as number]));
   return db.all('SELECT r.*, i.name FROM recipes r JOIN items i ON i.id = r.product_id WHERE r.shop_id = ? AND r.deleted = 0 ORDER BY i.name COLLATE NOCASE', shopId).map((r) => ({
     id: r.id, productId: r.product_id, name: r.name, makes: r.makes, waste: r.waste, minutes: r.minutes, price: r.price, postage: r.postage,
-    feeId: r.fee_id, status: r.status, note: r.note, lines: lines.get(r.id) ?? [], waiting: waiting.get(r.product_id) ?? 0,
+    feeId: r.fee_id, note: r.note, lines: lines.get(r.id) ?? [], waiting: waiting.get(r.product_id) ?? 0,
   }));
 }
 
@@ -130,7 +112,7 @@ export function saleOut(sale: Row, lines: Row[], loaded: Loaded, items: Map<numb
     const c = loaded.result.costs.get(`s${l.id}`);
     return {
       id: l.id, itemId: l.item_id, label: l.label || (l.item_id ? items.get(l.item_id)?.name ?? '' : ''), qty: l.qty, price: l.price,
-      cost: c?.cost ?? 0, missing: c?.missing ?? true, made: (c?.made ?? 0) / M, paused: l.mode === 'none' && l.item_id !== null,
+      cost: c?.cost ?? 0, missing: c?.missing ?? true, made: (c?.made ?? 0) / M, waiting: l.mode === 'none' && l.item_id !== null,
       uses: (c?.uses ?? []).map((u) => ({ name: items.get(u.item)?.name ?? '', qty: u.qty, unit: items.get(u.item)?.unit ?? 'each', cost: u.cost })),
     };
   });
@@ -179,14 +161,14 @@ function monthSums(db: Db, shopId: number, loaded: Loaded): { months: MonthSum[]
   return { months: [...by.values()].sort((a, b) => (a.month < b.month ? 1 : -1)), unmatched, missing, sold };
 }
 
-export function stateOut(db: Db, shop: Row, email: string | null, local: boolean): State {
+export function stateOut(db: Db, shop: Row): State {
   const loaded = load(db, shop.id);
   const m = monthSums(db, shop.id, loaded);
   const count = (sql: string) => db.get(sql, shop.id)!.n as number;
   const last = db.get("SELECT * FROM imports WHERE shop_id = ? AND kind = 'recipes' AND undone = 0 ORDER BY id DESC LIMIT 1", shop.id);
   const detail = last ? (JSON.parse(last.detail) as { recipes: number[]; items: number[] }) : null;
   return {
-    local, user: email ? { email } : null, shop: shopOut(db, shop), plan: planOf(shop), items: itemsOut(db, shop.id, loaded.result), recipes: recipesOut(db, shop.id),
+    shop: shopOut(db, shop), mine: !!db.get('SELECT 1 AS x FROM shops WHERE sample = 0'), items: itemsOut(db, shop.id, loaded.result), recipes: recipesOut(db, shop.id),
     fees: db.all('SELECT * FROM fee_sets WHERE shop_id = ? ORDER BY is_default DESC, id', shop.id).map((f) => ({ id: f.id, name: f.name, pct: f.pct, perOrder: f.per_order, perItem: f.per_item, isDefault: f.is_default === 1 })),
     months: m.months, unmatched: m.unmatched, missingCost: m.missing, sold: m.sold,
     counts: {

@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router';
 import { plain } from '../../shared/money.ts';
 import type { RecordsOut } from '../../shared/types.ts';
 import type { LumpKind } from '../../shared/yearend.ts';
-import { api, today } from '../api.ts';
+import { api, download, today } from '../api.ts';
 import { Page } from '../parts/shell.tsx';
 import { count, dayText, LoadError, Loading, MathButton, MoneyField, readNumber, SaveError, SelectField, useErrors, useSave, useToast, type Step } from '../parts/ui.tsx';
 import { useShop } from '../store.tsx';
@@ -59,7 +59,7 @@ function Year({ d, again }: { d: RecordsOut; again: () => void }) {
   const o = sum.other;
   const other: [string, number][] = [['Used in goods sold', o.sold], ['Thrown away or broken', o.waste], ['Given away', o.gift], ['Count differences', o.countDiff], ['Corrections from late or changed prices', o.late], ['From the totals you typed', o.lumps]];
   const top = roundedNote(sum.cost, [sum.start, sum.purchases, sum.unrecorded, -sum.personal, -sum.end]); const second = roundedNote(o.cost, other.map(([, v]) => v));
-  const file = (name: string) => `/api/export/year/${d.year}/${name}.csv?today=${today()}`;
+  const file = (name: string) => save.run(() => download(`year/${d.year}/${name}.csv`));
   return (
     <>
       <p className="print-only">{s.shop.name}. Printed {dayText(today())} from Benchtally.</p>
@@ -99,7 +99,7 @@ function Year({ d, again }: { d: RecordsOut; again: () => void }) {
           <CatchUp d={d} again={again} />
           <section className="sheet stack-s" aria-labelledby="take-h"><h2 id="take-h">Take it to a tax person</h2>
             <p className="quiet">Print this page, or download the files behind it.</p>
-            <ul className="ticks">{[['summary', 'Summary'], ['purchases', 'Purchases'], ['stock', 'Stock'], ['sales', 'Sales']].map(([f, name]) => <li key={f}><a href={file(f!)} download>{name} for {d.year} (CSV)</a></li>)}</ul></section>
+            <ul className="ticks">{[['summary', 'Summary'], ['purchases', 'Purchases'], ['stock', 'Stock'], ['sales', 'Sales']].map(([f, name]) => <li key={f}><button type="button" className="link" disabled={save.busy} onClick={() => file(f!)}>{name} for {d.year} (CSV)</button></li>)}</ul></section>
           <section className="sheet stack-s"><h2>{d.locked ? `${d.year} is locked` : `Lock ${d.year}`}</h2><p className="quiet">{d.locked ? 'Nothing dated in this year or before can be added, changed or deleted.' : 'Do this once your return is filed. It stops later changes from moving these numbers.'}</p><div><button type="button" className="btn plain" disabled={save.busy} onClick={() => lock(!d.locked)}>{d.locked ? `Unlock ${d.year}` : `Lock ${d.year}`}</button></div><SaveError error={save.error} /></section>
         </div>
       </div>

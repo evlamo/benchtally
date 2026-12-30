@@ -37,25 +37,11 @@ export interface Recipe {
   price: number | null;
   postage: number;
   feeId: number | null;
-  status: 'working' | 'paused';
   note: string;
   lines: RecipeLine[];
-  /** Sales recorded while paused, which did not take materials. */
+  /** Sales an old version recorded without taking materials. */
   waiting: number;
 }
-
-export type Tier = 'free' | 'trial' | 'paid';
-export interface Plan {
-  tier: Tier;
-  interval: 'month' | 'year' | null;
-  paidUntil: string | null;
-  cancelAtEnd: boolean;
-  refundUntil: string | null;
-  trialEnds: string | null;
-  trialUsed: boolean;
-  ended: 'trial' | 'paid' | null;
-}
-export const FREE_RECIPES = 3;
 
 export interface Shop {
   id: number;
@@ -73,10 +59,9 @@ export interface Shop {
 export interface MonthSum { month: string; orders: number; items: number; sales: number; kept: number; missing: number }
 
 export interface State {
-  local: boolean;
-  user: { email: string } | null;
   shop: Shop;
-  plan: Plan;
+  /** True when the maker has a shop of their own, also while the sample is open. */
+  mine: boolean;
   items: Item[];
   recipes: Recipe[];
   fees: FeeSet[];
@@ -88,7 +73,7 @@ export interface State {
   lastImport: { id: number; recipes: number; materials: number; date: string } | null;
 }
 
-export interface SaleLineOut { id: number; itemId: number | null; label: string; qty: number; price: number; cost: number; missing: boolean; made: number; uses: { name: string; qty: number; unit: string; cost: number }[]; paused: boolean }
+export interface SaleLineOut { id: number; itemId: number | null; label: string; qty: number; price: number; cost: number; missing: boolean; made: number; uses: { name: string; qty: number; unit: string; cost: number }[]; waiting: boolean }
 export interface SaleOut {
   id: number; date: string; orderNo: string; channel: string; note: string;
   postageCharged: number; postagePaid: number; discount: number; refund: number;

@@ -1,0 +1,102 @@
+import { M } from '../shared/money.ts';
+import { nameKey } from '../shared/import/names.ts';
+import { Db, isDatabase, NotOurs, type Row, type Value } from './db.ts';
+import { load } from './ledger.ts';
+import { Service } from './service.ts';
+
+export interface Found { id: number; name: string; recipes: number; sales: number }
+export interface Opened { db: Db; shops: Found[]; /** Sales whose cost could not be brought back exactly. */ changed: number }
+
+const COUNTS = `SELECT s.id, s.name, (SELECT COUNT(*) FROM recipes r WHERE r.shop_id = s.id AND r.deleted = 0) AS recipes,
+  (SELECT COUNT(*) FROM sales x WHERE x.shop_id = s.id AND x.deleted = 0) AS sales, (SELECT COUNT(*) FROM items i WHERE i.shop_id = s.id) + (SELECT COUNT(*) FROM lumps l WHERE l.shop_id = s.id) AS held
+  FROM shops s WHERE s.sample = 0 ORDER BY sales DESC, recipes DESC, s.id`;
+
+const BAD = "That file isn't a Benchtally backup, or it is damaged. Nothing was changed.";
+
+/** Reads a backup into a database of its own. Nothing the maker has now is touched. */
+export function openBackup(bytes: Uint8Array): Opened {
+  return isDatabase(bytes) ? openDatabase(bytes) : openJson(bytes);
+}
+
+function openDatabase(bytes: Uint8Array): Opened {
+  let db: Db;
+  try { db = new Db(bytes); } catch (e) { throw e instanceof NotOurs ? e : new NotOurs(BAD); }
+  try {
+    if (db.get('PRAGMA integrity_check')?.integrity_check !== 'ok') throw new NotOurs(BAD);
+    const all = db.all(COUNTS);
+    const held = all.filter((s) => s.held > 0);
+    const shops = (held.length ? held : all.slice(0, 1)).map(({ held: _, ...s }) => s as Found);
+    if (!shops.length) throw new NotOurs('That backup only holds the sample shop. Nothing was changed.');
+    return { db, shops, changed: 0 };
+  } catch (e) { db.close(); throw e instanceof NotOurs ? e : new NotOurs(BAD); }
+}
+
+/** Leaves only the shop that was picked. A file from the old server can hold several. */
+export function keepShop(db: Db, id: number): void {
+  if (!db.get('SELECT 1 AS x FROM shops WHERE id = ? AND sample = 0', id)) throw new NotOurs(BAD);
+  db.tx(() => { db.run('DELETE FROM shops WHERE id <> ?', id); db.run('DELETE FROM idem_keys'); });
+  db.raw.exec('VACUUM');
+}
+
+/**
+ * Reads benchtally-everything.json. It was made for reading, so it leaves out the recipe each sale was made with.
+ * What a sale really used is in there, and the same amounts come from that.
+ */
+function openJson(bytes: Uint8Array): Opened {
+  let d: Record<string, any>;
+  try { d = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '')); } catch { throw new NotOurs(BAD); }
+  if (!d || typeof d !== 'object' || !d.shop || !Array.isArray(d.items) || !Array.isArray(d.recipes) || !Array.isArray(d.sales)) throw new NotOurs(BAD);
+  const db = new Db();
+  const list = (name: string): Row[] => (Array.isArray(d[name]) ? d[name] : []);
+  const put = (table: string, row: Record<string, Value | undefined>) => db.insert(table, { shop_id: 1, ...Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined)) as Record<string, Value> });
+  try {
+    db.tx(() => {
+      const s = d.shop;
+      db.insert('shops', { id: 1, name: String(s.name), currency: s.currency, units: s.units, hourly: s.hourly, auto_make: s.autoMake === false ? 0 : 1, records_start: s.recordsStart, created: Date.now() });
+      for (const i of list('items')) put('items', { id: i.id, kind: i.kind, name: i.name, name_key: i.archived ? `${nameKey(i.name)} #${i.id}` : nameKey(i.name), dim: i.dim, unit: i.unit, low_at: i.lowAt, dens_w: i.density?.weight ?? null, dens_v: i.density?.volume ?? null, archived: i.archived ? 1 : 0 });
+      for (const f of list('fees')) put('fee_sets', { id: f.id, name: f.name, pct: f.pct, per_order: f.per_order, per_item: f.per_item, is_default: f.is_default });
+      for (const r of list('recipes')) {
+        put('recipes', { id: r.id, product_id: r.productId, makes: r.makes, waste: r.waste, minutes: r.minutes, price: r.price, postage: r.postage, fee_id: r.feeId, note: r.note });
+        (r.lines as Row[]).forEach((l, pos) => put('recipe_lines', { recipe_id: r.id, item_id: l.itemId, amount: l.amount, unit: l.unit, pos }));
+      }
+      const bought = new Set(list('purchases').map((p) => { put('purchases', { id: p.id, date: p.date, seq: p.seq, supplier: p.supplier, delivery: p.delivery, note: p.note }); return p.id; }));
+      for (const l of list('purchaseLines')) if (bought.has(l.purchase_id)) put('purchase_lines', { purchase_id: l.purchase_id, item_id: l.item_id, packs: l.packs, size: l.size, unit: l.unit, cost: l.cost, qty: l.qty, delivered: l.delivered, pos: l.pos });
+      for (const b of list('batches')) put('batches', { id: b.id, date: b.date, seq: b.seq, product_id: b.product_id, planned: b.planned, made: b.made, uses: JSON.stringify(b.uses), incomplete: b.incomplete, note: b.note });
+      for (const m of list('shelfEntries')) put('moves', { id: m.id, date: m.date, seq: m.seq, type: m.type, item_id: m.item_id, qty: m.qty, value: m.value, note: m.note });
+      for (const p of list('prices')) put('price_notes', { id: p.id, item_id: p.item_id, date: p.date, seq: p.seq, cost: p.cost, qty: p.qty });
+      for (const l of list('yearTotals')) put('lumps', { year: l.year, kind: l.kind, value: l.value, extra_ok: l.extra_ok });
+      for (const l of list('listingNames')) put('listing_names', { label_key: l.label_key, item_id: l.item_id });
+
+      const service = new Service(db, 1);
+      const recipeOf = new Map(db.all('SELECT * FROM recipes').map((r) => [r.product_id as number, r]));
+      const materials = new Map(list('items').filter((i) => i.kind === 'material').sort((a, b) => Number(b.archived) - Number(a.archived)).map((i) => [i.name as string, i.id as number]));
+      const usual = (item: number) => { const r = recipeOf.get(item); return r ? JSON.stringify(service.snap(r)) : null; };
+      const taken = new Set([...list('purchases'), ...list('batches'), ...list('shelfEntries'), ...list('prices')].map((r) => r.seq as number));
+      // Sales come out in the order they were recorded, without their place among the other entries, so they go last on their day.
+      let seq = Math.max(0, ...taken);
+      for (const x of list('sales')) {
+        put('sales', { id: x.id, date: x.date, seq: ++seq, order_no: x.orderNo, channel: x.channel, postage_charged: x.postageCharged, postage_paid: x.postagePaid, discount: x.discount, refund: x.refund, fee: x.fee, fee_id: x.feeId, fee_manual: x.feeManual ? 1 : 0, note: x.note });
+        (x.lines as Row[]).forEach((l, pos) => {
+          const uses = (l.uses as Row[] ?? []).map((u) => ({ item: materials.get(u.name), qty: u.qty }));
+          const known = l.made > 0 && uses.length > 0 && uses.every((u) => u.item !== undefined);
+          const snap = l.itemId === null ? null : known ? JSON.stringify({ makes: l.made * M, uses }) : usual(l.itemId);
+          const waits = l.waiting === true || l.paused === true;
+          put('sale_lines', { sale_id: x.id, item_id: l.itemId, label: l.label, qty: l.qty, price: l.price, pos, mode: l.itemId === null || waits ? 'none' : snap && s.autoMake !== false ? 'auto' : 'stock', snap: waits ? null : snap });
+        });
+      }
+      db.run('UPDATE shops SET seq = ?', seq);
+    });
+    const { costs } = load(db, 1).result;
+    let changed = 0;
+    const lines = db.all('SELECT id, sale_id, pos FROM sale_lines ORDER BY sale_id, pos');
+    const byPlace = new Map(lines.map((l) => [`${l.sale_id}:${l.pos}`, l.id as number]));
+    for (const x of list('sales')) {
+      const now = (x.lines as Row[]).reduce((a, _, pos) => a + (costs.get(`s${byPlace.get(`${x.id}:${pos}`)}`)?.cost ?? 0), 0);
+      if (Math.abs(now - x.cost) >= 10_000) changed++;
+    }
+    // Locked last, with the figures as they are now: the file does not carry the ones from the day it was locked.
+    const service = new Service(db, 1);
+    db.tx(() => { for (const y of list('lockedYears')) service.lock(y.year, y.locked); });
+    return { db, shops: [{ id: 1, name: String(d.shop.name), recipes: d.recipes.length, sales: d.sales.length }], changed };
+  } catch { db.close(); throw new NotOurs(BAD); }
+}

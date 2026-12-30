@@ -9,7 +9,6 @@ import { ABOUT_RECIPE, answerCost, answerReading, answerUnused, applyEdits, cell
 import { readForShop, type PriceClash } from '../../shared/import/shop.ts';
 import { recipeMark } from '../../shared/recipe.ts';
 import { fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
-import { FREE_RECIPES } from '../../shared/types.ts';
 import { api, today } from '../api.ts';
 import { PASTE_KEY, PasteBox } from '../parts/paste.tsx';
 import { Columns, placeName, TemplateLink } from '../parts/columns.tsx';
@@ -28,7 +27,7 @@ const load = (key: string): Saved | null => {
 };
 const store = (key: string, s: Saved | null) => { try { if (s) localStorage.setItem(key, JSON.stringify(s)); else localStorage.removeItem(key); } catch { /* storage is full or off */ } };
 
-interface DoneInfo { id: number; recipes: number[]; paused: number }
+interface DoneInfo { id: number; recipes: number[] }
 
 export function ImportSheet() {
   const s = useShop();
@@ -37,7 +36,7 @@ export function ImportSheet() {
   if (s.shop.sample) {
     return (
       <Page title="Import a spreadsheet" record={false}>
-        <div className="sheet stack measure"><h2>You are in the sample shop</h2><p>Your own recipes never go into it. Clear the sample first, then your sheet opens here.</p><div><button type="button" className="btn" disabled={save.busy} onClick={() => save.run(() => mine())}>Clear sample and start mine</button></div><SaveError error={save.error} /></div>
+        <div className="sheet stack measure"><h2>You are in the sample shop</h2><p>Your own recipes never go into it.</p><div><button type="button" className="btn" disabled={save.busy} onClick={() => save.run(() => mine())}>{s.mine ? 'Back to my shop' : 'Start my own shop'}</button></div><SaveError error={save.error} /></div>
       </Page>);
   }
   return <Importer key={s.shop.id} />;
@@ -97,7 +96,6 @@ function Check({ grid, unpacked, saved, change, onDone }: { grid: Grid; unpacked
   const [hot, setHot] = useState<string[]>([]);
   const [tab, setTab] = useState<'recipes' | 'sheet'>('recipes');
   const [many, setMany] = useState(60);
-  const [picked, setPicked] = useState<string[] | null>(null);
   const [cell, setCell] = useState<{ r: number; c: number } | null>(null);
   const colsRef = useRef<HTMLElement>(null);
   // What the columns meant the last time a sheet had these headings.
@@ -117,30 +115,23 @@ function Check({ grid, unpacked, saved, change, onDone }: { grid: Grid; unpacked
   const aboutPart = open.filter((q) => 'section' in q && !ABOUT_RECIPE.has(q.kind) && layouts.some((l) => l.parts.includes(q.section))); const others = open.filter((q) => !aboutPart.includes(q));
   const unclear = new Set(aboutPart.flatMap((q) => (q.kind === 'costMeaning' || q.kind === 'unused' ? [`${q.section},${q.col}`] : [])));
   const live = draft.recipes.filter((r) => !r.skipped);
-  const working = s.recipes.filter((r) => r.status === 'working').length;
-  const slots = s.plan.tier === 'free' ? Math.max(0, FREE_RECIPES - working) : Infinity;
-  const over = live.length > slots;
-  const chosen = over ? (picked ?? live.slice(0, slots).map((r) => r.key)).filter((k) => live.some((r) => r.key === k)).slice(0, slots) : live.map((r) => r.key);
   const used = new Set(live.flatMap((r) => r.lines.map((l) => l.material)));
   const kept = draft.materials.filter((m) => used.has(m.key) || (m.price && !m.used));
   const stock = draft.stock.filter((x) => kept.some((m) => m.key === x.key));
-  const [trial, setTrial] = useState(false);
-  const useTrial = over && trial && !!s.user && !s.plan.trialUsed;
 
   const confirm = () => save.run(async (key) => {
-    if (useTrial) await api.send('POST', '/trial');
     const body = {
       date: today(),
       materials: kept.map((m) => ({ key: m.key, name: m.name, unit: m.unit, price: m.price, density: m.density, ...(saved.prices?.[m.key] ? { replace: true } : {}) })),
-      recipes: live.map((r) => ({ name: r.name, makes: r.makes, minutes: r.minutes, price: r.price, working: useTrial || chosen.includes(r.key), lines: r.lines.map((l) => ({ key: l.material, amount: l.amount, unit: l.unit || 'each' })) })),
+      recipes: live.map((r) => ({ name: r.name, makes: r.makes, minutes: r.minutes, price: r.price, lines: r.lines.map((l) => ({ key: l.material, amount: l.amount, unit: l.unit || 'each' })) })),
       columns: remember(draft),
       ...(saved.stock && stock.length ? { stock: stock.map((x) => ({ key: x.key, qty: toBase(x.amount, x.unit) })) } : {}),
     };
-    const out = await api.send<{ importId: number; recipes: number[]; paused: number }>('POST', '/imports/recipes', body, key);
+    const out = await api.send<{ importId: number; recipes: number[] }>('POST', '/imports/recipes', body, key);
     await s.refresh();
     toast(`${count(out.recipes.length, 'recipe')} saved.`);
     window.scrollTo(0, 0);
-    onDone({ id: out.importId, recipes: out.recipes, paused: out.paused });
+    onDone({ id: out.importId, recipes: out.recipes });
   });
   // A sheet in euros should not turn into dollars without a word.
   const seen = useMemo(() => { const n = { EUR: 0, GBP: 0, USD: 0 }; for (const row of grid) for (const t of row) { if (t.includes('€')) n.EUR++; else if (t.includes('£')) n.GBP++; else if (/^[^A-Z]*\$/.test(t)) n.USD++; } return (Object.entries(n) as [keyof typeof n, number][]).sort((a, b) => b[1] - a[1])[0]!; }, [grid]);
@@ -197,18 +188,6 @@ function Check({ grid, unpacked, saved, change, onDone }: { grid: Grid; unpacked
               <ul className="ticks" data-testid="ignored">{draft.ignored.slice(0, 200).map((g, i) => <li key={i}><span className="wrap-any">Row {g.row + 1}: {g.text.slice(0, 90)}</span><br /><span className="small quiet">{g.reason}</span></li>)}</ul></details>)}
         </div>
       </div>
-      {over && (
-        <section className="sheet stack" aria-labelledby="over-h" data-testid="over">
-          <h2 id="over-h">{count(live.length, 'recipe')} read{working > 0 && `, and ${working} already working`}. Free keeps {FREE_RECIPES} working</h2>
-          <p className="measure">All {live.length} are saved and stay readable, costs included. Paused ones don't take materials off the shelf.</p>
-          {s.user && !s.plan.trialUsed && <fieldset className="choice"><legend className="sr">How to continue</legend>
-            <label><input type="radio" name="how" checked={trial} onChange={() => setTrial(true)} /><span><span className="strong">Start the 14-day trial, so all {live.length} work</span><br /><span className="small quiet">No card, so it can't charge you.</span></span></label>
-            <label><input type="radio" name="how" checked={!trial} onChange={() => setTrial(false)} /><span><span className="strong">Stay on Free and choose {slots === FREE_RECIPES ? FREE_RECIPES : `${slots} more`}</span></span></label></fieldset>}
-          {!useTrial && slots > 0 && <fieldset><legend className="label">Keep these working ({chosen.length} of {slots})</legend>
-            <div className="fields">{live.slice(0, many).map((r) => { const on = chosen.includes(r.key); return <label className="check" key={r.key}><input type="checkbox" checked={on} disabled={!on && chosen.length >= slots} onChange={() => setPicked(on ? chosen.filter((k) => k !== r.key) : [...chosen, r.key])} /><span className="wrap-any">{r.name}</span></label>; })}</div>{live.length > many && <button type="button" className="link" onClick={() => setMany(many + 200)}>Show more to choose from</button>}</fieldset>}
-          {!useTrial && slots === 0 && <p>You already have {FREE_RECIPES} working, so these are saved as paused. You can swap them in later.</p>}
-          {!s.user && !s.plan.trialUsed && <p className="quiet">Want all of them? Save first, then try everything free for 14 days with no card. That needs an account.</p>}
-        </section>)}
       {doubles.length > 0 && <p className="note">You already have {doubles.slice(0, 3).map((r) => r.name).join(', ')}{doubles.length > 3 ? ' and more' : ''}. Saving adds a second copy. Leave out any you don't want again.</p>}
       <SaveError error={save.error} />
       <div className="savebar">
@@ -513,7 +492,7 @@ function Done({ info, onUndo, onAnother }: { info: DoneInfo; onUndo: () => void;
   const { errors: bad, refuse } = useErrors();
   const [fee, setFee] = useState('');
   const mine = info.recipes.flatMap((id) => s.recipes.filter((r) => r.id === id));
-  const need = mine.filter((r) => r.status === 'working' && (r.price === null || r.minutes === null));
+  const need = mine.filter((r) => r.price === null || r.minutes === null);
   const undo = () => save.run(async (key) => { await api.send('POST', `/imports/${info.id}/undo`, {}, key); await s.refresh(); toast('Import undone. Your sheet is still here.'); onUndo(); });
   const add = (e: React.FormEvent) => {
     e.preventDefault();
@@ -542,9 +521,7 @@ function Done({ info, onUndo, onAnother }: { info: DoneInfo; onUndo: () => void;
             <div className="row"><button type="submit" className="btn" disabled={save.busy}>Show me what pays best</button><Link to="/recipes" className="link">Later</Link></div>
           </form>) : <div className="sheet stack"><h2>All set</h2><p>Your recipes are ready.</p><div><Link to="/bench" className="btn">See what pays best</Link></div></div>}
         <div className="stack-l">
-          <section className="sheet flush"><div className="sheet-head"><h2>What was added</h2></div><ul className="rows">{mine.map((r) => <li key={r.id}><Link className="rowlink" style={{ minHeight: 48, gridTemplateColumns: '1fr auto' }} to={`/recipes/${r.id}`}><span className="name">{r.name}</span>{r.status === 'paused' && <span className="tag">Paused on Free</span>}</Link></li>)}</ul></section>
-          {info.paused > 0 && !s.plan.trialUsed && s.plan.tier === 'free' && <section className="note stack-s"><p>{count(info.paused, 'recipe is', 'recipes are')} paused. A 14-day trial wakes them all. No card, so it can't charge you.</p><div><Link className="btn small" to={s.user ? '/upgrade' : '/signup?next=/upgrade'}>{s.user ? 'See the free trial' : 'Create an account to try it'}</Link></div></section>}
-          {!s.user && <p>You are working without an account. <Link to="/signup">Create one</Link> to open this on another device. Guest work is removed after 14 days without a visit.</p>}
+          <section className="sheet flush"><div className="sheet-head"><h2>What was added</h2></div><ul className="rows">{mine.map((r) => <li key={r.id}><Link className="rowlink" style={{ minHeight: 48, gridTemplateColumns: '1fr auto' }} to={`/recipes/${r.id}`}><span className="name">{r.name}</span></Link></li>)}</ul></section>
           <div className="row"><button type="button" className="link" disabled={save.busy} onClick={undo}>Undo this import</button><button type="button" className="link" onClick={onAnother}>Import another sheet</button></div>
           {!need.length && <SaveError error={save.error} />}
         </div>

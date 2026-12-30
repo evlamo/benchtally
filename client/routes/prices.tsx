@@ -29,7 +29,6 @@ export function Prices() {
 
   const low: (Change & { v: View })[] = []; const fine: View[] = []; const unknown: View[] = [];
   for (const r of s.recipes) {
-    if (r.status !== 'working') continue;
     const v = viewRecipe(r, s, s.byId); const need = target === null ? null : enough(v, target);
     if (need === null) unknown.push(v);
     else if (r.price !== null && r.price >= need) fine.push(v);
@@ -79,7 +78,7 @@ export function Prices() {
               <div className="sheet-head"><h2 id="unknown-h">Can't be worked out yet</h2></div>
               <ul className="rows">{unknown.map((v) => <li key={v.recipe.id}><Link className="rowlink" to={`/recipes/${v.recipe.id}`}><span className="name">{v.recipe.name}</span><span className="small quiet">{v.problems.find((p) => p !== 'Add a selling price') ?? 'The fees take the whole price'}</span></Link></li>)}</ul>
             </section>)}
-          {!low.length && !fine.length && !unknown.length && <p>No recipe is working yet. <Link to="/recipes">All recipes</Link></p>}
+          {!low.length && !fine.length && !unknown.length && <p>There are no recipes yet. <Link to="/recipes">All recipes</Link></p>}
         </>)}
     </Page>
   );

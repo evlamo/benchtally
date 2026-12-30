@@ -38,8 +38,8 @@ export function exportFile(db: Db, shopId: number, file: FileName, today: string
         ...items.filter((i) => i.kind === 'material' && !i.archived).map((i) => [i.name, unitName(i.unit), i.tracked ? count(i.onHand, i.unit) : 'Not counted yet', i.tracked ? cash(i.value) : '',
           i.price ? fine(i.price.cost) : '', i.price ? `${count(i.price.qty, i.unit)} ${unitName(i.unit)}` : '', i.priceDate ?? '', i.lowAt === null ? '' : count(i.lowAt, i.unit), i.lastCount ?? ''])]);
     case 'recipes':
-      return toCsv([['Product', 'Makes', 'Minutes a batch', 'Waste percent', 'Price', 'Postage you pay', 'Status', 'Material', 'Amount', 'Unit', 'Note'],
-        ...recipesOut(db, shopId).flatMap((r) => (r.lines.length ? r.lines : [null]).map((l) => [r.name, r.makes, r.minutes === null ? '' : Number(plain(r.minutes, 2)), Number(plain(r.waste * 100, 2)), r.price === null ? '' : cash(r.price), cash(r.postage), r.status,
+      return toCsv([['Product', 'Makes', 'Minutes a batch', 'Waste percent', 'Price', 'Postage you pay', 'Material', 'Amount', 'Unit', 'Note'],
+        ...recipesOut(db, shopId).flatMap((r) => (r.lines.length ? r.lines : [null]).map((l) => [r.name, r.makes, r.minutes === null ? '' : Number(plain(r.minutes, 2)), Number(plain(r.waste * 100, 2)), r.price === null ? '' : cash(r.price), cash(r.postage),
           l ? byId.get(l.itemId)?.name ?? '' : '', l ? Number(plain(l.amount, 6)) : '', l ? unitName(l.unit) : '', r.note]))]);
     case 'purchases': {
       const lines = Map.groupBy(db.all('SELECT * FROM purchase_lines WHERE shop_id = ? ORDER BY pos', shopId), (l) => l.purchase_id as number);
@@ -89,8 +89,8 @@ export function yearCsv(db: Db, shopId: number, year: number, today: string): st
   ]);
 }
 
-/** Everything we hold for the shop, as plain readable JSON. */
-export function exportAll(db: Db, shopId: number, email: string | null) {
+/** Everything held for the shop, as plain readable JSON. */
+export function exportAll(db: Db, shopId: number) {
   const { currency, name, units, hourly, auto_make, records_start } = db.get('SELECT * FROM shops WHERE id = ?', shopId)!;
   const loaded = load(db, shopId);
   const items = itemsOut(db, shopId, loaded.result);
@@ -99,7 +99,7 @@ export function exportAll(db: Db, shopId: number, email: string | null) {
   const table = (t: string) => db.all(`SELECT * FROM ${t} WHERE shop_id = ?`, shopId).map(({ shop_id: _, ...r }) => r);
   return {
     about: 'Everything Benchtally holds for this shop. Money is in millionths of the currency unit. Quantities are in millionths of a gram, millilitre, metre or piece.',
-    exported: new Date().toISOString(), account: email, shop: { name, currency, units, hourly, autoMake: auto_make === 1, recordsStart: records_start },
+    exported: new Date().toISOString(), shop: { name, currency, units, hourly, autoMake: auto_make === 1, recordsStart: records_start },
     items, recipes: recipesOut(db, shopId),
     sales: db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).map((s) => saleOut(s, lines.get(s.id) ?? [], loaded, byId)),
     purchases: table('purchases').filter((r) => !r.deleted), purchaseLines: table('purchase_lines'), batches: table('batches').filter((r) => !r.deleted).map((b) => ({ ...b, uses: JSON.parse(b.uses) })),
