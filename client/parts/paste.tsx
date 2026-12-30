@@ -44,7 +44,7 @@ export function PasteBox({ start = '', error, onText, label = 'Paste cells from 
       <div className="field">
         <label htmlFor={id}>{label}</label>
         <textarea id={id} value={text} spellCheck={false} onChange={(e) => { setText(e.target.value); setProblem(''); }} aria-describedby={`${id}-h ${id}-e`} {...(problem ? { 'aria-invalid': true } : {})} style={{ fontFamily: 'var(--num)', fontSize: 16, whiteSpace: 'pre', overflowX: 'auto' }} />
-        <div className="hint" id={`${id}-h`}>Select the cells in Excel, Numbers or Google Sheets, copy, and paste. Or choose a CSV or Excel file. It is opened on your device.</div>
+        <div className="hint" id={`${id}-h`}>Select the cells in Excel, Numbers or Google Sheets, copy, and paste. Or choose a CSV or Excel file. The file is opened on your device, not uploaded.</div>
         <div className="err" id={`${id}-e`} role="alert">{problem}</div>
       </div>
       <div className="row">

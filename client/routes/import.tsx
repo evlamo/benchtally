@@ -146,7 +146,7 @@ function Check({ grid, unpacked, saved, change, onDone }: { grid: Grid; unpacked
 
   return (
     <Page title="Check what was read" record={false}>
-      <div className="between"><p className="measure" role="status">{draft.recipes.length ? <><span className="strong">Found {count(live.length, 'recipe')} and {count(kept.length, 'material')}.</span> {open.length ? `${plural(open.length)} to answer.` : 'Nothing left to answer.'} Nothing is saved yet.</> : 'No recipes were found yet.'}</p><button type="button" className="link" onClick={startOver}>Start over</button></div>
+      <div className="between"><p className="measure" role="status">{draft.recipes.length ? <><span className="strong">Found {count(live.length, 'recipe')} and {count(kept.length, 'material')}.</span> {open.length ? `${plural(open.length)} to answer.` : 'No questions left.'} Nothing is saved yet.</> : 'No recipes were found yet.'}</p><button type="button" className="link" onClick={startOver}>Start over</button></div>
       {draft.why && !draft.questions.some((q) => q.kind === 'list') && <div className="note stack-s" data-testid="why"><p className="measure">{draft.why}</p><p className="measure">If it is laid out in a way we can't read, these are the quick ways in. <Link to="/recipes/new">Type a recipe in instead</Link> or <TemplateLink />, fill it in and paste it here.</p></div>}
       {draft.unread.length > 0 && <ul className="note stack-s" data-testid="unread">{draft.unread.slice(0, 8).map((u) => <li key={`${u.section},${u.col}`}>{u.text} {u.col === null
         ? <button type="button" className="link" onClick={() => seePart(u)}>Show me that part</button>

@@ -26,14 +26,14 @@ export function Start() {
     <>
       <PubHead />
       <main id="main" tabIndex={-1} className="pub stack-l" style={{ maxWidth: 980 }}>
-        <div className="stack-s"><h1>Know what every product really pays you</h1><p className="measure">Paste your recipe spreadsheet, even a messy one. You check everything before it is saved. It all stays in this browser.</p>
+        <div className="stack-s"><h1>Know what every product really pays you</h1><p className="measure">For people who make things in small batches and sell them. Paste your recipe spreadsheet, even a messy one, and check everything before it is saved. It all stays in this browser.</p>
           {mine > 0 && <p><Link to="/bench">Go back to my shop</Link>, with {count(mine, 'recipe')}.</p>}</div>
         <section className="sheet"><PasteBox onText={enter.paste} /></section>
         <SaveError error={enter.save.error} /><Said />
         <ul className="rows sheet flush ways">
           <li><button type="button" className="rowlink" disabled={enter.save.busy} onClick={enter.sample}><span className="name">Look around a sample shop</span><span className="small quiet">Five made-up products, three months of made-up sales</span></button></li>
           <li><button type="button" className="rowlink" disabled={enter.save.busy} onClick={() => enter.to('/recipes/new')}><span className="name">Type one recipe</span><span className="small quiet">If you have no spreadsheet</span></button></li>
-          <li><button type="button" className="rowlink" disabled={enter.save.busy} onClick={() => enter.to('/records')}><span className="name">I only need my year-end number</span><span className="small quiet">Four totals, no recipes</span></button></li>
+          <li><button type="button" className="rowlink" disabled={enter.save.busy} onClick={() => enter.to('/records')}><span className="name">I only need my year-end number</span><span className="small quiet">Cost of goods from four totals, no recipes</span></button></li>
           <li><OpenBackup row /></li>
         </ul>
       </main>

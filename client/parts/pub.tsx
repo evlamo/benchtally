@@ -21,7 +21,7 @@ export function PubHead() {
 export function PubFoot() {
   return (
     <footer className="mat pub-foot no-print"><div>
-      <nav aria-label="More pages"><Link to="/calculator/soap">Soap</Link><Link to="/calculator/candles">Candles</Link><Link to="/calculator/jewelry">Jewelry</Link><Link to="/privacy">Privacy</Link><a href="https://github.com/evlamo/benchtally">Source code</a></nav>
+      <nav aria-label="More pages"><Link to="/calculator/soap">Soap calculator</Link><Link to="/calculator/candles">Candle calculator</Link><Link to="/calculator/jewelry">Jewelry calculator</Link><Link to="/privacy">Privacy</Link><a href="https://github.com/evlamo/benchtally">Source code</a></nav>
       <p className="small" style={{ color: 'var(--mat-text)' }}>Free and open source. For records, not tax advice.</p>
     </div></footer>
   );
