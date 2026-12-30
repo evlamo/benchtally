@@ -52,7 +52,7 @@ function Group({ title, list, total }: { title: string; list: Item[]; total: num
         return (
           <li key={i.id}><Link className="rowlink" to={`/shelf/${i.id}`} style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
             <span className="name">{i.name}</span><span className="right num">{known ? amountText(i.onHand, i.unit) : <span className="small quiet" style={{ fontFamily: 'var(--text)' }}>{i.kind === 'product' ? 'None made yet' : tag}</span>}</span>
-            <span className="small quiet">{i.kind === 'material' ? rateText(i, s.$) : ''}{left ? `${i.price ? ', ' : ''}enough for ${count(left.n, 'batch', 'batches')} of ${left.recipe}` : ''}</span><span className="right small">{known && tag && <span className={`tag ${cls}`}>{tag}</span>}{i.tracked && !below(i) && <span className="num quiet">{known && tag ? ' ' : ''}{s.$(i.value)}</span>}</span>
+            <span className="small quiet">{i.kind === 'material' ? `${i.price ? 'latest price ' : ''}${rateText(i, s.$)}` : ''}{left ? `${i.price ? ', ' : ''}enough for ${count(left.n, 'batch', 'batches')} of ${left.recipe}` : ''}</span><span className="right small">{known && tag && <span className={`tag ${cls}`}>{tag}</span>}{i.tracked && !below(i) && <span className="num quiet">{known && tag ? ' ' : ''}{s.$(i.value)}</span>}</span>
           </Link></li>);
       })}</ul></section>
   );

@@ -58,7 +58,7 @@ Every amount is a whole number.
 
 `mulDiv(a, b, d)` in `shared/money.ts` works out `a * b / d` and rounds halves away from zero. It switches to `BigInt` when the product is too big to be exact.
 
-Unit prices keep their millionths. Money that changes hands is rounded to the cent by `cents()`. In a table that adds up, each line is rounded first, and the total is the sum of the lines. The year-end page shows any cent left over on its own line.
+Unit prices keep their millionths. Money that changes hands is rounded to the cent by `cents()`. In a table that adds up, each line is rounded first, and the total is the sum of the lines. The year-end page adds up exact values and rounds once. It shows any cent left over on its own line, and says so where the products sold or the lines of a file can come to a few cents more or less.
 
 ## The shelf
 
@@ -100,7 +100,7 @@ Browsers keep storage per domain. Host it on a domain where you trust every othe
 | `tests/unit/core.test.ts`, `shop.test.ts` | Worked examples by hand, and the rules of the shop |
 | `tests/unit/backup.test.ts` | A database and an export made by the paid version, opened and compared number by number |
 | `tests/unit/tabs.test.ts` | Two tabs on one database, and which shop a change goes into |
-| `tests/unit/cents.test.ts` | Files, screens and sums agree to the cent |
+| `tests/unit/cents.test.ts` | Files, screens and sums agree to the cent, apart from the rounding described above |
 | `tests/unit/shopify.test.ts` | A file with the columns Shopify publishes |
 | `tests/unit/import.test.ts`, `shapes.test.ts`, `round*.test.ts` | Made-up sheets in many layouts |
 | `tests/e2e` | The built app in Chromium, on a wide and a phone screen, with an accessibility check |

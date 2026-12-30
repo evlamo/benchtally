@@ -26,6 +26,8 @@ test('the shelf: each heading is the sum of its rows, and low stock still shows 
   const sum = rows.reduce((a, t) => a + toCents(t.match(/\$[\d,]+\.\d\d(?!\d| an? )/g)!.at(-1)!), 0);
   await expect(group.locator('.sheet-head')).toContainText('$20.01'); expect(sum).toBe(2001);
   await expect(page.getByTestId('stock-value')).toHaveText('$20.01');
+  // The price beside a name is the latest one, and the worth is at the average paid. It says which.
+  await expect(low).toContainText('latest price $3.33 each');
   await axe(page, 'the shelf with low stock'); await noSideScroll(page, 'the shelf with low stock');
 });
 
@@ -95,4 +97,24 @@ test('a tape of a loss has no minus either', async ({ page }) => {
   await guest(page); await recipes(page, ['Fig candle'], { price: 2 * M });
   await page.goto('/recipes/' + (await call(page, 'GET', '/state')).body.recipes[0].id);
   const last = page.locator('.tape-key tbody tr').last(); await expect(last).toContainText('Lost'); await expect(last).not.toContainText('-$'); await expect(last.locator('.swatch')).toHaveClass(/c-loss/);
+});
+
+test('year-end records say so when the sold products or the files do not add up to the cent', async ({ page }) => {
+  await guest(page);
+  const lines: { itemId: number; label: string; qty: number; price: number }[] = [];
+  for (const name of ['Clasp', 'Hook', 'Ring']) {
+    const id = await priced(page, name, 0.333 * M, 2 * M);
+    const { recipes: all } = (await call(page, 'GET', '/state')).body; const productId = all.find((r: { id: number }) => r.id === id).productId;
+    lines.push({ itemId: productId, label: '', qty: 1, price: 2 * M });
+  }
+  const sell = async (some: typeof lines) => call(page, 'POST', '/sales', { date: await day(page), orderNo: '', channel: '', note: '', postageCharged: 0, postagePaid: 0, discount: 0, refund: 0, feeId: null, fee: null, lines: some });
+  await sell(lines.slice(0, 1));
+  await page.goto('/records');
+  const sold = page.locator('section').filter({ has: page.getByRole('heading', { name: /^Sold in/ }) }).last(); const says = sold.getByText('Added by hand, the lines can be a cent or two off.');
+  await expect(sold).toContainText('$0.33'); await expect(says).toHaveCount(0);
+  await expect(page.getByText('Each line in a file is rounded to the cent, so adding them up yourself can come out a few cents different.')).toBeVisible();
+  await sell(lines.slice(1)); await page.reload();
+  await expect(sold.locator('tbody tr td:last-child')).toHaveText(['$0.33', '$0.33', '$0.33']);
+  await expect(page.getByRole('row', { name: /Used in goods sold/ })).toContainText('$1.00'); await expect(says).toBeVisible();
+  await axe(page, 'year-end records with rounded lines'); await noSideScroll(page, 'year-end records with rounded lines');
 });

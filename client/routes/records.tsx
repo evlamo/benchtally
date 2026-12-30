@@ -36,7 +36,7 @@ export function Records() {
   );
 }
 
-/** A year locked by an early version kept exact lines, so by hand they can come to a cent more or less. Newer years say it in a line of their own. */
+/** Said below a table whose lines do not come to its total by hand: products sold, and years locked by an early version. */
 const roundedNote = (total: number, lines: number[]): string => {
   const cents = (n: number) => Math.sign(n) * Math.round(Math.abs(n) / 10_000);
   return lines.reduce((a, n) => a + cents(n), 0) === cents(total) ? '' : 'Each line is rounded to the cent, and the total comes from the exact amounts. Added by hand, the lines can be a cent or two off.';
@@ -59,6 +59,8 @@ function Year({ d, again }: { d: RecordsOut; again: () => void }) {
   const o = sum.other;
   const other: [string, number][] = [['Used in goods sold', o.sold], ['Thrown away or broken', o.waste], ['Given away', o.gift], ['Count differences', o.countDiff], ['Corrections from late or changed prices', o.late], ['From the totals you typed', o.lumps], ['Rounding each line to the cent', o.rounding ?? 0]];
   const top = roundedNote(sum.cost, [sum.start, sum.purchases, sum.unrecorded, -sum.personal, -sum.end]); const second = roundedNote(o.cost, other.map(([, v]) => v));
+  // Sales without a cost are not in the total, and the table marks them.
+  const sold = d.soldBy.some((r) => r.missing) ? '' : roundedNote(d.soldBy.reduce((a, r) => a + r.cost, 0), d.soldBy.map((r) => r.cost));
   const file = (name: string) => save.run(() => download(`year/${d.year}/${name}.csv`));
   return (
     <>
@@ -86,7 +88,7 @@ function Year({ d, again }: { d: RecordsOut; again: () => void }) {
           {d.soldBy.length > 0 && (
             <section className="sheet flush" aria-labelledby="sold-h"><div className="sheet-head"><h2 id="sold-h">Sold in {d.year}</h2><span className="quiet"><span className="num">{s.$(d.salesTotal)}</span> <span className="small">before postage, discounts and refunds</span></span></div><div className="scroll" tabIndex={0} role="region" aria-label="Products sold"><table><thead><tr><th>Product</th><th className="right desk-only">Sold</th><th className="right">Sales</th><th className="right">Cost</th></tr></thead><tbody>
               {d.soldBy.map((r) => <tr key={r.name}><th scope="row" className="wrap-any">{r.name}<span className="phone-only under small quiet">{r.qty.toLocaleString('en-US')} sold</span></th><td className="right num desk-only">{r.qty.toLocaleString('en-US')}</td><td className="right num">{s.$(r.sales)}</td><td className="right num">{r.missing ? <span className="tag low">{count(r.missing, 'missing', 'missing')}</span> : s.$(r.cost)}</td></tr>)}
-            </tbody></table></div></section>)}
+            </tbody></table></div>{sold && <p className="small quiet" style={{ padding: '12px 16px' }}>{sold}</p>}</section>)}
           <section className="stack-s"><h2>How this is worked out</h2>
             <p className="measure">Materials and finished goods are valued at the average price paid, delivery included. Selling fees, postage you pay, tools, equipment, sales tax, paid staff and your own time are not in this number.</p>
             <p className="measure strong">Records, not tax advice. Give these to whoever does your taxes, and ask them which method suits you.</p></section>
@@ -98,7 +100,7 @@ function Year({ d, again }: { d: RecordsOut; again: () => void }) {
             </ul></section>)}
           <CatchUp d={d} again={again} />
           <section className="sheet stack-s" aria-labelledby="take-h"><h2 id="take-h">Take it to a tax person</h2>
-            <p className="quiet">Print this page, or download the files behind it.</p>
+            <p className="quiet">Print this page, or download the files behind it. Each line in a file is rounded to the cent, so adding them up yourself can come out a few cents different.</p>
             <ul className="ticks">{[['summary', 'Summary'], ['purchases', 'Purchases'], ['stock', 'Stock'], ['sales', 'Sales']].map(([f, name]) => <li key={f}><button type="button" className="link" disabled={save.busy} onClick={() => file(f!)}>{name} for {d.year} (CSV)</button></li>)}</ul></section>
           <section className="sheet stack-s"><h2>{d.locked ? `${d.year} is locked` : `Lock ${d.year}`}</h2><p className="quiet">{d.locked ? 'Nothing dated in this year or before can be added, changed or deleted.' : 'Do this once your return is filed. It stops later changes from moving these numbers.'}</p><div><button type="button" className="btn plain" disabled={save.busy} onClick={() => lock(!d.locked)}>{d.locked ? `Unlock ${d.year}` : `Lock ${d.year}`}</button></div><SaveError error={save.error} /></section>
         </div>

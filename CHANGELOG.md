@@ -23,7 +23,8 @@ The first public version. Benchtally was built as a paid online service. It is n
 
 - Every change says which shop it was made for. A tab left open can't write into the sample, or into a shop that has replaced its own.
 - Replacing or deleting a shop always asks about what is saved at that moment, also from a tab that was opened earlier.
-- Headings, rows and downloaded files agree to the cent.
+- Headings and rows agree to the cent. Year-end records add up exact values, and say so where lines rounded one by one can come to a few cents more or less.
+- The shelf says that the price beside a material is the latest one. What it is worth is at the average paid.
 - Printed year-end records no longer put a heading over the last row of a page.
 - The sale form shows the same figure the saved sale will have.
 - A sheet with a cost column beside each product's amount is no longer read as twice as many products.

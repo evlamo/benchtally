@@ -38,7 +38,7 @@ If you sell food, cosmetics or anything else that needs batch and lot records by
 The web version is at <https://evlamo.github.io/benchtally/>. Use a current Chrome, Edge or Firefox. Safari hasn't been tested yet. Don't use a private window, which forgets everything when it closes.
 
 1. Press **Look around a sample shop**. It holds five made-up products and three months of made-up sales.
-2. Press **Start my own shop** at the top when you have seen enough. The sample never mixes with your own records. Only the tab you opened it in shows it.
+2. Press **Start my own shop** at the top when you have seen enough. The sample never mixes with your own records. Only the tab you opened it in shows it, or a copy of that tab.
 3. Paste your recipe spreadsheet, or press **Type one recipe**. You check everything before it is saved.
 
 The [walk-through](docs/walkthrough.md) goes from there to a finished year.
