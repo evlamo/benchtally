@@ -87,17 +87,18 @@ const CHANGES: Record<string, (x: Made) => [path: string, body?: unknown]> = {
   'POST /imports/sales': () => ['/imports/sales', { orders: [] }],
   'POST /imports/sales/check': () => ['/imports/sales/check', { keys: ['a'] }],
   'POST /imports/:id/undo': (x) => [`/imports/${x.lastImport}/undo`],
-  'POST /shop/delete': () => ['/shop/delete', { name: 'My shop' }],
+  'POST /shop/delete': () => ['/shop/delete', { name: 'My shop', version: 1 }],
 };
 /** These choose a shop instead of changing one, and are tested by name further down. */
 const DOORS = ['POST /shop', 'POST /sample', 'POST /sample/clear'];
 
+const remove = (b: Browser, t: Tab) => t.ask('POST', '/shop/delete', { name: 'My shop', version: ownNow(b.db)!.version });
 /** What the other tab can do to the shop this tab shows. */
 const GONE: Record<string, { does: (b: Browser, other: Tab) => Promise<unknown>; code: string; says: string }> = {
   'replaced it from a backup of the same shop': { does: async (b) => { const { db } = openBackup(b.db.image()); keepShop(db, 1); b.put(db); }, code: 'other_shop', says: 'This shop was replaced in another tab.' },
-  'deleted it': { does: (_, o) => o.ask('POST', '/shop/delete', { name: 'My shop' }), code: 'no_shop', says: 'This shop was deleted in another tab.' },
-  'deleted it and filled a new one': { does: async (_, o) => { await o.ask('POST', '/shop/delete', { name: 'My shop' }); await fill(o); }, code: 'other_shop', says: 'This shop was replaced in another tab.' },
-  'deleted it and opened the sample': { does: async (_, o) => { await o.ask('POST', '/shop/delete', { name: 'My shop' }); await o.ask('POST', '/sample'); }, code: 'no_shop', says: 'This shop was deleted in another tab.' },
+  'deleted it': { does: remove, code: 'no_shop', says: 'This shop was deleted in another tab.' },
+  'deleted it and filled a new one': { does: async (b, o) => { await remove(b, o); await fill(o); }, code: 'other_shop', says: 'This shop was replaced in another tab.' },
+  'deleted it and opened the sample': { does: async (b, o) => { await remove(b, o); await o.ask('POST', '/sample'); }, code: 'no_shop', says: 'This shop was deleted in another tab.' },
 };
 
 describe('every address that changes something', () => {
@@ -149,8 +150,18 @@ describe('every address that changes something', () => {
     await other.ask('POST', '/materials', { name: 'Trying things', unit: 'g' }); await other.ask('POST', `/recipes/${recipes[0]!.id}/price`, { price: c(99) }); await other.ask('PATCH', `/materials/${items.find((i) => i.kind === 'material')!.id}`, { name: 'Changed' });
     expect(JSON.stringify(await mine.state())).toBe(own);
     // Deleting the own shop does not touch the sample either.
-    const sample = (await other.state()).items; await mine.ask('POST', '/shop/delete', { name: 'My shop' }); expect((await other.state()).items).toEqual(sample);
+    const sample = (await other.state()).items; await remove(b, mine); expect((await other.state()).items).toEqual(sample);
     expect(await mine.ask('GET', '/state')).toEqual({ none: true });
+  });
+});
+
+describe('deleting a shop', () => {
+  it('needs the shop to be as it was when the question was asked', async () => {
+    const b = new Browser(); const mine = b.tab(); await fill(mine); const asked = ownNow(b.db)!;
+    await b.tab().ask('POST', '/materials', { name: 'Added since', unit: 'g' }); const before = b.rows();
+    const no = async (body: unknown, status: number, code: string) => { const r = await mine.raw('POST', '/shop/delete', body); expect([r.status, (await r.json()).error.code]).toEqual([status, code]); expect(b.rows()).toBe(before); };
+    await no({ name: 'My shop', version: asked.version }, 409, 'asked'); await no({ name: 'My shop' }, 400, 'input'); await no({ name: 'Other', version: ownNow(b.db)!.version }, 400, 'name');
+    await mine.ask('POST', '/shop/delete', { name: 'My shop', version: ownNow(b.db)!.version }); expect(ownNow(b.db)).toBeNull();
   });
 });
 

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { CURRENCIES, mulDiv, plain, type Currency } from '../../shared/money.ts';
+import type { Own } from '../../backend/restore.ts';
 import type { FeeSet } from '../../shared/types.ts';
 import { api, ApiFail, download, downloadBackup, today } from '../api.ts';
+import { ownShop } from '../desk.ts';
 import { forgetTyping, lastBackup, markBackup } from '../drafts.ts';
 import { OpenBackup } from '../parts/backup.tsx';
 import { Page } from '../parts/shell.tsx';
-import { dayText, Dialog, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, useErrors, useSave, useToast } from '../parts/ui.tsx';
+import { count, dayText, Dialog, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { pct, useShop } from '../store.tsx';
 
 const NAMES: Record<Currency, string> = { USD: 'US dollars', GBP: 'British pounds', EUR: 'Euros', CAD: 'Canadian dollars', AUD: 'Australian dollars', NZD: 'New Zealand dollars' };
@@ -116,14 +118,16 @@ function DeletePart() {
   const s = useShop();
   const go = useNavigate();
   const toast = useToast();
-  const [open, setOpen] = useState(false); const [typed, setTyped] = useState('');
+  // What is saved at the moment of asking. Only that can be deleted.
+  const [own, setOwn] = useState<Own | null>(null); const [typed, setTyped] = useState('');
   const save = useSave();
   if (s.shop.sample) return null;
+  const look = async () => { await api.get('/state'); setOwn(await ownShop()); };
   const remove = (e: React.FormEvent) => {
     e.preventDefault();
-    if (typed.trim() !== s.shop.name) { save.setError(new ApiFail('name', `Type ${s.shop.name} exactly as shown.`, 'name')); return; }
+    if (typed.trim() !== own!.name) { save.setError(new ApiFail('name', `Type ${own!.name} exactly as shown.`, 'name')); return; }
     void save.run(async () => {
-      await api.send('POST', '/shop/delete', { name: typed });
+      try { await api.send('POST', '/shop/delete', { name: typed, version: own!.version }); } catch (e) { if (e instanceof ApiFail && e.code === 'asked') await look(); throw e; }
       forgetTyping(s.shop.mark);
       await go('/start'); await s.refresh();
       toast('Everything in your shop is gone.');
@@ -131,8 +135,9 @@ function DeletePart() {
   };
   return (
     <section className="sheet stack-s" aria-labelledby="del-h"><h2 id="del-h">Delete my shop</h2><p>Erases every recipe, purchase, batch and sale from this browser. It can't be undone.</p>
-      <div><button type="button" className="btn danger" onClick={() => setOpen(true)}>Delete shop</button></div>
-      {open && <Dialog title="Delete everything?" onClose={() => { setOpen(false); save.setError(null); }} foot={<><button type="submit" form="del" className="btn danger" disabled={save.busy}>Delete everything</button><button type="button" className="btn plain" onClick={() => setOpen(false)}>Cancel</button></>}><form id="del" className="stack" onSubmit={remove} noValidate><p>To confirm, type <span className="strong">{s.shop.name}</span></p><TextField label="Shop name" value={typed} onChange={setTyped} autoComplete="off" error={save.error} /></form></Dialog>}
+      <div><button type="button" className="btn danger" disabled={save.busy} onClick={() => save.run(look)}>Delete shop</button></div>
+      {!own && <SaveError error={save.error} />}
+      {own && <Dialog title="Delete everything?" onClose={() => { setOwn(null); save.setError(null); }} foot={<><button type="submit" form="del" className="btn danger" disabled={save.busy}>Delete everything</button><button type="button" className="btn plain" onClick={() => { setOwn(null); save.setError(null); }}>Cancel</button></>}><form id="del" className="stack" onSubmit={remove} noValidate><p>It has {count(own.recipes, 'recipe')} and {count(own.sales, 'sale')}. To confirm, type <span className="strong wrap-any">{own.name}</span></p><TextField label="Shop name" value={typed} onChange={setTyped} autoComplete="off" error={save.error?.field ? save.error : null} />{!save.error?.field && <SaveError error={save.error} />}</form></Dialog>}
     </section>
   );
 }

@@ -26,7 +26,7 @@ export async function guest(page: Page) { await page.goto('/start'); await call(
 export const forget = (page: Page) => page.evaluate(() => new Promise<void>((done, fail) => {
   const open = indexedDB.open('benchtally');
   open.onerror = () => fail(open.error);
-  open.onsuccess = () => { const t = open.result.transaction('shop', 'readwrite'); t.objectStore('shop').clear(); t.oncomplete = () => { open.result.close(); done(); }; };
+  open.onsuccess = () => { const t = open.result.transaction('shop', 'readwrite'); t.objectStore('shop').clear(); t.oncomplete = () => { open.result.close(); sessionStorage.clear(); done(); }; };
 }));
 /** The text of a file the app hands out. */
 export const file = (page: Page, path: string): Promise<{ status: number; text: string }> => page.evaluate(async (p) => { const r = await (window as unknown as { benchtally: { ask: (path: string) => Promise<Response> } }).benchtally.ask(p); return { status: r.status, text: await r.text() }; }, path);

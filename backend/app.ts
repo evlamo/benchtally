@@ -142,7 +142,9 @@ export function createApp(db: Db): Hono {
   });
   api.post('/shop/delete', async (c) => {
     const { shop } = need(c);
-    const { name } = read(z.object({ name: z.string().max(200) }), await body(c));
+    const { name, version } = read(z.object({ name: z.string().max(200), version: z.number().int() }), await body(c));
+    // The maker said yes to deleting what was in it when they were asked.
+    if (version !== shop.version) throw new Oops(409, 'asked', 'Your shop changed just now, so nothing was deleted. Look again.');
     if (name.trim() !== shop.name) throw new Oops(400, 'name', `Type ${shop.name} exactly as shown to delete it.`, 'name');
     db.tx(() => db.run('DELETE FROM shops WHERE id = ?', shop.id));
     db.raw.exec('VACUUM');

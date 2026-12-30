@@ -21,7 +21,9 @@ test('a backup brings a deleted shop back exactly', async ({ page }) => {
   await page.waitForURL('**/start'); expect((await call(page, 'GET', '/state')).body).toEqual({ none: true });
   await open(page, 'mine.db', bytes); await expect(dialog(page)).toContainText('My shop has 2 recipes and 1 sale.'); await axe(page, 'open a backup');
   await dialog(page).getByRole('button', { name: 'Open' }).click(); await page.waitForURL('**/bench');
-  expect((await call(page, 'GET', '/state')).body).toEqual(before);
+  // Everything is as it was, except the mark: a tab that still shows the shop from before must not write into this one.
+  const after = (await call(page, 'GET', '/state')).body;
+  expect(after).toEqual({ ...before, shop: { ...before.shop, mark: after.shop.mark } }); expect(after.shop.mark).not.toBe(before.shop.mark);
 });
 
 test('a file from the old paid version opens, and its waiting sale can be settled', async ({ page }) => {
@@ -38,14 +40,14 @@ test('a file from the old paid version opens, and its waiting sale can be settle
 test('opening a backup never replaces a shop without asking, and a bad file changes nothing', async ({ page }) => {
   await guest(page); await recipes(page, ['Fig candle']); await page.goto('/settings');
   await open(page, 'notes.db', Buffer.from('hello')); await expect(page.getByRole('alert').filter({ hasText: 'Nothing was changed.' })).toContainText("That file isn't a Benchtally backup, or it is damaged. Nothing was changed.");
-  await open(page, 'everything.json', readFileSync('tests/fixtures/old-paid-version.json')); await expect(dialog(page)).toContainText('It takes the place of the shop you have now.');
+  await open(page, 'everything.json', readFileSync('tests/fixtures/old-paid-version.json')); await expect(dialog(page)).toContainText('It takes the place of My shop, with 1 recipe and 0 sales.');
   await dialog(page).getByRole('button', { name: 'Cancel' }).click(); expect(await names(page)).toEqual(['Fig candle']);
   await open(page, 'everything.json', readFileSync('tests/fixtures/old-paid-version.json')); await dialog(page).getByRole('button', { name: 'Replace my shop' }).click(); await page.waitForURL('**/bench');
   expect(await names(page)).toHaveLength(5);
 });
 
 test('two tabs never undo each other', async ({ page, context }) => {
-  await guest(page); await recipes(page, ['Fig candle']); const other = await context.newPage(); await other.goto('/bench');
+  await guest(page); await recipes(page, ['Fig candle']); const other = await context.newPage(); await other.goto('/bench'); await expect(other.locator('main').getByText('Fig candle').first()).toBeVisible();
   const add = (p: Page, name: string) => call(p, 'POST', '/materials', { name, unit: 'each' });
   await Promise.all([...Array.from({ length: 5 }, (_, i) => add(page, `Left ${i}`)), ...Array.from({ length: 5 }, (_, i) => add(other, `Right ${i}`))]);
   for (const p of [page, other]) expect((await call(p, 'GET', '/state')).body.items.filter((i: { name: string }) => /^(Left|Right)/.test(i.name))).toHaveLength(10);
