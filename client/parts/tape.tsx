@@ -22,6 +22,9 @@ export function tapeMath(d: TapeData) {
   return { spent, price, kept, scale: Math.max(price, spent, 1) };
 }
 
+/** Costs, your time included, come to more than the price. */
+export const isLoss = (d: TapeData) => d.price !== null && !d.part && tapeMath(d).kept < 0;
+
 const share = (n: number, of: number): string => (of > 0 ? `${Math.round((n / of) * 100)}%` : '');
 
 /** The measuring tape. Each mark is part of a dollar, from nothing to the selling price. */
@@ -59,7 +62,10 @@ export function Tape({ data, pull = false, onAddTime, onAddPrice, tight = false 
     const x = (value / top) * width;
     ticks.push({ x, h: main ? 14 : half ? 10 : 6, label: main && x < width - 14 ? plain(Math.round(value * M), 2) : null });
   }
-  const loss = data.price !== null && kept < 0 && !data.part;
+  const loss = isLoss(data);
+  // The marker of the price stands on the ruler, so a number under it gives way. The price is written beside it.
+  const flag = loss ? (price / scale) * width : null;
+  const hidden = (t: { x: number; label: string | null }) => { if (flag === null || t.label === null) return false; const w = t.label.length * 9 + 4; const from = t.x === 0 ? 0 : t.x - w / 2; return from < flag + 3 && from + w > flag; };
   // How much of what is kept will go to time nobody has entered yet. The figure stands clear of it, or on it when there is no room beside it.
   const left = Math.max(0, kept) / scale; const wide = (n: number) => m(n).length * 8.5 + 8;
   const beside = !data.part && (left - 0.22) * width > wide(kept);
@@ -84,7 +90,7 @@ export function Tape({ data, pull = false, onAddTime, onAddPrice, tight = false 
           </ul>
           <svg className="tape-ticks" width={width} height={42} aria-hidden="true">
             {ticks.map((t) => <line key={t.x} x1={t.x} x2={t.x} y1={42} y2={42 - t.h} stroke="#13211D" strokeWidth={t.h > 10 ? 1.6 : 1} />)}
-            {ticks.map((t) => (t.label !== null ? <text key={`t${t.x}`} x={t.x === 0 ? 3 : t.x} y={22} textAnchor={t.x === 0 ? 'start' : 'middle'}>{t.label}</text> : null))}
+            {ticks.map((t) => (t.label !== null && !hidden(t) ? <text key={`t${t.x}`} x={t.x === 0 ? 3 : t.x} y={22} textAnchor={t.x === 0 ? 'start' : 'middle'}>{t.label}</text> : null))}
           </svg>
           {loss && <div className="tape-flag" aria-hidden="true" style={{ left: `${(price / scale) * 100}%` }} />}
         </div>
@@ -119,10 +125,9 @@ export function Tape({ data, pull = false, onAddTime, onAddPrice, tight = false 
   );
 }
 
-/** Eight pixels of the same thing for lists. Every row shares one scale so they can be compared. */
-/** Says what the colors of the small bars mean. */
-export const BarKey = () => (
-  <p className="small quiet barkey"><span>The price of one:</span>{[['materials', 'materials'], ['fees', 'fees and postage'], ['time', 'your time'], ['kept', 'kept']].map(([id, name]) => <span key={id}><i className={`c-${id}`} aria-hidden="true" />{name}</span>)}</p>
+/** Says what the colors of the small bars mean. The stripes only when a bar has them. */
+export const BarKey = ({ loss }: { loss: boolean }) => (
+  <p className="small quiet barkey" data-testid="bar-key"><span>Where each price goes:</span>{[['materials', 'materials'], ['fees', 'fees and postage'], ['time', 'your time'], ['kept', 'kept'], ...(loss ? [['loss', 'costs above the price']] : [])].map(([id, name]) => <span key={id}><i className={`c-${id}`} aria-hidden="true" />{name}</span>)}</p>
 );
 
 /** One bar as long as the number beside it. Nothing earned is no bar. */
@@ -130,15 +135,15 @@ export const Bar = ({ value, max }: { value: number; max: number }) => (
   <div className="minitape" aria-hidden="true"><i className="c-kept" style={{ left: 0, width: `${(Math.max(0, value) / Math.max(max, 1)) * 100}%` }} /></div>
 );
 
-export function MiniTape({ data, max }: { data: TapeData; max: number }) {
-  const { price, spent, kept } = tapeMath(data);
-  const top = Math.max(max, 1);
+/** Eight pixels of the tape for lists. Each bar is one whole price, so it shows how that price is split and not which product is dearer. */
+export function MiniTape({ data }: { data: TapeData }) {
+  const { price, spent, kept, scale: top } = tapeMath(data);
   const parts: [string, number][] = [['materials', data.materials], ['fees', data.fees], ['time', data.time ?? 0], ['kept', data.part ? 0 : Math.max(0, kept)]];
   let at = 0;
   return (
     <div className="minitape" aria-hidden="true">
       {parts.map(([id, n]) => { const left = at; at += Math.max(0, n); return <i key={id} className={`c-${id}`} style={{ left: `${(left / top) * 100}%`, width: `${(Math.max(0, n) / top) * 100}%` }} />; })}
-      {data.price !== null && spent > price && !data.part && <i className="c-loss" style={{ left: `${(price / top) * 100}%`, width: `${((spent - price) / top) * 100}%` }} />}
+      {isLoss(data) && <i className="c-loss" style={{ left: `${(price / top) * 100}%`, width: `${((spent - price) / top) * 100}%` }} />}
     </div>
   );
 }

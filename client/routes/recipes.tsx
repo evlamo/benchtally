@@ -8,7 +8,7 @@ import { api, ApiFail, today } from '../api.ts';
 import { blankLine, changedIn, dropDraft, findDraft, formOf, keepDraft, openDrafts, textOf, type Form, type LineEdit, type Slot } from '../drafts.ts';
 import { Page } from '../parts/shell.tsx';
 import { useRecord } from '../parts/record.tsx';
-import { BarKey, MiniTape, Tape, tapeMath } from '../parts/tape.tsx';
+import { BarKey, isLoss, MiniTape, Tape } from '../parts/tape.tsx';
 import { Cross, count, Dialog, Empty, inField, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { batchSteps, below, eachText, keptWord, paySteps, perHourText, rateText, useShop, type View, viewRecipe } from '../store.tsx';
 
@@ -20,7 +20,6 @@ export function Recipes() {
   views.sort((a, b) => sort === 'name' ? a.recipe.name.localeCompare(b.recipe.name) : sort === 'cost' ? b.costing.each - a.costing.each : (b.pay?.perHour ?? -Infinity) - (a.pay?.perHour ?? -Infinity) || a.recipe.name.localeCompare(b.recipe.name));
   const actions = <><Link className="btn plain" to="/import">Import a spreadsheet</Link><Link className="btn plain" to="/recipes/new">Add a recipe</Link></>;
   if (!s.recipes.length) return <Page title="Recipes" record={false}><Unfinished /><Empty action={<div className="row"><Link className="btn yellow" to="/import">Paste my spreadsheet</Link><Link className="btn plain" to="/recipes/new">Type one recipe</Link></div>}>No recipes yet. A recipe is one product, what goes in it, and how many a batch makes.</Empty></Page>;
-  const max = Math.max(...views.map((v) => { const m = tapeMath(v.tape); return Math.max(m.price, m.spent); }), 1);
   return (
     <Page title="Recipes" actions={actions}>
       <Unfinished />
@@ -31,12 +30,13 @@ export function Recipes() {
         </div>
         <Link className="link" to="/recipes/prices">Check all prices</Link>
       </div>
+      {views.some((v) => v.recipe.price !== null) && <BarKey loss={views.some((v) => isLoss(v.tape))} />}
       <div className="sheet flush">
         <ul className="rows" data-testid="recipe-list">
           {views.map((v) => (
             <li key={v.recipe.id}><Link className="rowlink" to={`/recipes/${v.recipe.id}`}>
               <span className="between"><span className="name">{v.recipe.name}</span>{v.problems.length > 0 && <span className="tag low">{v.problems[0]}</span>}</span>
-              <MiniTape data={v.tape} max={max} />
+              {v.recipe.price !== null && <MiniTape data={v.tape} />}
               <span className="recline small">
                 <span className="quiet">Materials <span className="num strong" style={{ color: 'var(--ink)' }}>{v.costing.complete ? s.$(v.costing.each, true) : 'not finished'}</span>{v.recipe.price !== null && <>, sells for <span className="num strong" style={{ color: 'var(--ink)' }}>{s.$(v.recipe.price)}</span></>}</span>
                 <span className={`num strong${v.pay?.perHour != null && v.pay.perHour < 0 ? ' loss' : ''}`}>{v.pay?.perHour != null ? perHourText(v.pay.perHour, s.shop.currency) : ''}</span>
@@ -45,7 +45,6 @@ export function Recipes() {
         </ul>
         {!views.length && <p style={{ padding: 16 }}>No recipe has "{q}" in its name.</p>}
       </div>
-      <BarKey />
     </Page>
   );
 }

@@ -1,11 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { axe, call, day, dialog, guest, noSideScroll, recipes, record } from './help.ts';
+import { axe, call, day, dialog, guest, noSideScroll, recipes, record, sheet } from './help.ts';
 
 // What a figure on the screen says: sums that agree with their rows, a loss in words, a bar as long as its number, a unit that can be read.
 
 const M = 1_000_000;
 const toCents = (text: string) => Math.round(Number(text.replace(/[$,]/g, '')) * 100);
-const priced = async (page: Page, name: string, cost: number, price: number, minutes: number | null = null) => {
+const priced = async (page: Page, name: string, cost: number, price: number | null, minutes: number | null = null) => {
   const item = (await call(page, 'POST', '/materials', { name: `Blank for ${name}`, unit: 'each' })).body.id;
   await call(page, 'POST', '/purchases', { date: await day(page, 1), supplier: '', delivery: 0, note: '', lines: [{ itemId: item, packs: M, size: 10 * M, unit: 'each', cost: cost * 10 }] });
   return (await call(page, 'POST', '/recipes', { name, makes: 1, minutes, price, waste: 0, postage: 0, feeId: null, note: '', lines: [{ itemId: item, amount: M, unit: 'each' }] })).body.id as number;
@@ -62,8 +62,49 @@ test('on the Bench a bar is as long as the pay per hour beside it', async ({ pag
   await expect(row('Cheap pin')).toContainText('$40.00'); await expect(row('Dear bowl')).toContainText('$20.00'); await expect(row('Sad cup')).toContainText('-$10.00');
   const share = (name: string) => row(name).locator('.minitape').evaluate((bar) => [...bar.children].reduce((a, i) => a + i.getBoundingClientRect().width, 0) / bar.getBoundingClientRect().width);
   expect(await share('Cheap pin')).toBeCloseTo(1, 1); expect(await share('Dear bowl')).toBeCloseTo(0.5, 1); expect(await share('Sad cup')).toBe(0);
-  // The recipe list still splits the price, and says so.
-  await page.goto('/recipes'); await expect(page.getByText('The price of one:')).toBeVisible();
+  await expect(row('Cheap pin')).toContainText('$40.00 an hour');
+});
+
+test('in the recipe list every bar is one whole price, the key comes first, and it explains the stripes of a loss', async ({ page }) => {
+  await guest(page);
+  await priced(page, 'Dear bowl', 60 * M, 80 * M, 60 * M); await priced(page, 'Cheap pin', M, 11 * M, 15 * M);
+  await page.goto('/recipes');
+  const list = page.getByTestId('recipe-list'); const key = page.getByTestId('bar-key'); await expect(key).toContainText('Where each price goes');
+  expect((await key.boundingBox())!.y).toBeLessThan((await list.boundingBox())!.y); await expect(key).not.toContainText('above the price');
+  // The bars of a dear and a cheap product are equally long, so no length argues with the order of the list.
+  const parts = (name: string) => list.getByRole('listitem').filter({ hasText: name }).locator('.minitape').evaluate((bar) => { const all = bar.getBoundingClientRect(); return Object.fromEntries([...bar.children].map((i) => { const r = i.getBoundingClientRect(); return [i.className, [(r.left - all.left) / all.width, r.width / all.width]]; })); });
+  const near = async (name: string, id: string, from: number, size: number) => { const [a, b] = (await parts(name))[id]!; expect(a, `${name} ${id} starts`).toBeCloseTo(from, 1); expect(b, `${name} ${id} is`).toBeCloseTo(size, 1); };
+  await near('Dear bowl', 'c-materials', 0, 0.75); await near('Cheap pin', 'c-materials', 0, 1 / 11);
+  for (const name of ['Dear bowl', 'Cheap pin']) expect(Object.values(await parts(name)).reduce((a, [, w]) => a + w!, 0), name).toBeCloseTo(1, 1);
+  // 9 of cost and no minutes, sold at 4: the stripes start where the price ends.
+  await priced(page, 'Sad cup', 9 * M, 4 * M); await page.goto('/recipes');
+  await expect(key).toContainText('costs above the price'); await near('Sad cup', 'c-loss', 4 / 9, 5 / 9);
+  await axe(page, 'the recipe list with a loss'); await noSideScroll(page, 'the recipe list with a loss');
+});
+
+test('a product without a price has no bar to misread, on the Bench or in the recipe list', async ({ page }) => {
+  await guest(page); await priced(page, 'New mug', 5 * M, null, 30 * M); await priced(page, 'Old mug', 5 * M, 20 * M, 30 * M);
+  await page.goto('/bench'); const row = page.locator('.payrow').filter({ hasText: 'New mug' }); await expect(row).toContainText('Add a selling price'); await expect(row.locator('.minitape')).toHaveCount(0);
+  await page.goto('/recipes'); const line = page.getByTestId('recipe-list').getByRole('listitem').filter({ hasText: 'New mug' }); await expect(line).toBeVisible(); await expect(line.locator('.minitape')).toHaveCount(0);
+});
+
+test('on the ruler of a loss the marker of the price covers no number', async ({ page }) => {
+  await guest(page); const id = await priced(page, 'Balm', 0.44 * M, M, 3 * M);
+  for (const price of [1, 1.02, 0.98, 1.25, 0.76]) {
+    await call(page, 'POST', `/recipes/${id}/price`, { price: Math.round(price * M) }); await page.goto(`/recipes/${id}`);
+    const flag = page.locator('.tape-flag').first(); await expect(flag).toBeAttached();
+    const hit = await page.locator('.tape').first().evaluate((tape) => { const f = tape.querySelector('.tape-flag')!.getBoundingClientRect(); return [...tape.querySelectorAll('text')].filter((t) => { const r = t.getBoundingClientRect(); return r.right > f.left && r.left < f.left + 3; }).map((t) => t.textContent); });
+    expect(hit, `at ${price}`).toEqual([]);
+  }
+});
+
+test('nothing shows between the bar that saves and the edge under it', async ({ page }) => {
+  await guest(page); await page.goto('/import');
+  await page.getByLabel('Paste cells').fill(sheet('2-candle-long.csv')); await page.getByRole('button', { name: 'Read my sheet' }).click(); await page.getByTestId('found').waitFor();
+  const gap = await page.evaluate(() => { const bar = document.querySelector('.savebar')!.getBoundingClientRect(); const tabs = document.querySelector('.bottom')!.getBoundingClientRect(); return (tabs.height ? tabs.top : innerHeight) - bar.bottom; });
+  expect(gap).toBeLessThanOrEqual(0.5);
+  const save = page.locator('.savebar button').last(); const b = (await save.boundingBox())!;
+  expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('.savebar button'), [b.x + b.width / 2, b.y + b.height - 2])).toBe(true);
 });
 
 test('in an import, what a column means and its unit can be read in full', async ({ page }) => {
