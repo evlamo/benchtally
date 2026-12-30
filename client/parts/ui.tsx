@@ -254,9 +254,9 @@ export function EarlyNote({ early }: { early: ApiFail }) {
   const ref = useRef<HTMLDivElement>(null); const id = useId(); const day = dayText(early.field!);
   useLayoutEffect(() => { ref.current!.scrollIntoView({ block: 'nearest' }); ref.current!.focus({ preventScroll: true }); }, [early]);
   return (
-    <div className="note stack-s" ref={ref} role="group" tabIndex={-1} aria-labelledby={`${id}-h`} aria-describedby={`${id}-p`} data-testid="early">
+    <div className="note stack-s early" ref={ref} role="group" tabIndex={-1} aria-labelledby={`${id}-h`} aria-describedby={`${id}-p`} data-testid="early">
       <p className="strong" id={`${id}-h`}>{early.message}</p>
-      <p id={`${id}-p`}>This goes back to {day}. Starting stock counts from the first day of your records, so the cost would be worked out as if that stock was not there. A yes moves the first day, and your starting stock with it, to {day}.</p>
+      <p id={`${id}-p`}>This goes back to {day}. Starting stock counts from the first day of your records, so without an earlier start the cost would be worked out as if that stock was not there. Starting earlier moves the first day, and your starting stock with it, to {day}.</p>
     </div>
   );
 }

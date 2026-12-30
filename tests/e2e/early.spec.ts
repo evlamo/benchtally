@@ -36,6 +36,9 @@ test('a sales file with older rows asks once, and a no saves nothing', async ({ 
   const { before, asks } = await shop(page); await page.goto('/sales/import');
   await put(page.getByRole('textbox'), `Date\tProduct\tPrice\n${before}\tFig candle\t18.00\n${await day(page)}\tFig candle\t18.00`); await page.getByRole('button', { name: 'Read my sales' }).click();
   await page.getByRole('button', { name: 'Save 2 orders' }).click(); await expect(asked(page)).toContainText(asks); expect((await state(page)).counts.sales).toBe(0);
+  // The bar with the button stays in view, so the question has to stand above it, not behind it.
+  const under = () => page.evaluate(() => document.querySelector('[data-testid=early]')!.getBoundingClientRect().bottom - document.querySelector('.savebar')!.getBoundingClientRect().top);
+  await expect.poll(under).toBeLessThanOrEqual(0);
   await axe(page, 'an early file'); await noSideScroll(page, 'an early file');
   await page.getByRole('button', { name: 'Start earlier and save 2 orders' }).click(); await expect(page.getByRole('link', { name: 'See my sales' })).toBeVisible();
   const s = await state(page); expect(s.counts.sales).toBe(2); expect(s.shop.recordsStart).toBe(before);

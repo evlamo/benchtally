@@ -83,6 +83,8 @@ test('BTT11, BTXT18: locking an unfinished year asks, and unlocking names every 
   await guest(page); const y = await lastYear(page); await ok(page, 'PATCH', '/shop', { recordsStart: `${y - 1}-01-01` });
   for (const at of [y - 1, y]) { await ok(page, 'POST', '/sales', { date: `${at}-05-01`, channel: '', orderNo: '', feeId: null, fee: null, postageCharged: 0, postagePaid: 0, discount: 0, refund: 0, note: '', lines: [{ itemId: null, label: 'Tin', qty: 1, price: 5 * M }] }); }
   await page.goto(`/records?year=${y}`); const lock = page.getByRole('button', { name: `Lock ${y}` });
+  // The sale has no recipe, so its line for the year says what is missing.
+  await expect(page.getByRole('row', { name: /Tin/ })).toContainText('Cost missing');
   await lock.click(); await expect(dialog(page)).toContainText(`${y} is not finished:`); await axe(page, 'lock an unfinished year'); await noSideScroll(page, 'lock');
   await dialog(page).getByRole('button', { name: 'Not yet' }).click(); expect((await call(page, 'GET', `/records/${y}`)).body.locked).toBeNull();
   await ok(page, 'POST', `/records/${y - 1}/lock`); await page.reload(); await lock.click(); await dialog(page).getByRole('button', { name: 'Lock it anyway' }).click(); await expect(page.getByRole('heading', { name: `${y} is locked` })).toBeVisible();
