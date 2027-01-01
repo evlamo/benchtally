@@ -39,7 +39,7 @@ On a phone, History, Year-end records and Settings are under **Menu**.
 | **Counted the shelf** | Sets one item to what you found. Use **Count the shelf** to do many at once. |
 | **Threw away or took home** | Thrown away, given away, or kept for yourself. Each has its own line in the year. |
 
-An entry with an earlier date changes what came after it. When that moves numbers you have already seen, Benchtally says so before it saves.
+An entry with an earlier date changes what came after it. When that moves numbers you have already seen, Benchtally says so before it saves. A file of sales asks when it changes the cost of past sales, or the cost of goods an earlier year already had.
 
 An entry from before the day your records start would leave your starting stock out of its cost. So Benchtally asks whether to start your records earlier, and saves nothing until you answer. A file of sales asks once, for its oldest row. The day never moves into a locked year.
 
@@ -99,7 +99,7 @@ You say which column is which. Include a date, product and either price each or 
 | Selling fee | The fee set you choose is used |
 | Canceled or status | No cancellation is detected |
 
-Remove buyer details first. Recognized buyer columns are skipped. **Name** is ignored outside Shopify's order layout. If a column headed like an order number, such as **Order_ID**, **Invoice** or **Receipt**, is not used and a value repeats, the page asks before saving. It goes by the heading. If yours is called something else, pick it yourself. Pick the right order column, or rename it **Order number** and read the file again. Confirm separate orders only if each row really is one. Import one shop at a time. Name both places if order numbers overlap. Repeating the same import in the same shop skips orders already here.
+Remove buyer details first. Recognized buyer columns are skipped. **Name** is ignored outside Shopify's order layout. If a column headed like an order number, such as **Order_ID**, **Invoice** or **Receipt**, is not used and a value repeats, the page asks before saving. It goes by the heading. If yours is called something else, pick it yourself. Pick the right order column, or rename it **Order number** and read the file again. Confirm separate orders only if each row really is one. Import one shop at a time. Name both places if order numbers overlap. Repeating the same import in the same shop, with the same columns, skips orders already here. To read a file another way, undo its import first. If you change only the order number column, the page warns when its sales look already saved.
 
 - One bad row leaves out the entire order. Without an order number each row stands alone. Quantity must be a whole number from 1 to 100,000.
 - A file can write every discount with a minus, as Square does. If no sale in the file has one without, each is read as money off and the page says so. Selling fees work the same way when every sale has one. With mixed signs, the orders with a minus are left out.

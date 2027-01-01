@@ -17,11 +17,18 @@ export const SALE_ROLES: { role: SaleRole; name: string; needed: boolean; hint: 
 ];
 export type SaleColumns = Partial<Record<SaleRole, number>>;
 
-const PRIVATE = /e-?mail|buyer|customer|\bclient\b|purchaser|sold to|\bcontact\b|\btown\b|\bcounty\b|\btel\b|\bmobile\b|phone|address|street|\bcity\b|\bzip\b|postcode|postal|province|\bstate\b|country|company|billing|ship(ping)? (name|address|company|method|zip|city|province|country|phone|street)|full name|first name|last name|user ?name|recipient|ship to|card (type|number|last)|\bnote|gift message|\bip\b|vendor|token/i;
+const PRIVATE = /e-?mail|buyer|customer|\bclient\b|purchaser|sold to|\bcontact\b|\btown\b|\bcounty\b|\btel\b|\bmobile\b|phone|address|street|\bcity\b|\bzip\b|postcode|postal|province|\bstate\b|country|company|billing|ship(ping)? (name|address|company|method|zip|city|province|country|phone|street)|full name|first name|last name|user ?name|recipient|ship to\b|card (type|number|last)|\bnote|gift message|\bip\b|vendor|token/i;
 /** "order_number", "Order-ID" and "orderNumber" are the same words with other marks between them. */
 const words = (heading: string): string => heading.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[\s_./:-]+/g, ' ').trim();
+/** What shipping cost, and how an order stands, are about the sale: "Ship_Total", "Shipping-Method-Cost", "order_state". */
+const ABOUT_SALE = /^(?:ship|shipping|postage|delivery)\b.*\b(?:costs?|price|amount|total|charged?|fees?|paid)$|^(?:order|sale|payment|transaction|financial|fulfil+ment|refund) (?:state|status)$/i;
+/** With marks between its words a heading is only taken for the buyer's when it doesn't name an amount or a status. */
+const AMOUNT = /\b(?:costs?|price|amount|total|charged?|fees?|paid|tax|discount|refund(?:ed)?|qty|quantity|status)\b/i;
 /** Columns about the buyer. They are never offered, sent or saved. */
-export const isPrivate = (heading: string): boolean => PRIVATE.test(heading) || PRIVATE.test(words(heading));
+export const isPrivate = (heading: string): boolean => {
+  const plain = words(heading);
+  return !ABOUT_SALE.test(plain) && (PRIVATE.test(heading) || (PRIVATE.test(plain) && !AMOUNT.test(plain)));
+};
 
 const RULES: Record<SaleRole, RegExp[]> = {
   date: [/^(sale|order) date$/i, /^date$/i, /created at|date (sold|paid|ordered)|sold on/i, /\bdate\b|paid at|^day$|datum/i],
@@ -35,7 +42,7 @@ const RULES: Record<SaleRole, RegExp[]> = {
   // Shopify's "Checkout fees" are extra charges the buyer paid, not what selling cost.
   fee: [/^(?!checkout\b).*\bfees?\b/i],
   refund: [/^refunded amount$/i, /^refund(s|ed)?( amount)?$/i],
-  canceled: [/cancel/i, /^(order |financial )?status$/i],
+  canceled: [/cancel/i, /^(order |financial )?status$/i, /^(order|sale|payment|financial)[ _-](state|status)$/i],
 };
 
 /** Shopify calls its order number "Name". Anywhere else a column called that holds a person or a product. */
@@ -61,6 +68,9 @@ export function nameAsOrder(heading: string[], cols: SaleColumns): number | null
 /** Other ways to head the number of an order. A word such as Sale or Purchase needs Number or ID after it: alone it is often an amount. */
 const ORDER_LIKE = /^(?:(?:(?:web|shop|store|etsy|shopify|square|ebay|amazon|external|original) )?(?:orders?|invoices?|receipts?|tickets?|cart|basket|checkout|booking|confirmation|po)(?: ?(?:id|no|nr|num|numbers?|#|code|key|ref|reference|name))*|(?:sales?|purchase|transaction)(?: ?(?:id|no|nr|num|number|#|code|key|ref|reference))+|(?:ref|reference|no|nr|num|number|#|id)(?: ?(?:id|no|nr|num|number|#|code))*)$/i;
 
+/** Words a column such as Invoice or Receipt can hold instead of a number. Repeating them says nothing about orders. */
+const NOT_A_NUMBER = /^(?:yes|no|y|n|true|false|ok|none|null|n\/?a|-+|paid|unpaid|part(?:ly|ially)? paid|sent|not sent|unsent|open|closed|new|done|draft|due|overdue|pending|complete|completed|issued|printed|emailed|e-?mail|paper|digital|shipped|fulfilled|unfulfilled|refunded|cancell?ed|void|voided)$/i;
+
 /** An unused order heading can hide several rows of one order. Never return the cells themselves. */
 export function splitRisk(grid: Grid, cols: SaleColumns): string | undefined {
   return grid[0]?.find((h, i) => {
@@ -71,12 +81,29 @@ export function splitRisk(grid: Grid, cols: SaleColumns): string | undefined {
     if (!known && (!ORDER_LIKE.test(words(h)) || Object.values(cols).includes(i))) return false;
     const seen = new Map<string, string>();
     for (let r = 1; r < grid.length; r++) {
-      const value = grid[r]![i]?.trim(); if (!value || (!known && !/\d/.test(value))) continue;
+      const value = grid[r]![i]?.trim(); if (!value || (!known && NOT_A_NUMBER.test(value))) continue;
       const order = grid[r]![cols.order ?? -1]?.trim() ?? '';
       if (seen.has(value) && (!order || order !== seen.get(value))) return true;
       seen.set(value, order);
     }
     return false;
+  });
+}
+
+/** The columns that could hold the order number, going by the heading. */
+const orderColumns = (heading: string[]): number[] => heading.flatMap((h, i) => (!isPrivate(h) && (/^(name|id|reference)$/i.test(h.trim()) || RULES.order.some((re) => re.test(h.trim())) || ORDER_LIKE.test(words(h))) ? [i] : []));
+
+/**
+ * The orders this file gives when another column, or none, is read as the order number, with the rows each came from.
+ * An earlier import that read it that way saved them under these keys, so the same sales would not be seen as repeats.
+ */
+export function otherWays(grid: Grid, chosen: SaleColumns, order: DateOrder, mark: DecimalMark, addUp: OrderAmount[] = []): { key: string; paid: number; rows: number[] }[] {
+  const cols = safeColumns(grid, chosen);
+  const used = new Set((Object.keys(cols) as SaleRole[]).filter((k) => k !== 'order').map((k) => cols[k]));
+  return [undefined, ...orderColumns(grid[0] ?? [])].filter((i) => i !== cols.order && !used.has(i ?? -1)).flatMap((i) => {
+    const { order: _, ...rest } = cols;
+    const r = readSales(grid, i === undefined ? rest : { ...rest, order: i }, order, mark, addUp);
+    return r.orders.map((o) => ({ key: o.key, paid: o.lines.reduce((a, l) => a + l.qty * l.price, 0) + o.postage - o.discount - o.refund, rows: r.rows.get(o.key) ?? [] }));
   });
 }
 

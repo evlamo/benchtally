@@ -10,6 +10,7 @@ Compared with the published 1.0.0 (0c9a524). Back up before switching. Existing 
 
 - A bad line now leaves out its whole order. Previously a refund row could leave a partial sale, a negative charge could become positive and an oversized refund could be cut down. Review **Left out** and enter missing sales by hand. A file that writes every discount with a minus, as Square does, is read as before, and the page now says so.
 - Summary rows no longer double charges. Use **Show all** to check more than six orders. A plain Name column no longer joins a buyer's orders. With Shopify headings, Name must contain a digit and can still include letters, spaces and punctuation. If a column headed like an order number, such as Order_ID, Invoice or Receipt, is not used and repeats a value, the page asks before saving. It goes by the heading, so check the totals if yours is called something else. Full Shopify refunds can exclude tax when Total and Taxes confirm the amounts.
+- Reading a file again with another order number column warns when its sales look already saved. A file with earlier dates shows what it does to the cost of past sales before you save. Shipping amounts such as Ship Total and a status headed order_state can be picked.
 - Sales keep unit prices below a cent. Pay per hour uses the full batch time. Bench shows the unit and the steps show the calculation.
 - Two shops can use the same order number if you name both places. Check each shop's file separately.
 

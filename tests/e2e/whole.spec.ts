@@ -51,6 +51,35 @@ test('an order column with another heading asks first, and picking it gives the 
   }
 });
 
+test('correcting an earlier split import warns before the same sales count twice', async ({ page }) => {
+  await guest(page);
+  const open = async () => { await page.goto('/sales/import'); await page.getByLabel('Paste your sales').fill('Date,order_number,Item,Qty,Price,Shipping\n2026-02-01,FOX,Fig,1,10,5\n2026-02-01,FOX,Pot,2,10,5\n2026-02-03,BEE,Fig,1,10,5'); await page.getByRole('button', { name: 'Read my sales' }).click(); };
+  const save = page.getByRole('button', { name: /^Save \d+ order/ }); const again = page.getByTestId('again'); const pick = page.getByLabel('Order number (optional)');
+  await open(); await page.getByLabel('Each row is a separate order').check(); await save.click(); await expect(page.getByRole('heading', { name: '3 sales added' })).toBeVisible();
+  await open(); await expect(page.getByTestId('repeats')).toContainText('3 orders are already here'); await expect(again).toHaveCount(0);
+  await pick.selectOption('1'); await expect(again).toContainText('2 orders in this file match'); await expect(save).toBeDisabled(); await noSideScroll(page, 'sales already here');
+  await page.getByLabel('These are different sales').check(); await expect(save).toBeEnabled(); await page.getByLabel('These are different sales').uncheck(); await expect(save).toBeDisabled();
+  await page.getByRole('button', { name: 'Use another file' }).click(); await page.getByRole('button', { name: 'Undo that import' }).click(); await page.getByRole('button', { name: 'Undo the import' }).click(); await expect(page.getByTestId('last-import')).toHaveCount(0);
+  await open(); await pick.selectOption('1'); await expect(save).toBeEnabled(); await expect(again).toHaveCount(0); await expect(page.getByTestId('sales-totals')).toContainText('$50.00');
+  await save.click(); await expect(page.getByRole('heading', { name: '2 sales added' })).toBeVisible();
+  // The other way round: saved with numbers, then read without them.
+  await open(); await expect(page.getByTestId('repeats')).toContainText('2 orders are already here'); await pick.selectOption(''); await expect(again).toContainText('3 orders in this file match'); await expect(save).toBeDisabled();
+});
+
+test('a file with earlier sales says what it does to later ones before it saves', async ({ page }) => {
+  await guest(page); const ok = async (path: string, body: unknown) => { const r = await call(page, 'POST', path, body); expect(r.status, path).toBe(200); return r.body; };
+  const { id: jar } = await ok('/materials', { name: 'Jar', unit: 'each' });
+  await ok('/recipes', { name: 'Fig', makes: 1, waste: 0, minutes: null, price: 10e6, postage: 0, feeId: null, note: '', lines: [{ itemId: jar, amount: 1e6, unit: 'each' }] });
+  const buy = (date: string, cost: number) => ok('/purchases', { date, supplier: '', delivery: 0, note: '', lines: [{ itemId: jar, packs: 1e6, size: 1e6, unit: 'each', cost: cost * 1e6 }] });
+  await buy('2026-01-05', 2); await buy('2026-10-05', 6);
+  const open = async (date: string) => { await page.goto('/sales/import'); await page.getByLabel('Paste your sales').fill(`Date,Item,Price\n${date},Fig,10`); await page.getByRole('button', { name: 'Read my sales' }).click(); };
+  const save = page.getByRole('button', { name: /^Save \d+ order/ }); const done = page.getByRole('heading', { name: '1 sale added' });
+  await open('2026-12-01'); await save.click(); await expect(done).toBeVisible();
+  await open('2026-02-01'); await save.click();
+  await expect(page.locator('main')).toContainText('1 past sale will show a different cost. All sales together go from $4.00 to $8.00.'); await expect(done).toHaveCount(0); await noSideScroll(page, 'earlier sales');
+  await page.getByRole('button', { name: /^Save anyway: 1 order/ }).click(); await expect(done).toBeVisible();
+});
+
 test('a count keeps its day through a locked refusal and a reload', async ({ page }) => {
   await guest(page); await call(page, 'POST', '/materials', { name: 'Wax', unit: 'lb' });
   await call(page, 'POST', '/records/2025/lump', { kind: 'opening', value: 1000000 }); await call(page, 'POST', '/records/2025/lock', {});

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { splitText } from '../../shared/import/grid.ts';
-import { guessColumns, isPrivate, readSales, splitRisk } from '../../shared/import/sales.ts';
+import { guessColumns, isPrivate, otherWays, readSales, splitRisk } from '../../shared/import/sales.ts';
 import { c, maker } from './maker.ts';
 
 function file(heading: string, ...ids: string[]) {
@@ -20,6 +20,27 @@ test.each(['order_number', 'Order_ID', 'Order-ID', 'orderNumber', 'Order Nr.', '
 test.each([['order_number', 'A1', 'A2', 'A3'], ['Invoice', 'paid', 'paid', 'paid'], ['Order status', '1', '1', '1'], ['Order type', 'web 1', 'web 1', 'web 1'], ['Order currency', 'USD', 'USD', 'USD'], ['Sales channel', 'Shop 1', 'Shop 1', 'Shop 1'],
   ['Sales', '10', '10', '10'], ['SKU', 'F1', 'F1', 'F1'], ['Item ID', '7', '7', '7'], ['Listing ID', '7', '7', '7'], ['Code', 'F1', 'F1', 'F1'], ['Color', 'Red 1', 'Red 1', 'Red 1'], ['Order total', '35', '35', '15'], ['Payout ID', '9', '9', '9']])('no question about %s with %s, %s, %s', (heading, ...ids) => {
   const { grid, cols } = file(heading, ...ids); expect(splitRisk(grid, cols)).toBeUndefined();
+});
+
+test.each(['order_number', 'Order_ID', 'Invoice', 'Receipt'])('asks about %s with codes that have no digit', (heading) => {
+  const { grid, cols } = file(heading, 'FOX', 'FOX', 'BEE'); expect(splitRisk(grid, cols)).toBe(heading);
+});
+
+test('shipping amounts and a status stay on offer, whatever marks are between the words', () => {
+  for (const h of ['Ship_Total', 'Ship Total', 'shipTotal', 'Shipping-Method-Cost', 'Shipping method cost', 'shipping_total', 'order_state', 'Order State', 'payment_state']) expect(isPrivate(h), h).toBe(false);
+  for (const h of ['State', 'ship_state', 'Shipping State', 'billing_state', 'ship_to', 'Ship To', 'shipToName', 'Shipping Method', 'shipping_address', 'customer_id', 'client_id']) expect(isPrivate(h), h).toBe(true);
+});
+
+test('a canceled order under order_state is left out', () => {
+  const s = splitText('Date,Order ID,Item,Price,order_state\n2026-03-20,A1,Fig,10,paid\n2026-03-20,A2,Fig,15,canceled'); if (!s.ok) throw Error(s.reason);
+  const r = readSales(s.grid, guessColumns(s.grid[0]!), 'mdy', s.mark); expect(r.orders.map((o) => o.order)).toEqual(['A1']); expect(r.canceled).toEqual(['A2']);
+});
+
+test('the same file read with another order column gives the keys of the earlier import', () => {
+  const { grid, cols, mark } = file('order_number', 'A1', 'A1', 'B2');
+  const split = readSales(grid, cols, 'mdy', mark); const joined = readSales(grid, { ...cols, order: 1 }, 'mdy', mark);
+  expect(otherWays(grid, { ...cols, order: 1 }, 'mdy', mark).map((w) => w.key)).toEqual(split.orders.map((o) => o.key));
+  const back = otherWays(grid, cols, 'mdy', mark); expect(back.map((w) => w.key)).toEqual(joined.orders.map((o) => o.key)); expect(back.map((w) => w.paid)).toEqual([c(35), c(15)]); expect(back[0]!.rows).toEqual([1, 2]);
 });
 
 test('a column used for how many is not a forgotten order number', () => {

@@ -150,6 +150,8 @@ test('F7: a repeated file says so before saving, and the bar names what is still
 
   await open(`${file}\n2026-03-16,3,Fig candle,1,18.00`);
   await expect(save).toHaveText('Save 1 order, 2 left out'); await expect(page.getByTestId('sales-totals')).toContainText('Buyers paid $18.00'); await save.click();
+  // 2026 is over and already had a cost, so adding to it is shown first, as for a sale typed by hand.
+  await expect(page.locator('main')).toContainText('Cost of goods for 2026 goes from'); await expect(save).toHaveText('Save anyway: 1 order, 2 left out'); await save.click();
   await expect(page.getByRole('heading', { name: '1 sale added' }).locator('visible=true')).toBeVisible();
   // One that was deleted can be brought in again.
   const { sales } = (await call(page, 'GET', '/sales')).body; await call(page, 'DELETE', `/entries/sale/${sales[0].id}`);
