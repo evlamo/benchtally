@@ -6,3 +6,4 @@ playwright-report/
 shots/
 *.log
 .DS_Store
+.env*
