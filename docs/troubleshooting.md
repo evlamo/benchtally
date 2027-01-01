@@ -37,6 +37,10 @@ If a layout keeps failing, [open an issue](https://github.com/evlamo/benchtally/
 
 ## A number looks off
 
+**A sale is missing from an import.** Check **Left out** for the order and all its rows. A negative fee or refund can leave out an entire order. Check the original and enter the sale by hand if needed. Do not turn a negative charge into a positive one.
+
+**A locked year looks different after opening a backup.** A missing or inconsistent total is worked out again. Compare with the original .db backup before using it.
+
 **The recipe says one cost and the batch another.** The recipe uses the latest price. The batch used the average price on the shelf that day.
 
 **A material costs more than its amount times its price.** Look at **Waste** on the recipe. It adds to what you weigh, pour or cut.

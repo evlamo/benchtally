@@ -85,7 +85,7 @@ This was tested with many made-up sheets, never with a real maker's own.
 
 ## Importing sales
 
-You say which column is which. Only the date and the product name are needed.
+You say which column is which. Include a date, product and either price each or total for the line. Check the preview against your file.
 
 | Column | If it is missing |
 |---|---|
@@ -94,14 +94,18 @@ You say which column is which. Only the date and the product name are needed.
 | How many | Counts as 1 |
 | Price each, or total for the line | One of the two is needed to know what was paid |
 | Order number | Each row is its own order, and repeats are spotted by date, item, number and price |
-| Where these sold (typed, not a column) | Two orders with the same number count as one |
+| Where these sold (typed, not a column) | Within a file, one number identifies one order |
 | Postage charged, discount, refund | Counts as 0 |
 | Selling fee | The fee set you choose is used |
-| Canceled or status | Nothing is skipped |
+| Canceled or status | No cancellation is detected |
 
-Columns that look like they are about the buyer are never offered or saved. Importing the same file twice adds nothing twice. The same order number from two places is two orders, when both places are named.
+Remove buyer details first. Recognized buyer columns are skipped. **Name** is ignored unless the file has Shopify order headings and numeric order numbers, with or without #. Import one shop at a time. Name both places if order numbers overlap. Repeating the same import in the same shop skips orders already here.
 
-A row with an amount or a number below zero is not saved. It is listed under **Left out** with the reason, and the order it belongs to keeps its amounts. If the row has postage, a discount, a fee or a refund that no saved row of that order has, the list names it. Take a refund off that sale yourself.
+- One bad row leaves out the entire order. Without an order number each row stands alone. Quantity must be a whole number from 1 to 100,000.
+- Negative or unreadable amounts, conflicting dates or totals, and discounts or refunds above the available amount are not saved. Use whole cents for charges, discounts and refunds.
+- A cancellation on a normal line cancels the order. One only on a reversal is unclear, so the order is left out.
+- No item and no price means a summary, even with a quantity. It supplies missing charges or confirms them, never adds them twice. Equal amounts on every item line count once unless you tick the box to add them. Otherwise item charges add up.
+- **Show all** expands the first six. **Left out** lists orders and rows. Check the counts on **Save**. Enter a missing sale by hand on **Sales**. For a sale already there use **Edit or refund**, with a positive refund.
 
 The last import can be undone on the import page until you make the next one. Undo also forgets the columns and matches that import taught.
 
@@ -136,9 +140,9 @@ Units of the same kind mix freely. To go between weight and volume, Benchtally n
 
 **Fees** are rounded to the cent for each order.
 
-**Pay per hour** is the price less materials, fees and postage, divided by your minutes for one.
+**Pay per hour** is what one sale leaves after materials, fees and postage, times the number made, times 60, divided by batch minutes.
 
-**Rounding.** Unit prices are kept to a millionth, because a gram can cost less than a cent. Everything on a sale is in whole cents. Halves round away from zero. In tables that add up, each line is rounded first and the total is the sum of the lines. Year-end records add up the exact values of the stock and round once, so the stock there can be a few cents off the total on the Shelf. The file with the stock shows that difference on a line of its own. The cost of what you sold works the same way: each product on the page and each line in the sales file is rounded, so added by hand they can be a few cents off **Used in goods sold**. The more lines, the more it can be. The page says so.
+**Rounding.** Unit prices keep up to six decimals. Displayed totals round to cents, halves away from zero. The year uses unrounded stock values before rounding each part of the calculation. Rounded product lines can differ from the total. The stock file lists any rounding difference.
 
 ## Year-end records
 
@@ -152,9 +156,9 @@ The page works it out a second way, from what was sold, thrown away, given away 
 
 **Four totals.** For a year you didn't track, type stock at the start, everything bought, what you took for yourself, and stock at the end. A typed end value becomes the next year's start, unless that year has its own.
 
-**Lock.** Nothing dated in a locked year, or before it, can be added, changed or deleted. Locking also stores the figures of that year as they are at that moment, and the page, the summary file and the stock file keep showing those. The other files are made from your entries as they are now. A cost that is still missing stays out of them, so a year that isn't finished asks before it is locked. Backups and the JSON file carry the stored figures along. A JSON file made before version 1.1.0 doesn't have them, so there they are worked out again when it is opened, and can differ from what you locked. The page says so beside the year. Use a `.db` backup from that time if you have one: it does hold them.
+**Lock.** The year and earlier dates close to changes. Finish missing costs first. The page, Summary and Stock keep the locked figures. Other files use current entries. If a backup's locked figures do not add up, the page says so and uses totals from the entries.
 
-**Unlock.** A year can only move when every later one can too. So unlocking a year also unlocks the locked years after it. The page asks first. It names each year, its locked cost of goods, and what that becomes.
+**Unlock.** A year can only move when every later one can too. So unlocking a year also unlocks the locked years after it. The page asks first. Check each year and both amounts. If they change, the page asks again. Once unlocked, the original figures cannot be brought back by locking again.
 
 **First count.** The first time you count a material, what can't be explained by your records is treated as stock you had at the start.
 
@@ -170,7 +174,9 @@ Stock is valued at the average price paid. Whether that suits you is a question 
 
 **Open a backup** takes the first two, including files from the older versions. It replaces the shop in this browser. It asks first, and names what is in the shop at that moment. If that shop changes before you answer, it asks again. If an old database holds several shops, you choose one.
 
-Benchtally can tell that it made a file, not that your browser kept it. Look for it after you save. A `.db` backup still holds entries you deleted, with their notes. The JSON file leaves out the notes, but still holds names of deleted materials and recipes, and amounts of deleted purchases.
+Check the downloaded file. Both formats keep deleted entries and notes, import history, sale order and stock use. Neither carries unsaved drafts. JSON covers one shop, not the sample beside it, browser settings or pending requests. Older versions cannot open this new JSON.
+
+Older JSON may lack import history, the order of same-day entries, how stock was used and the original locked totals. Reimporting can duplicate sales. Check stock and costs. Missing locked figures are recalculated with a warning. Prefer an old .db backup if you have one.
 
 ## Limits
 
@@ -180,7 +186,7 @@ Benchtally can tell that it made a file, not that your browser kept it. Look for
 | Text or pasted cells | 2 MB |
 | Rows in one import, the heading included | 5,000 |
 | Tabs read from a workbook | The first 60. The others are named |
-| Items in one order | 200 |
+| Lines in one order | 200 |
 | Materials in one recipe | 400 |
 | Pieces in one batch | 1,000,000 |
 | Waste | 90% |

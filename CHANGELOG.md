@@ -2,56 +2,31 @@
 
 What changed in Benchtally, newest first.
 
-## 1.1.0, December 30, 2026
+## 1.1.0
 
-This version corrects numbers that could be wrong without a word. If you use figures for a year, read the first list. Shops and `.db` backups from version 1.0.1 open with the same figures. A JSON file holds less. A locked year is worked out again, and a sale can have a slightly different cost. The page says so when it happens.
+Compared with the published 1.0.0 (0c9a524). Back up before switching. Existing shops are not reimported or corrected automatically.
 
-### Wrong numbers
+### Check your sales
 
-- A batch, sale or purchase from before the day your records start was costed as if your starting stock did not exist. Benchtally now asks whether to start your records earlier. If an earlier version saved such entries, **Bench** and the page for the year say how many. Nothing moves until you change **Records start on** in **Settings**.
-- A batch or sale whose cost could not be worked out looked finished once it was saved. Now it says **Cost missing** on the entry, in the lists, in the files and in the year. It fills in by itself when you give the missing price, weight or unit. The cost of goods of a locked year stays as it was locked.
-- 0,250 was read as 250. A number that starts with "0," is now always a decimal.
-- A row of a sales file with an amount below zero was saved as a sale. It is now left out and listed with the reason, and adds no postage, discount or fee to its order.
-- In a sales file, a column called Name was always taken as the order number, so two sales to the same person became one. Now that happens only in files from Shopify.
-- The same order number from two shops was taken as a repeat. It is two orders when both places are named.
-- A workbook with more than 60 tabs now names the ones that are not read.
-- A locked year keeps its stored figures when the JSON file is opened. A JSON file made by an earlier version does not hold them, so there they are worked out again and can differ from what you locked. A `.db` backup from an earlier version does hold them.
+- A bad line now leaves out its whole order. Previously a refund row could leave a partial sale, a negative charge could become positive and an oversized refund could be cut down. Review **Left out** and enter missing sales by hand.
+- Summary rows no longer double charges. Use **Show all** to check more than six orders. A plain Name column no longer joins a buyer's orders. Name is used only for numeric order numbers in a Shopify layout.
+- Sales keep unit prices below a cent. Pay per hour uses the full batch time. Bench shows the unit and the steps show the calculation.
+- Two shops can use the same order number if you name both places. Check each shop's file separately.
 
-### Saved means saved
+### Stock and years
 
-- Changing a setting twice in a row keeps the second value.
-- When a recipe with a new material can't be saved, neither is saved, so a corrected price is not lost.
-- "I typed it wrong" on a price that came from a purchase corrects that purchase.
-- Saving a new low mark no longer rounds a price with more decimals than the form shows.
-- A recipe or a count that this browser can't keep while you type says so.
+- Benchtally asks before moving the start of your records. An unfinished batch or sale shows a missing cost. Giving a missing price can fill that cost without rewriting a locked year.
+- Locking an unfinished year asks first. Unlocking shows the old and new cost for every year it opens. If another tab changes those figures it asks again.
+- New JSON backups keep locked figures, repeats and how sales used stock. Older pages refuse this JSON. Older JSON can lose those details: prefer the original .db file. If saved figures do not add up, the page warns and uses totals from the entries.
+- A shelf count keeps its date with the amounts. If the browser cannot keep a draft, the page warns you.
 
-### It asks first
+### Other changes
 
-- Escape, the cross and **Cancel** ask before they throw away what you typed.
-- An import can be undone until the next one, and forgets what it taught. Undo of recipes says how many you changed since. It respects a locked year.
-- Deleting a fee set names the recipes that use it.
-- Locking a year that isn't finished asks. Unlocking asks too, and says what the cost of goods of each year becomes.
-- Undoing an import right after it, and deleting a material.
-- An entry dated in another year, or a dearer price from today, shows which numbers it moves.
-- Opening a backup says how new each side is.
+- The calculator starts with no fees. **Find a price** compares fee sets. Recipe bars show shares of each selling price, not relative earnings.
+- Undoing an import asks first and respects locked years. Opening a backup shows what it would replace. The latest setting wins when changed twice in a row.
+- A number like 0,250 reads as a quarter. Workbooks with more than 60 tabs list the unread tabs.
 
-### Words and defaults
-
-- The first page says that this is about what an hour of work pays you. **Bench** says that the hour is the time spent making.
-- The calculator starts without selling fees and shows the fees and the hourly rate beside the result. Saving from it never changes an hourly rate you chose.
-- **Find a price** has a line for each fee set, by name.
-- What the materials in one product cost is called **Materials for each** in the calculator, in the list of recipes, on a recipe, while you type one, and in the list after a new price. It was also called "Each" and "Cost each", which hid that your time and the fees are not in it.
-- **Show the math** prints its steps with more decimals, and says that they are rounded.
-- Changing a price with **Edit** shows the same list of new costs as a purchase does.
-- **Settings** says when a backup was made and asks you to check that the file is there. It also says that some browsers clear a site's data by themselves.
-- A material you bought but never counted is no longer called low, unless you set the mark yourself.
-- A batch or sale of a deleted recipe keeps its name when you edit it.
-- The year file says its sales are before discounts too. A note that is too long says how long it can be. A recipe can have 400 materials, typed or imported.
-- The privacy page says that other pages on the same domain could read a shop.
-
-### Not tested
-
-- Firefox, Safari, real phones and screen readers were not run for this version. No real makers have tried it yet.
+No real shops, hardware phones, Firefox, Safari or screen readers tested for this release.
 
 ## 1.0.1, December 30, 2026
 

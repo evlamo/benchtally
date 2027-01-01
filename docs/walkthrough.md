@@ -56,7 +56,7 @@ Two fields are easy to skip and worth filling in:
 
 ![One recipe, with the bar, the pay per hour, and a tool to find a price.](images/recipe.png)
 
-The bar splits the selling price into materials, fees and postage, your time, and what you keep. The pay per hour is what is left after materials, fees and postage, divided by the time one takes to make. Time you spend selling is not counted.
+The bar splits the selling price into materials, fees and postage, your time, and what you keep. Pay per hour uses the amount left after materials, fees and postage and the full batch time. Time you spend selling is not counted.
 
 In the list under **Recipes**, each small bar is one whole price split the same way. The bars don't compare products with each other. For that, look at the pay per hour beside them, or at **Bench**.
 
@@ -64,7 +64,7 @@ If it is too low, use **Find a price**. Type the pay you want per hour and it gi
 
 ## 5. Count what you have
 
-Open **Shelf** and press **Count the shelf**. Type what is really there, materials and finished goods. Leave blank what you didn't count. Press **Check the count**, look at the differences, and apply it.
+Open **Shelf** and press **Count the shelf**. Type what is really there, materials and finished goods. Leave blank what you didn't count. Check **Counted on** when returning to a draft. Press **Check the count**, look at the differences, and apply it.
 
 ![The shelf, with what each material is worth and what is running low.](images/shelf.png)
 
@@ -77,7 +77,7 @@ You don't have to do this on the first day. Until then, items say they are not c
 | When you | Choose | What happens |
 |---|---|---|
 | Finish a batch | **Made a batch** | Materials come off the shelf. What came out goes on it. |
-| Sell | **Sold something** | It comes off the shelf. If you hadn't recorded making it, the materials are taken off now. |
+| Sell | **Sold something** | It comes off the shelf. With automatic making on, a matched sale uses materials for any shortfall. |
 | Buy | **Bought supplies** | It goes on the shelf. Recipes use the new price. |
 | Count one thing | **Counted the shelf** | The shelf is set to what you found. |
 | Break, give away or keep something | **Threw away or took home** | It comes off the shelf, under its own line in the year. |
@@ -92,11 +92,11 @@ Forgot something? Record it with its real date. Everything after it is worked ou
 2. Open **Sales** and press **Import a file**.
 3. Check which column is which. For Shopify's published columns they are filled in for you. For others you may have to say.
 4. Match each listing to a recipe. It is remembered for next time.
-5. Look at the orders, then save them.
+5. Check the first six orders and press **Show all** for the rest. Compare the save and omission counts.
 
-Buyers' names, emails and addresses are never saved. Importing the same file twice adds nothing twice.
+Remove personal details before importing. Recognized buyer columns are ignored. Repeating the same import skips existing orders.
 
-Rows with an amount below zero, such as refunds, are left out and listed. Take a refund off the sale it belongs to with **Edit**.
+Read **Left out** before saving. A bad row leaves out its whole order. Type the missing sale by hand on **Sales**, or use **Edit or refund** on an existing sale. Type refunds as positive amounts.
 
 ## 8. Plan what to buy
 

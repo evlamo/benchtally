@@ -33,7 +33,7 @@ This is simple and safe, and it has a cost: every change writes the whole file. 
 
 `localStorage` holds what is typed but not saved, and the date of the last backup.
 
-**Backups** are that same file. `backend/restore.ts` opens one in a database of its own, checks it, and only then replaces the shop. It also reads the older JSON export.
+**Backups** are that same file. `backend/restore.ts` opens one in a database of its own, checks it, and only then replaces the shop. JSON format 2 restores the stored rows in records, settings and lockedYears, not the calculated sales and recipe views. The old reader requires a shop key, deliberately absent in format 2.
 
 `backend/db.ts` holds one schema, the current one. An older file is not changed step by step: its records are copied into a fresh database, for every table and column that still exists. What the paid version kept about accounts and plans is not copied, and isn't in new backups.
 
@@ -58,13 +58,13 @@ Every amount is a whole number.
 
 `mulDiv(a, b, d)` in `shared/money.ts` works out `a * b / d` and rounds halves away from zero. It switches to `BigInt` when the product is too big to be exact.
 
-Unit prices keep their millionths. Money on a sale is rounded to the cent by `cents()`. In a table that adds up, each line is rounded first, and the total is the sum of the lines. The year-end page adds up exact values and rounds once. It shows any cent left over on its own line, and says so where the products sold or the lines of a file can come to a few cents more or less.
+Sale unit prices keep their millionths. Order fees round to cents. Pay uses the batch minutes directly. The year rounds each component and shows any rounding difference in the second sum.
 
 ## The shelf
 
 `replay` in `shared/engine.ts` works out every balance, cost and year from the list of entries alone. Nothing is stored that could drift away from it. The same entries always give the same answer, so a late entry or an edit needs no special case.
 
-There is one exception. Locking a year stores its figures, and those are what the page shows until it is unlocked. They travel in both kinds of backup. A JSON file made before version 1.1.0 does not hold them, so its locked years are worked out again and can differ.
+There is one exception. Locking a year stores its figures, and those are what the page shows until it is unlocked. They travel in both kinds of backup. A JSON file made before version 1.1.0 does not hold them, so its locked years are worked out again and can differ. Broken sums are recalculated and marked. Unlock compares every year and both costs in the write transaction.
 
 Stock is valued at the moving average. When an item reaches zero, its whole value leaves with it, so no stray millionths stay behind.
 
@@ -76,7 +76,7 @@ The year is added up twice, from different parts of the replay. `yearSum` compar
 
 The rule throughout is to ask rather than guess. A question left open blocks saving.
 
-`sales.ts` does the same for orders. Columns that look private are dropped before anything else sees them.
+`sales.ts` groups rows before checking them. It returns complete orders and a list of omissions. Recognized private columns are excluded from matching.
 
 ## Privacy, enforced
 

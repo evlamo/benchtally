@@ -68,7 +68,7 @@ How well this is tested, plainly:
 
 - **Recipe spreadsheets.** Tested with many made-up sheets, never with a real maker's own. Expect odd layouts to need your help.
 - **Shopify orders.** Tested with a made-up file that has every column in [Shopify's published list](https://help.shopify.com/en/manual/fulfillment/managing-orders/exporting-orders). That list says what each column means, not exactly how each cell is written. No real Shopify export has been tried.
-- **Etsy orders.** Not tested. Etsy's help pages say how to download a file, but we found no official list of its columns, so we make no claim. You can still try one: you say which column is which, and you see every order before it is saved.
+- **Etsy and Square.** No real exports tested. Check the columns, the totals and **Left out**. Press **Show all** for more than six orders. One bad row leaves out its entire order. Enter the sale by hand if it belongs in your records.
 
 ## Limits
 
@@ -86,7 +86,7 @@ Benchtally suits one person with one shop. It doesn't connect to your online sho
 
 ## Privacy
 
-There is no server that receives your records, and no statistics, advertising or cookies. Names, emails and addresses of buyers in a sales file are left out when you import it. The website that serves the page can see that your browser asked for it, as any website can, but not what you type.
+There is no server that receives your records, and no statistics, advertising or cookies. The importer skips recognized buyer columns. Remove personal details from other columns before importing. The website that serves the page can see that your browser asked for it, as any website can, but not what you type.
 
 Your records are not encrypted. Anyone who can use your browser profile can open them. Clearing the browser's data erases them, so save a backup from **Settings** and keep it somewhere else. More in [SECURITY.md](SECURITY.md).
 
@@ -96,7 +96,7 @@ Your records are not encrypted. Anyone who can use your browser profile can open
 
 **Why is a batch's cost different from the cost on the recipe?** The recipe uses the latest price you paid, because that is what the next batch will cost. A batch you already made uses the average price of what was on the shelf that day.
 
-**Can I get my records out?** Yes, as CSV files, one JSON file, or a backup that is a normal SQLite database.
+**Can I get my records out?** Yes, as CSV files, one JSON file, or a backup that is a normal SQLite database. Both new backup formats keep import history and locked figures. Prefer .db when moving from an older version.
 
 ## Documentation
 
