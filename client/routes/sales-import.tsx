@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { splitText, type Grid } from '../../shared/import/grid.ts';
 import { closeness, mentions, nameKey } from '../../shared/import/names.ts';
-import { dateOrder, fingerprint, guessColumns, isPrivate, nameAsOrder, readSales, SALE_ROLES, unclearPrice, type DateOrder, type Counted, type OrderAmount, type SaleColumns, type SaleOrder, type SaleRole } from '../../shared/import/sales.ts';
+import { dateOrder, fingerprint, guessColumns, isPrivate, safeColumns, readSales, SALE_ROLES, unclearPrice, type DateOrder, type Counted, type OrderAmount, type SaleColumns, type SaleOrder, type SaleRole } from '../../shared/import/sales.ts';
 import type { DecimalMark } from '../../shared/money.ts';
 import { orderDefaults, orderFees } from '../../shared/recipe.ts';
 import { api, ApiFail, today } from '../api.ts';
@@ -49,7 +49,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const { grid, mark } = sheet;
   const heading = grid[0]!;
   const print = useMemo(() => fingerprint(heading), [heading]);
-  const [cols, setCols] = useState<SaleColumns>(() => guessColumns(heading));
+  const [cols, setCols] = useState<SaleColumns>(() => safeColumns(grid, guessColumns(heading)));
   const [remembered, setRemembered] = useState(false);
   const [known, setKnown] = useState<Map<string, number>>(new Map());
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -63,7 +63,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const [priceKnown, setPriceKnown] = useState(false);
   const [addUp, setAddUp] = useState<OrderAmount[]>([]);
   useEffect(() => {
-    api.get<{ columns: SaleColumns & { dayFirst?: number } | null }>(`/column-map/${print}`).then((r) => { if (r.columns) { const { dayFirst, ...rest } = r.columns; if (dayFirst !== undefined) setOrder(dayFirst ? 'dmy' : 'mdy'); setCols(rest); setRemembered(true); setPriceKnown(true); } }, () => {});
+    api.get<{ columns: SaleColumns & { dayFirst?: number } | null }>(`/column-map/${print}`).then((r) => { if (r.columns) { const { dayFirst, ...rest } = r.columns; if (dayFirst !== undefined) setOrder(dayFirst ? 'dmy' : 'mdy'); setCols(safeColumns(grid, rest)); setRemembered(true); setPriceKnown(true); } }, () => {});
     api.get<{ known: { label_key: string; item_id: number }[] }>('/listings').then((r) => setKnown(new Map(r.known.map((k) => [k.label_key, k.item_id]))), () => {});
   }, [print]);
   const use = settled ?? order;
@@ -72,15 +72,14 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const ask = !priceKnown && unclear !== null;
   const ready = cols.date !== undefined && cols.product !== undefined && priced !== undefined && use !== null && !ask;
   const read = useMemo(() => (ready ? readSales(grid, cols, use!, mark, addUp) : null), [ready, grid, cols, use, mark, addUp]);
-  // A row with an amount to type in yourself is shown however many there are.
-  const shown = read ? read.problems.filter((p, i) => i < 20 || p.amounts) : [];
+  const [showAll, setShowAll] = useState(false);
   const future = read ? read.orders.filter((o) => o.date > today()) : [];
   const dated = read ? read.orders.filter((o) => o.date <= today()) : [];
   // Which of them are here from an earlier import. Null until that has been looked up.
   const [here, setHere] = useState<Set<string> | null>(null);
   const [apart, setApart] = useState<{ differ: Map<string, number>; twins: number }>({ differ: new Map(), twins: 0 });
   /** What the buyer paid in the end, worked out as saving does. */
-  const net = (o: SaleOrder) => { const all = o.lines.reduce((a, l) => a + l.qty * l.price, 0) + o.postage; const left = all - Math.min(o.discount, all); return left - Math.min(o.refund, left); };
+  const net = (o: SaleOrder) => o.lines.reduce((a, l) => a + l.qty * l.price, 0) + o.postage - o.discount - o.refund;
   const asked = JSON.stringify({ keys: dated.map((o) => o.key), paid: dated.map(net), dates: dated.map((o) => o.date), channel: channel.trim() });
   useEffect(() => {
     if (!dated.length) return;
@@ -145,7 +144,11 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
     const el = colsRef.current?.querySelector<HTMLElement>(use === null ? '[name="order"]' : '[data-testid="ask-price"] button');
     el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'center' });
   };
-  const named = nameAsOrder(heading, cols); const other = repeats.filter((o) => apart.differ.has(o.key));
+  const named = heading.findIndex(h => /^name$/i.test(h.trim()));
+  const useName = named >= 0 && safeColumns(grid, { order: named }).order === named;
+  const left = (read ? read.canceled.length + read.problems.length : 0) + repeats.length + future.length;
+  const rowsOf = (key: string) => read?.rows.get(key)?.map(r => r + 1).join(', ');
+  const other = repeats.filter((o) => apart.differ.has(o.key));
   const secret = heading.filter((h) => h && isPrivate(h)).length;
   return (
     <Page title="Check your sales" record={false}>
@@ -155,9 +158,9 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
         <div className="fields">{SALE_ROLES.map((r) => (
           <SelectField key={r.role} label={`${r.name}${r.needed || r.role === 'price' || r.role === 'total' ? '' : ' (optional)'}`} hint={r.hint || undefined} value={cols[r.role] === undefined ? '' : String(cols[r.role])} error={r.needed && cols[r.role] === undefined ? `Pick the ${r.name.toLowerCase()} column.` : r.role === 'price' && priced === undefined ? 'Pick this one, or the total for the line.' : null} onChange={(v) => setCol(r.role, v)}>
             <option value="">{r.needed ? 'Pick a column' : 'Not in this file'}</option>
-            {heading.map((h, i) => (isPrivate(h) ? null : <option key={i} value={i}>{h || `Column ${i + 1}`}{grid[1]?.[i] ? `: ${grid[1][i].slice(0, 24)}` : ''}</option>))}
+            {heading.map((h, i) => (isPrivate(h) || (/^name$/i.test(h.trim()) && (!useName || r.role !== 'order')) ? null : <option key={i} value={i}>{h || `Column ${i + 1}`}{grid[1]?.[i] ? `: ${grid[1][i].slice(0, 24)}` : ''}</option>))}
           </SelectField>))}</div>
-        {named !== null && <p className="note" data-testid="name-column">{cols.order === named ? <>The column "{heading[named]}" is read as the order number. If it holds the names of your buyers, set Order number to Not in this file: sales to one buyer would be joined into one order, and the name saved.</> : <>The column "{heading[named]}" is left out, because it could hold the names of your buyers. If it holds order numbers or products, pick it above.</>}</p>}
+        {named >= 0 && !useName && <p className="note" data-testid="name-column">The Name column is left out because it could hold buyer names. If it contains order numbers, rename the heading Order number and read the file again.</p>}
         {secret > 0 && <p className="small quiet">{count(secret, 'column')} about your buyers left out. They stay on your device.</p>}
         {settled === null && <fieldset><legend className="label">Is {grid.slice(1).map((r) => r[cols.date!] ?? '').find((t) => dateOrder([t]) === null)} month first or day first?</legend><div className="row"><label className="check"><input type="radio" name="order" checked={order === 'mdy'} onChange={() => setOrder('mdy')} />Month first</label><label className="check"><input type="radio" name="order" checked={order === 'dmy'} onChange={() => setOrder('dmy')} />Day first</label></div></fieldset>}
         {ask && <fieldset className="note stack-s" data-testid="ask-price"><legend className="sr">What the {heading[priced!]} column holds</legend>
@@ -174,7 +177,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
           {(Object.entries(read.repeated) as [OrderAmount, Counted][]).map(([k, x]) => (
             <label className="check" key={k}><input type="checkbox" checked={addUp.includes(k)} onChange={(e) => setAddUp(e.target.checked ? [...addUp, k] : addUp.filter((o) => o !== k))} />
               <span><span className="strong">{AMOUNT_NAMES[k]}: {addUp.includes(k) ? 'every line added up' : 'counted once for each order'}.</span> {x.orders === 1 ? 'One order repeats' : `${x.orders} orders repeat`} the same amount on every line{x.example.order ? `, such as ${s.$(x.example.amounts[0]!)} on all ${x.example.amounts.length} lines of order ${x.example.order}` : ''}. Tick this if each line has its own.</span></label>))}
-          {(Object.entries(read.added) as [OrderAmount, Counted][]).map(([k, x]) => <p key={k}><span className="strong">{AMOUNT_NAMES[k]}: added up.</span> {x.orders === 1 ? 'One order has' : `${x.orders} orders have`} different amounts on their lines{x.example.order ? `, such as ${x.example.amounts.slice(0, 3).map((n) => s.$(n)).join(' and ')} on order ${x.example.order}` : ''}.</p>)}
+          {(Object.entries(read.added) as [OrderAmount, Counted][]).map(([k, x]) => <p key={k}><span className="strong">{AMOUNT_NAMES[k]}: added up.</span> {x.orders === 1 ? 'One order has' : `${x.orders} orders have`} amounts on some or all lines{x.example.order ? `, such as ${x.example.amounts.slice(0, 3).map((n) => s.$(n)).join(' and ')} on order ${x.example.order}` : ''}.</p>)}
         </section>)}
       {read && labels.length > 0 && (
         <section className="sheet stack" aria-labelledby="lab-h"><div><h2 id="lab-h">Which recipe is each listing?</h2><p className="quiet">Matched once and remembered. Anything left unmatched counts as a sale with its cost marked missing.</p></div>
@@ -182,25 +185,28 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
           {labels.length > 60 && <p className="quiet">{labels.length - 60} more names use the closest recipe, or stay unmatched. You can match them on the Sales page.</p>}
         </section>)}
       {read && (
-        <section className="sheet flush" aria-labelledby="pre-h"><div className="sheet-head"><h2 id="pre-h">{count(orders.length, 'order')} to add</h2><span className="quiet small">{dated.length > 6 ? 'First 6 shown' : ''}</span></div>
+        <section className="sheet flush" aria-labelledby="pre-h"><div className="sheet-head"><h2 id="pre-h">{count(orders.length, 'order')} to add</h2><span className="quiet small">{dated.length > 6 && <button type="button" className="link" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show first 6' : 'Show all ' + dated.length}</button>}</span></div>
           {repeats.length > 0 && <p className="note" style={{ margin: '12px 16px 0' }} data-testid="repeats">{count(repeats.length, 'order is', 'orders are')} already here from an earlier import, so {repeats.length === 1 ? 'it is' : 'they are'} left out of these totals and won't be added again.</p>}
-          {other.length > 0 && <div className="note bad stack-s" style={{ margin: '12px 16px 0' }} data-testid="differ"><p><span className="strong">Same number, different amount.</span> {other.slice(0, 5).map((o) => `Order ${o.order} is ${s.$(apart.differ.get(o.key)!)} in your sales and ${s.$(net(o))} in this file`).join('. ')}.{other.length > 5 ? ` So are ${other.length - 5} more.` : ''}</p><p>If this file is from another shop, say where these sold above, and on the sales from the first shop too. If there was a refund, type it on the sale yourself.</p></div>}
+          {other.length > 0 && <div className="note bad stack-s" style={{ margin: '12px 16px 0' }} data-testid="differ"><p><span className="strong">Same number, different amount.</span> {other.map((o) => `Order ${o.order} is ${s.$(apart.differ.get(o.key)!)} in your sales and ${s.$(net(o))} in this file`).join('. ')}.</p><p>If this file is from another shop, say where these sold above, and on the sales from the first shop too. If there was a refund, type it on the sale yourself.</p></div>}
           {apart.twins > 0 && <p className="note" style={{ margin: '12px 16px 0' }} data-testid="twins">{count(apart.twins, 'order has', 'orders have')} the same number, date and amount as a sale from another place. If it is the same shop, type its name as you did before, or {apart.twins === 1 ? 'it' : 'they'} will count twice.</p>}
           <p style={{ padding: '12px 16px' }} data-testid="sales-totals">Buyers paid <span className="num strong">{s.$(sums.paid)}</span>. Fees <span className="num strong">{s.$(sums.fee)}</span>.{anyPostage && <> Postage you pay <span className="num strong">{s.$(sums.postage)}</span>.</>}</p>
           <div className="scroll" tabIndex={0} role="region" aria-label="Orders to add"><table className="orders" data-testid="sales-preview"><thead><tr><th>Date</th><th>Order</th><th>Items</th><th className="right">Buyer paid</th><th className="right">Fee</th>{anyPostage && <th className="right">Postage you pay</th>}</tr></thead><tbody>
-            {[...orders, ...repeats].slice(0, 6).map((o) => { const c = costOf(o); return <tr key={o.key}><td className="nowrap">{dayText(o.date)}</td><td className={o.order ? 'numbered' : undefined}>{o.order}{here?.has(o.key) && <> <span className="tag">Already here</span></>}</td><td className="wrap-any">{o.lines.map((l) => `${l.qty} x ${l.label.slice(0, 50)}`).join(', ')}{o.refund > 0 && <span className="quiet"> (refund {s.$(o.refund)})</span>}</td><td className="right num">{s.$(c.paid)}</td><td className="right num">{s.$(c.fee)}</td>{anyPostage && <td className="right num">{s.$(c.postagePaid)}</td>}</tr>; })}
+            {[...orders, ...repeats].slice(0, showAll ? undefined : 6).map((o) => { const c = costOf(o); return <tr key={o.key}><td className="nowrap">{dayText(o.date)}</td><td className={o.order ? 'numbered' : undefined}>{o.order}{here?.has(o.key) && <> <span className="tag">Already here</span></>}</td><td className="wrap-any">{o.lines.map((l) => `${l.qty} x ${l.label.slice(0, 50)}`).join(', ')}{o.refund > 0 && <span className="quiet"> (refund {s.$(o.refund)})</span>}</td><td className="right num">{s.$(c.paid)}</td><td className="right num">{s.$(c.fee)}</td>{anyPostage && <td className="right num">{s.$(c.postagePaid)}</td>}</tr>; })}
           </tbody></table></div></section>)}
-      {read && (read.canceled.length > 0 || read.problems.length > 0 || future.length > 0) && (
-        <details className="sheet" open><summary className="strong">Left out</summary><ul className="ticks">
-          {read.canceled.length > 0 && <li>{count(read.canceled.length, 'canceled order')}: {read.canceled.slice(0, 12).join(', ')}{read.canceled.length > 12 ? ' and more' : ''}</li>}
-          {future.length > 0 && <li>{count(future.length, 'order')} dated in the future: {future.slice(0, 5).map((o) => o.date).join(', ')}</li>}
-          {shown.map((p, i) => <li key={i}>Row {p.row + 1}: {p.reason}</li>)}
-          {read.problems.length > shown.length && <li>{read.problems.length - shown.length} more rows like these</li>}
-        </ul></details>)}
+      {read && left > 0 && (
+        <details className="sheet wrap-any" open><summary className="strong">Left out: {count(left, 'order')}</summary>
+          <ul className="ticks">
+            {read.canceled.map(n => <li key={'c:' + n}>1 canceled order: {n} (rows: {rowsOf('c:' + n)})</li>)}
+            {future.map(o => <li key={o.key}>Order {o.order} (rows: {rowsOf(o.key)}) is dated in the future: {o.date}.</li>)}
+            {repeats.map(o => <li key={o.key}>Order {o.order} (rows: {rowsOf(o.key)}) is already here.</li>)}
+            {read.problems.map(p => <li key={p.row}>{p.reason}.</li>)}
+          </ul>
+          {read.problems.length > 0 && <p>Check the original order. For a real sale, type the whole sale by hand on the <Link to="/sales">Sales page</Link>. Use positive amounts for discounts and refunds.</p>}
+        </details>)}
       {inLocked > 0 && <p className="note bad">{count(inLocked, 'order is', 'orders are')} in {locked} or earlier, which you have locked. <Link to={`/records?year=${locked}`}>Unlock the year</Link> before importing them.</p>}
       {early && <EarlyNote early={early} />}
       <SaveError error={save.error} />
-      <div className="savebar"><span className="strong">{status}</span><div className="row">{open && <button type="button" className="link" onClick={showOpen}>Show me</button>}<button type="button" className="btn" disabled={!orders.length || here === null || save.busy || inLocked > 0} onClick={confirm}>{save.busy ? 'Saving' : `${early ? 'Start earlier and save' : 'Save'} ${count(orders.length, 'order')}`}</button></div></div>
+      <div className="savebar"><span className="strong">{status}</span><div className="row">{open && <button type="button" className="link" onClick={showOpen}>Show me</button>}<button type="button" className="btn" disabled={!orders.length || here === null || save.busy || inLocked > 0} onClick={confirm}>{save.busy ? 'Saving' : `${early ? 'Start earlier and save' : 'Save'} ${count(orders.length, 'order')}, ${left} left out`}</button></div></div>
     </Page>
   );
 }

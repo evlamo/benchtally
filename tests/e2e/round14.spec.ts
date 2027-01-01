@@ -12,7 +12,7 @@ const sell = (page: Page, date: string, itemId: number) => ok(page, 'POST', '/sa
 const openFile = async (page: Page, name: string) => { await page.goto('/start'); await page.getByLabel('Backup file').setInputFiles(`tests/fixtures/${name}.json`); await expect(dialog(page)).toBeVisible(); };
 const sum = (page: Page, row: string) => page.getByTestId('sum').getByRole('row', { name: row }).getByRole('cell');
 
-test('a refund row in a sales file adds nothing to its order, and an amount only it has is shown', async ({ page }) => {
+test('a refund row leaves its whole order out; clean orders still save exactly', async ({ page }) => {
   await guest(page); const jar = (await ok(page, 'POST', '/materials', { name: 'Jar', unit: 'each' })).id; await buy(page, '2026-05-01', jar, 10, 25); await recipe(page, 'Fig candle', jar);
   await page.goto('/sales/import');
   await page.getByLabel('Paste your sales').fill(`Order Date,Order Number,Item,Quantity,Price,Shipping,Discount,Transaction Fee
@@ -21,9 +21,16 @@ test('a refund row in a sales file adds nothing to its order, and an amount only
 2026-06-02,7002,Fig candle,1,18.00,6.50,0.00,1.60
 2026-06-10,7002,Fig candle,-1,18.00,6.50,0.00,0.45`);
   await page.getByRole('button', { name: 'Read my sales' }).click();
-  await expect(page.getByTestId('sales-totals')).toHaveText('Buyers paid $64.00. Fees $4.35.'); await expect(page.getByTestId('how-counted')).toHaveCount(0);
-  const out = page.locator('details').filter({ hasText: 'Left out' }); await expect(out).toContainText('Not counted: selling fee 0.45.'); await expect(out).not.toContainText('2.75');
+  await expect(page.getByTestId('sales-totals')).toHaveText('Buyers paid $0.00. Fees $0.00.'); await expect(page.getByTestId('how-counted')).toHaveCount(0);
+  const out = page.locator('details').filter({ hasText: 'Left out' }); await expect(out).toContainText('Order 7001. Rows: 2, 3'); await expect(out).toContainText('Order 7002. Rows: 4, 5');
+  await expect(page.getByRole('button', { name: 'Save 0 orders, 2 left out' })).toBeDisabled(); expect((await call(page, 'GET', '/sales')).body.sales).toEqual([]);
   await axe(page, 'left out'); await noSideScroll(page, 'left out');
+  await page.getByRole('button', { name: 'Use another file' }).click();
+  await page.getByLabel('Paste your sales').fill(`Order Date,Order Number,Item,Quantity,Price,Shipping,Discount,Transaction Fee
+2026-06-01,7001,Fig candle,2,18.00,6.50,3.00,2.75
+2026-06-02,7002,Fig candle,1,18.00,6.50,0.00,1.60`);
+  await page.getByRole('button', { name: 'Read my sales' }).click();
+  await expect(page.getByTestId('sales-totals')).toHaveText('Buyers paid $64.00. Fees $4.35.');
   await page.getByRole('button', { name: 'Save 2 orders' }).click(); await expect(page.getByRole('heading', { name: '2 sales added' }).locator('visible=true')).toBeVisible();
   const sale = (await call(page, 'GET', '/sales')).body.sales.find((s: { orderNo: string }) => s.orderNo === '7001');
   expect([sale.total, sale.fee, sale.cost, sale.kept]).toEqual([39.5 * M, 2.75 * M, 5 * M, 31.75 * M]);

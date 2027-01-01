@@ -1,5 +1,5 @@
 import { M, parseNumber, type DecimalMark } from '../money.ts';
-import { readCell, type Grid } from './grid.ts';
+import type { Grid } from './grid.ts';
 
 export type SaleRole = 'date' | 'order' | 'product' | 'qty' | 'price' | 'total' | 'postage' | 'discount' | 'fee' | 'refund' | 'canceled';
 export const SALE_ROLES: { role: SaleRole; name: string; needed: boolean; hint: string }[] = [
@@ -37,8 +37,18 @@ const RULES: Record<SaleRole, RegExp[]> = {
 };
 
 /** Shopify calls its order number "Name". Anywhere else a column called that holds a person or a product. */
-const isShopify = (heading: string[]): boolean => heading.some((h) => /^line ?item (name|price|quantity)$/i.test(h.trim()));
+const isShopify = (heading: string[]): boolean => ['created at', 'financial status', 'lineitem name', 'lineitem price', 'lineitem quantity'].every((key) => heading.some((h) => h.trim().toLowerCase() === key));
 const nameColumn = (heading: string[]): number => heading.findIndex((h) => /^name$/i.test(h.trim()));
+
+/** Also check remembered choices. A generic Name is not a safe source of labels or numbers. */
+export function safeColumns(grid: Grid, cols: SaleColumns): SaleColumns {
+  const head = grid[0] ?? []; const safe = { ...cols };
+  for (const role of Object.keys(safe) as SaleRole[]) {
+    const i = safe[role]!; const h = head[i] ?? '';
+    if (isPrivate(h) || (/^name$/i.test(h.trim()) && (role !== 'order' || !isShopify(head) || grid.slice(1).some(row => row[i] && !/^#?\d+$/.test(row[i]!.trim()))))) delete safe[role];
+  }
+  return safe;
+}
 
 /** The column headed "Name", when the person has to say what it is: nothing else in the file is an order number. */
 export function nameAsOrder(heading: string[], cols: SaleColumns): number | null {
@@ -73,14 +83,13 @@ export function unclearPrice(grid: Grid, cols: SaleColumns, mark: DecimalMark): 
   return null;
 }
 
-/** An amount of money without its sign. "(5.00)" and "-5.00" are both 5. */
+/** Never strip a sign, read a recipe expression, or round a seventh decimal. */
 function money(text: string, mark: DecimalMark): number | null {
-  const c = readCell(text.trim().replace(/^\((.*)\)$/, '-$1').replace(/^-\s*(\D)/, '$1'), mark);
-  return c.kind === 'money' || c.kind === 'number' ? Math.abs(c.n) : null;
+  const raw = text.trim().replace(/^(?:CA|NZ|A)?[$£€]|^(?:USD|GBP|CAD|EUR|AUD|NZD)\s*|\s*(?:USD|GBP|CAD|EUR|AUD|NZD|[$£€])$/i, '').trim();
+  if (!/^[\d.,]+$/.test(raw) || /[.,]\d{6}\d*[1-9]\d*$/.test(raw)) return null;
+  const n = parseNumber(raw, mark);
+  return n !== null && n <= 9_000_000 * M ? n : null;
 }
-
-/** Whether an amount is written as less than nothing, as "-5.00", "$-5.00" or "(5.00)". */
-const belowZero = (text: string, mark: DecimalMark): boolean => /^\(.*\)$|^[^\d.,]*-\s*[^\d-]*[\d.,]/.test(text.trim()) && !!money(text, mark);
 
 /** Shares a line total between its items to the cent, so the parts always add up to it. */
 function share(label: string, qty: number, total: number): SaleLine[] {
@@ -161,94 +170,87 @@ export interface SalesRead {
   added: Partial<Record<OrderAmount, Counted>>;
   orders: SaleOrder[];
   canceled: string[];
-  /** Rows that were left out. `amounts` is set when the reason names an amount the order does without. */
-  problems: { row: number; reason: string; amounts?: true }[];
+  rows: Map<string, number[]>;
+  problems: { row: number; reason: string }[];
 }
 const ON_ORDER: Record<OrderAmount, string> = { postage: 'postage charged', discount: 'discount', fee: 'selling fee', refund: 'refund' };
+const kinds = Object.keys(ON_ORDER) as OrderAmount[];
 
-/** Reads only the chosen columns. Nothing else in the file is looked at. */
-export function readSales(grid: Grid, cols: SaleColumns, order: DateOrder, mark: DecimalMark, addUp: OrderAmount[] = []): SalesRead {
-  const out: SalesRead = { orders: [], canceled: [], problems: [], repeated: {}, added: {} };
-  const heading = grid[0] ?? [];
-  const get = (r: number, role: SaleRole): string => (cols[role] === undefined ? '' : grid[r]![cols[role]!] ?? '');
-  const statusIsFlag = cols.canceled !== undefined && /cancel/i.test(heading[cols.canceled] ?? '');
-  const isCanceled = (text: string): boolean => (statusIsFlag ? text !== '' && !/^(no|false|0|n)$/i.test(text) : /cancel|void/i.test(text));
-  /** An amount about the whole order as one row writes it. `is` tells amounts apart, also given back from paid. */
-  interface Cell { kind: OrderAmount; n: number; text: string; is: string }
-  interface Group {
-    order: string; date: string | null; lines: SaleLine[]; items: number; canceled: boolean; row: number; extra: Record<OrderAmount, number[]>;
-    /** From the rows that are left out: a date to fall back on, and their amounts. `kept` has the amounts of the good rows. */
-    spareDate: string | null; left: { problem: SalesRead['problems'][number]; cells: Cell[] }[]; kept: Set<string>;
-  }
-  const groups: Group[] = [];
-  const byOrder = new Map<string, Group>();
-  let last: Group | null = null;
-  for (let r = 1; r < grid.length; r++) {
-    if (!grid[r]!.some(Boolean)) continue;
-    const number = get(r, 'order').trim();
-    const label = get(r, 'product').trim();
-    const rawDate = get(r, 'date').trim();
-    const date = rawDate ? readDate(rawDate, order) : null;
-    let g: Group | null = number ? byOrder.get(number) ?? null : cols.order !== undefined && !rawDate ? last : null;
-    if (!g) {
-      g = { order: number, date: null, lines: [], items: 0, canceled: false, row: r, extra: { postage: [], discount: [], fee: [], refund: [] }, spareDate: null, left: [], kept: new Set() };
-      groups.push(g);
-      if (number) byOrder.set(number, g);
-    }
-    last = g;
-    const byLine = cols.price === undefined; const rawPrice = get(r, byLine ? 'total' : 'price');
-    const price = money(rawPrice, mark);
-    const rawQty = get(r, 'qty').trim();
-    const qty = (rawQty ? parseNumber(rawQty, mark) : M) ?? 0;
-    const back = belowZero(rawPrice, mark);
-    const why = back ? `${rawPrice.trim()} for ${label || 'a row with no product name'} is below zero. If it is a refund, type it on the sale it belongs to`
-      : !label ? (rawPrice ? 'No product name' : null)
-      : price === null ? `No price for ${label}`
-      : qty <= 0 || qty % M !== 0 || qty > 100_000 * M ? `"${rawQty}" is not a whole number of items` : null;
-    if (!back && rawDate && !date) out.problems.push({ row: r, reason: `"${rawDate}" is not a date` });
-    if (!back && isCanceled(get(r, 'canceled').trim())) g.canceled = true;
-    const cells = (Object.keys(ON_ORDER) as OrderAmount[]).flatMap((kind): Cell[] => {
-      const text = get(r, kind).trim(); const n = money(text, mark);
-      return n === null ? [] : [{ kind, n, text, is: `${kind}${belowZero(text, mark) ? '-' : ''}${n}` }];
-    });
-    // Nothing on a row that is left out may be added to the order it stands on.
-    if (why) {
-      const problem = { row: r, reason: why }; out.problems.push(problem); g.left.push({ problem, cells });
-      if (!back && qty >= 0) g.spareDate ??= date;
-      continue;
-    }
-    g.date ??= date;
-    for (const x of cells) { g.extra[x.kind].push(x.n); g.kept.add(x.is); }
-    if (!label) continue;
-    g.items++;
-    g.lines.push(...(byLine ? share(label, qty / M, price!) : [{ label, qty: qty / M, price: price! }]));
-  }
-  const once = (g: Group, kind: OrderAmount): number => {
-    const list = g.extra[kind]; const sum = list.reduce((a, b) => a + b, 0);
-    const amounts = list.filter((n) => n > 0);
-    if (amounts.length < 2) return sum;
-    const same = list.length === g.items && list.every((n) => n === list[0]);
-    const seen = (same ? out.repeated : out.added)[kind] ??= { orders: 0, example: { order: g.order, amounts } };
-    seen.orders++;
-    return same && !addUp.includes(kind) ? list[0]! : sum;
-  };
+/** Group first. Only complete, consistent orders reach the preview. */
+export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mark: DecimalMark, addUp: OrderAmount[] = []): SalesRead {
+  const out: SalesRead = { orders: [], canceled: [], problems: [], repeated: {}, added: {}, rows: new Map() };
+  const cols = safeColumns(grid, chosen);
+  const get = (r: number, role: SaleRole) => grid[r]?.[cols[role] ?? -1]?.trim() ?? '';
+  const flag = /cancel/i.test(get(0, 'canceled'));
   const seen = new Map<string, number>();
-  for (const g of groups) {
-    const name = g.order || `row ${g.row + 1}`;
-    if (g.canceled) { out.canceled.push(name); continue; }
-    for (const { problem, cells } of g.left) {
-      const lost = cells.filter((x) => x.n > 0 && !(g.lines.length && g.kept.has(x.is)));
-      if (lost.length) Object.assign(problem, { amounts: true, reason: `${problem.reason}. Not counted: ${lost.map((x) => `${ON_ORDER[x.kind]} ${x.text}`).join(', ')}. If this belongs to the order, type it on the sale` });
+  const data = grid.map((_, i) => i).filter(i => i && grid[i]!.some(Boolean));
+  for (const [id, rows] of Map.groupBy(data, r => get(r, 'order') || r)) {
+    const number = typeof id === 'string' ? id : ''; const row = rows[0]!;
+    const name = number || `row ${row + 1}`;
+    const reasons: string[] = []; const lines: SaleLine[] = [];
+    const items: number[] = []; const summaries: number[] = [];
+    let date = ''; let canceled = false;
+    for (const r of rows) {
+      const label = get(r, 'product'); const raw = get(r, cols.price === undefined ? 'total' : 'price');
+      const summary = !label && !raw; (summary ? summaries : items).push(r);
+      const count = get(r, 'qty');
+      const qty = summary || cols.qty === undefined ? M : /^[\d.,]+$/.test(count) && !/[.,]\d{6}\d*[1-9]/.test(count) ? parseNumber(count, mark) : null;
+      const status = get(r, 'canceled'); const day = get(r, 'date');
+      const back = /[-(]/.test(raw) || (!summary && /[-(]/.test(get(r, 'qty'))) || kinds.some(k => /[-(]/.test(get(r, k)));
+      if (flag ? status && !/^(no|false|0|n)$/i.test(status) : /cancel|void/i.test(status)) {
+        if (back) reasons.push(`Row ${r + 1}: cancellation only on a row taking something back. It may be partial`);
+        else canceled = true;
+      }
+      if (day) {
+        const d = readDate(day, order); // A numbered order has only one sale date.
+        if (!d || (date && date !== d)) reasons.push(`Row ${r + 1}: invalid or conflicting date ${day}`);
+        else date = d;
+      }
+      if (summary) continue;
+      const price = money(raw, mark);
+      if (!label) reasons.push(`Row ${r + 1}: no product name`);
+      if (price === null) reasons.push(`Row ${r + 1}: price ${raw || '(blank)'} is ${/[-(]/.test(raw) ? 'below zero' : 'unreadable'}`);
+      if (!qty || qty < M || qty % M || qty > 100_000 * M) reasons.push(`Row ${r + 1}: quantity ${get(r, 'qty') || '(blank)'} must be a whole number, 1 or more, up to 100,000`);
+      else if (price !== null) lines.push(...(cols.price === undefined ? share(label, qty / M, price) : [{ label, qty: qty / M, price }]));
     }
-    g.date ??= g.spareDate;
-    if (!g.lines.length) continue;
-    if (!g.date) { out.problems.push({ row: g.row, reason: 'No date, so this order was left out' }); continue; }
-    let key = g.order ? `o:${g.order}` : `r:${hash(`${g.date}|${g.lines.map((l) => `${l.label}|${l.qty}|${l.price}`).join('|')}`)}`;
-    if (!g.order) { const n = seen.get(key) ?? 0; seen.set(key, n + 1); key += `#${n}`; }
-    out.orders.push({
-      key, order: g.order, date: g.date, lines: g.lines,
-      postage: once(g, 'postage'), discount: once(g, 'discount'), refund: once(g, 'refund'), fee: g.extra.fee.length ? once(g, 'fee') : null,
+    if (canceled) { out.canceled.push(name); out.rows.set(`c:${name}`, rows); continue; }
+    if (!date) reasons.push('No date');
+    if (!items.length) reasons.push('No item and price');
+    const amounts = (rs: number[], k: OrderAmount) => rs.flatMap(r => {
+      const text = get(r, k); if (!text) return [];
+      const value = money(text, mark);
+      if (value === null || value % CENT) {
+        reasons.push(`Row ${r + 1}: ${ON_ORDER[k]} ${text} is ${/[-(]/.test(text) ? 'below zero' : 'not a readable amount in whole cents'}`); return [];
+      }
+      return [value];
     });
+    const canAsk = !reasons.length;
+    const amount = (k: OrderAmount) => {
+      const list = amounts(items, k); const totals = amounts(summaries, k);
+      const same = list.length === items.length && list.every(n => n === list[0]);
+      const positive = list.filter(n => n > 0);
+      if (positive.length > 1 && canAsk) {
+        const note = (same ? out.repeated : out.added)[k] ??= { orders: 0, example: { order: number, amounts: positive } };
+        note.orders++;
+      }
+      const n = !list.length ? totals[0] : same && !addUp.includes(k) ? list[0] : list.reduce((a, b) => a + b, 0);
+      if (n && n > 9_000_000 * M) reasons.push('Amount too large to save');
+      if (totals.some(t => t !== n)) reasons.push(`Conflicting amounts for ${ON_ORDER[k]}`);
+      return n;
+    };
+    const postage = amount('postage') ?? 0; const discount = amount('discount') ?? 0;
+    const fee = amount('fee') ?? null; const refund = amount('refund') ?? 0;
+    const paid = lines.reduce((a, l) => a + l.qty * l.price, postage) - discount;
+    if (!Number.isSafeInteger(paid) || lines.length > 200 || number.length > 80 || lines.some(l => l.label.length > 300)) reasons.push('Order too large to save');
+    if (paid < 0) reasons.push('Discount is more than the sale');
+    else if (refund > paid) reasons.push('Refund is more than the buyer paid');
+    if (reasons.length) {
+      out.problems.push({ row, reason: [number && `Order ${number}`, `Rows: ${rows.map(r => r + 1).join(', ')}`, ...reasons].filter(Boolean).join('. ') }); continue;
+    }
+    let key = number ? `o:${number}` : `r:${hash(`${date}|${lines.map(l => `${l.label}|${l.qty}|${l.price}`).join('|')}`)}`;
+    if (!number) { const n = seen.get(key) ?? 0; seen.set(key, n + 1); key += `#${n}`; }
+    out.rows.set(key, rows);
+    out.orders.push({ key, order: number, date, lines, postage, discount, refund, fee });
   }
   return out;
 }

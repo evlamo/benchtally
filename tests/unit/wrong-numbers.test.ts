@@ -39,17 +39,17 @@ describe('a row with an amount below zero in a sales file', () => {
     for (const column of ['Price', 'Total']) {
       const r = sales(`Date,Order,Item,Qty,${column}\n2026-03-04,1,Fig candle,1,18.00\n2026-03-09,2,Fig candle,1,${amount}`);
       expect(paid(r)).toEqual([18]);
-      expect(r.problems).toEqual([{ row: 2, reason: `${amount} for Fig candle is below zero. If it is a refund, type it on the sale it belongs to` }]);
+      expect(r.problems).toEqual([{ row: 2, reason: `Order 2. Rows: 3. Row 3: price ${amount} is below zero` }]);
     }
   });
-  it('does not let a refund row change the order it belongs to', () => {
+  it('leaves out the whole order for a negative refund row', () => {
     const r = sales('Date,Order,Item,Qty,Price,Shipping\n2026-03-09,1,Fig candle,1,-18.00,-5.00\n2026-03-04,1,Fig candle,1,18.00,5.00');
-    expect(r.orders).toMatchObject([{ order: '1', date: '2026-03-04', postage: c(5), lines: [{ qty: 1, price: c(18) }] }]);
+    expect(r.orders).toEqual([]); expect(r.problems[0]?.reason).toContain('postage charged -5.00 is below zero');
     expect(r.problems).toHaveLength(1);
   });
-  it('still reads a discount written below zero, and a free item', () => {
+  it('rejects a discount written below zero but keeps a free item', () => {
     const r = sales('Date,Order,Item,Qty,Price,Discount\n2026-03-04,1,Fig candle,1,18.00,-2.00\n2026-03-05,2,Sample,1,0.00,0');
-    expect(r.orders.map((o) => o.discount)).toEqual([c(2), 0]); expect(r.problems).toEqual([]);
+    expect(r.orders.map((o) => o.discount)).toEqual([0]); expect(r.problems[0]?.reason).toContain('discount -2.00 is below zero');
   });
 });
 

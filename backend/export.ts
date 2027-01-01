@@ -64,7 +64,7 @@ export function exportFile(db: Db, shopId: number, file: FileName, today: string
       const lines = linesBySale(db, shopId);
       const rows = db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).filter((s) => inYear(s.date)).flatMap((s) => {
         const o = saleOut(s, lines.get(s.id) ?? [], loaded, byId);
-        return o.lines.map((l, i): CellOut[] => [o.date, o.orderNo, o.channel, l.itemId ? byId.get(l.itemId)?.name ?? '' : l.label, l.qty, fine(l.price), l.missing ? 'missing' : cash(l.cost), l.made,
+        return o.lines.map((l, i): CellOut[] => [o.date, o.orderNo, o.channel, l.itemId ? byId.get(l.itemId)?.name ?? '' : l.label, l.qty, Number(plain(l.price)), l.missing ? 'missing' : cash(l.cost), l.made,
           ...(i === 0 ? [cash(o.postageCharged), cash(o.postagePaid), cash(o.discount), cash(o.refund), cash(o.fee), o.missing ? 'missing' : cash(o.kept)] : ['', '', '', '', '', '']), i === 0 ? o.note : '']);
       });
       return toCsv([...head, ['Date', 'Order', 'Sold on', 'Product', 'Quantity', 'Price each', 'Cost of goods', 'Made for this sale', 'Postage charged', 'Postage paid', 'Discount', 'Refund', 'Selling fees', 'Kept before your time', 'Note'], ...rows]);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { full } from '../../shared/money.ts';
 import { amountText } from '../../shared/units.ts';
 import type { HistoryRow, SaleOut } from '../../shared/types.ts';
 import { api } from '../api.ts';
@@ -71,7 +72,7 @@ function SaleRow({ o }: { o: SaleOut }) {
   const names = o.lines.map((l) => `${l.qty > 1 ? `${l.qty} ` : ''}${l.itemId ? s.byId.get(l.itemId)?.name ?? l.label : l.label}`).join(', ');
   const goods = o.lines.reduce((a, l) => a + l.qty * l.price, 0);
   const steps: Step[] = [
-    ...o.lines.map((l) => ({ label: l.itemId ? s.byId.get(l.itemId)?.name ?? l.label : l.label, work: `${l.qty} x ${s.$(l.price)}`, value: s.$(l.qty * l.price) })),
+    ...o.lines.map((l) => ({ label: l.itemId ? s.byId.get(l.itemId)?.name ?? l.label : l.label, work: `${l.qty} x ${full(l.price, s.shop.currency, 6)}`, value: s.$(l.qty * l.price) })),
     ...(o.postageCharged ? [{ label: 'Postage the buyer paid', value: s.$(o.postageCharged) }] : []),
     ...(o.discount ? [{ label: 'Less discount', value: s.$(-o.discount) }] : []),
     ...(o.refund ? [{ label: 'Less refund', value: s.$(-o.refund) }] : []),

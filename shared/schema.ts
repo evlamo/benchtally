@@ -75,7 +75,7 @@ export const saleIn = z.object({
   date: day, orderNo: text(80, 'The order number'), channel: text(80, 'Where it sold'), note: text(500, 'The note'),
   postageCharged: cashIn('Postage charged'), postagePaid: cashIn('Postage paid'), discount: cashIn('The discount'), refund: cashIn('The refund'),
   feeId: id.nullable(), fee: cashIn('The fee').nullable(),
-  lines: z.array(z.object({ id: id.optional(), itemId: id.nullable(), label: text(300, 'The product'), qty: int('How many').min(1, 'Sell at least 1.').max(100_000), price: cashIn('The price') })).min(1, 'Add at least one thing you sold.').max(200),
+  lines: z.array(z.object({ id: id.optional(), itemId: id.nullable(), label: text(300, 'The product'), qty: int('How many').min(1, 'Sell at least 1.').max(100_000), price: moneyIn('The price') })).min(1, 'Add at least one thing you sold.').max(200),
 });
 export const countIn = z.object({
   date: day, lines: z.array(z.object({ itemId: id, qty: int('The count').min(0, "A count can't be negative.").max(MAX), rate: rate.nullable().optional() })).min(1, 'Count at least one thing.').max(2000),
@@ -134,7 +134,7 @@ export const salesImportIn = z.object({
   match: z.array(z.object({ label: text(300, 'The product'), itemId: id.nullable() })).max(3000),
   orders: z.array(z.object({
     key: z.string().min(1).max(120), order: text(80, 'The order number'), date: day,
-    lines: z.array(z.object({ label: text(300, 'The product'), qty: int('How many').min(1).max(100_000), price: cashIn('The price') })).min(1).max(200),
+    lines: z.array(z.object({ label: text(300, 'The product'), qty: int('How many').min(1).max(100_000), price: moneyIn('The price') })).min(1).max(200),
     postage: cashIn('Postage'), discount: cashIn('The discount'), refund: cashIn('The refund'), fee: cashIn('The fee').nullable(),
     /** Fees and postage for this order alone. Without them it uses the fee set above and no postage. */
     feeId: id.nullable().optional(), postagePaid: cashIn('Postage paid').optional(),

@@ -486,8 +486,7 @@ export class Service {
       if (this.sameOrder(here, key, place)) { repeats++; continue; }
       const id = this.addSale({
         date: o.date, orderNo: o.order, channel: s.channel, note: '', postageCharged: o.postage, postagePaid: o.postagePaid ?? 0,
-        discount: Math.min(o.discount, o.lines.reduce((a, l) => a + l.price * l.qty, 0) + o.postage),
-        refund: Math.min(o.refund, Math.max(0, o.lines.reduce((a, l) => a + l.price * l.qty, 0) + o.postage - o.discount)),
+        discount: o.discount, refund: o.refund,
         feeId: o.feeId === undefined ? s.feeId : o.feeId, fee: o.fee, lines: o.lines.map((l) => ({ itemId: to.get(nameKey(l.label)) ?? null, label: l.label, qty: l.qty, price: l.price })),
       }, { ext_key: place ? `${key}${PLACE}${place}` : key, import_id: importId }, materials);
       here.set(key, [...here.get(key) ?? [], { id, place }]);
