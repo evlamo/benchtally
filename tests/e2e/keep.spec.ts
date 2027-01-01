@@ -57,7 +57,7 @@ test('two tabs never undo each other', async ({ page, context }) => {
 });
 
 test('built for a folder, it runs there, survives a reload on any page, and asks nobody else for anything', async ({ page }) => {
-  const at = 'http://127.0.0.1:4383/benchtally'; const asked: { url: string; method: string }[] = []; const faults: string[] = [];
+  const at = 'http://127.0.0.1:4403/benchtally'; const asked: { url: string; method: string }[] = []; const faults: string[] = [];
   page.on('request', (r) => asked.push({ url: r.url(), method: r.method() })); page.on('pageerror', (e) => faults.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') faults.push(m.text()); });
   await page.addInitScript(() => addEventListener('securitypolicyviolation', (e) => console.error('Blocked by the page policy:', e.violatedDirective, e.blockedURI)));
   await page.goto(`${at}/`); await page.getByRole('button', { name: 'Look around a sample shop' }).click(); await page.waitForURL(`${at}/bench`);
@@ -71,7 +71,7 @@ test('built for a folder, it runs there, survives a reload on any page, and asks
 
 /** Asks an address outside the app from inside the page, and says how many times that was asked for there and whether the page's own rules stopped it. */
 async function send(page: Page): Promise<{ arrived: number; stopped: boolean }> {
-  let arrived = 0; const other = createServer((_, res) => { arrived++; res.end('here'); }); await new Promise<void>((go) => other.listen(0, '127.0.0.1', go));
+  let arrived = 0; const other = createServer((_, res) => { arrived++; res.end('here'); }); await new Promise<void>((go) => other.listen(4402, '127.0.0.1', go));
   try {
     const stopped = await page.evaluate(async (url) => {
       let seen = false; addEventListener('securitypolicyviolation', (e) => { if (e.blockedURI.startsWith(url)) seen = true; });
@@ -83,10 +83,12 @@ async function send(page: Page): Promise<{ arrived: number; stopped: boolean }> 
 }
 
 test("even code that tried to send something would be stopped by the page's own rules", async ({ page }) => {
-  for (const at of ['http://127.0.0.1:4383/benchtally/', '/']) { await page.goto(at); await expect(page.locator('h1')).toBeVisible(); expect(await send(page), at).toEqual({ arrived: 0, stopped: true }); }
+  for (const at of ['http://127.0.0.1:4403/benchtally/', '/']) { await page.goto(at); await expect(page.locator('h1')).toBeVisible(); expect(await send(page), at).toEqual({ arrived: 0, stopped: true }); }
   // A page without those rules does send it. Without this part nobody would know that the check above can fail. It comes from a
   // server of its own, because Chrome treats an answer that a test makes up as a page from the internet, and stops that one itself.
   const index = readFileSync('dist/index.html', 'utf8'); const bare = index.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, ''); expect(bare).not.toBe(index);
-  const server = createServer((_, res) => { res.setHeader('content-type', 'text/html'); res.end(bare); }); await new Promise<void>((go) => server.listen(0, '127.0.0.1', go));
-  try { await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`); expect(await send(page)).toEqual({ arrived: 1, stopped: false }); } finally { server.close(); }
+  const server = createServer((_, res) => { res.setHeader('content-type', 'text/html'); res.end(bare); }); await new Promise<void>((go) => server.listen(4402, '127.0.0.1', go));
+  // Free this port before the receiver starts. The different host names keep the origins distinct.
+  try { await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`); } finally { await new Promise<void>((done) => server.close(() => done())); }
+  expect(await send(page)).toEqual({ arrived: 1, stopped: false });
 });
