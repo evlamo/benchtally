@@ -16,13 +16,13 @@ const total = async (page: Page) => (await call(page, 'GET', '/sales')).body.sal
 
 test('a partial file can leave out the overlap without removing an earlier order', async ({ page }) => {
   await guest(page); await open(page, file + '\n2026-04-11,B2,I2,Pot,20', 'Web Ref');
-  await save(page).click(); await expect(page.getByText('2 sales added').first()).toBeVisible();
+  await save(page).click(); await expect(page.getByRole('heading', { name: '2 sales added' })).toBeVisible();
   await open(page, file + '\n2026-04-12,C3,I3,Tin,8', 'Order ID');
   const note = page.getByTestId('again');
   await expect(note).toContainText('Rows 2 (I1)'); await expect(note).not.toContainText(/undo/i);
   await expect(save(page)).toBeDisabled(); await noSideScroll(page, 'overlap');
   await note.getByRole('button', { name: 'Add only the other 1 order' }).click();
-  await save(page).click(); await expect(page.getByText('1 sale added').first()).toBeVisible();
+  await save(page).click(); await expect(page.getByRole('heading', { name: '1 sale added' })).toBeVisible();
   expect(await total(page)).toBe(38e6);
 });
 
@@ -30,7 +30,7 @@ test('a second tab must check again, and a failed check has a way back', async (
   await guest(page); await open(page, file, 'Web Ref');
   const other = await page.context().newPage(); await open(other, file, 'Order ID');
   await expect(save(other)).toBeEnabled(); await save(page).click();
-  await expect(page.getByText('1 sale added').first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: '1 sale added' })).toBeVisible();
   await save(other).click(); const retry = other.getByRole('button', { name: 'Try again', exact: true });
   await expect(retry).toBeVisible(); await expect(save(other)).toBeDisabled();
   await other.evaluate(() => {
