@@ -106,7 +106,7 @@ test('S11 to S20 and S27: the whole worked example, typed by hand', async ({ pag
   await page.waitForURL('**/shelf');
 
   // S27: both sums
-  await page.goto(`/records?year=${new Date().getFullYear()}`);
+  await page.goto(`/records?year=${await page.evaluate(() => new Date().getFullYear())}`); // the page's year: around New Year this computer can be in another one
   await expect(page.getByTestId('cogs')).toHaveText('$37.00');
   await expect(page.getByTestId('cogs-2')).toHaveText('$37.00');
   await expect(page.getByTestId('sum')).toContainText('$15.00');

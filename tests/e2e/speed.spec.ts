@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, guest, recipes } from './help.ts';
+import { call, day, guest, recipes } from './help.ts';
 
 test('S22: 5,000 sales with every page under 2 seconds', async ({ page }) => {
   test.setTimeout(180_000);
@@ -15,7 +15,7 @@ test('S22: 5,000 sales with every page under 2 seconds', async ({ page }) => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.added).toBe(n);
   };
-  const month = new Date().toISOString().slice(0, 7);
+  const month = (await day(page)).slice(0, 7); // the page's own month: on the last evening of a month it is already the next one in UTC
   await load(1, 1001, `${month}-01`);
   await page.goto('/bench');
   await expect(page.getByText('1,001').first()).toBeVisible();
