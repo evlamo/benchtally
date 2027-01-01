@@ -56,7 +56,7 @@ test('correcting an earlier split import warns before the same sales count twice
   const open = async () => { await page.goto('/sales/import'); await page.getByLabel('Paste your sales').fill('Date,order_number,Item,Qty,Price,Shipping\n2026-02-01,FOX,Fig,1,10,5\n2026-02-01,FOX,Pot,2,10,5\n2026-02-03,BEE,Fig,1,10,5'); await page.getByRole('button', { name: 'Read my sales' }).click(); };
   const save = page.getByRole('button', { name: /^Save \d+ order/ }); const again = page.getByTestId('again'); const pick = page.getByLabel('Order number (optional)');
   await open(); await page.getByLabel('Each row is a separate order').check(); await save.click(); await expect(page.getByRole('heading', { name: '3 sales added' })).toBeVisible();
-  await open(); await expect(page.getByTestId('repeats')).toContainText('3 orders are already here'); await expect(again).toHaveCount(0);
+  await open(); await expect(page.getByTestId('repeats')).toContainText('3 sales match saved entries and are left out'); await expect(save).toBeDisabled(); await expect(again).toHaveCount(0);
   await pick.selectOption('1'); await expect(again).toContainText('Are all 2 of these orders already recorded?'); await expect(save).toBeDisabled(); await noSideScroll(page, 'sales already here');
   const different = again.getByRole('button', { name: 'No, these are different sales. Add them.' }); await different.click(); await expect(save).toBeEnabled(); await different.click(); await expect(save).toBeDisabled();
   await page.getByRole('button', { name: 'Use another file' }).click(); await page.getByRole('button', { name: 'Undo that import' }).click(); await page.getByRole('button', { name: 'Undo the import' }).click(); await expect(page.getByTestId('last-import')).toHaveCount(0);

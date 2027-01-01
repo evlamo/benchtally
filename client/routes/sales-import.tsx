@@ -116,6 +116,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const read = useMemo(() => perLine && scope === 'order' ? readSales(grid, cols, use!, mark, addUp, true, decisions) : perLine, [perLine, grid, cols, use, mark, addUp, scope, decisions]);
   const askStatus = read?.unknown.some(q => !decisions.has(q.key));
   const [showAll, setShowAll] = useState(false);
+  const [allColumns, setAllColumns] = useState(false);
   const future = read ? read.orders.filter((o) => o.date > today()) : [];
   const dated = useMemo(() => read ? withNumbers(grid, read, reading).filter(o => o.date <= today()) : [], [read, grid, reading]);
   const source = perLine?.orders.filter(o => o.date <= today()) ?? [];
@@ -141,6 +142,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const possible = result?.possible ?? [];
   const here = useMemo(() => result ? new Set([...result.known, ...(choice === 'skip' ? result.possible.map(x => x.key) : [])]) : null, [result, choice]);
   const orders = dated.filter(o => !here?.has(o.key)); const repeats = dated.filter(o => here?.has(o.key));
+  const unnumbered = repeats.some(o => !o.order);
+  const noNew = unnumbered ? 'All sales match saved entries' : 'Nothing new in this file';
   const askAgain = possible.length > 0 && !choice;
   const byKey = new Map(dated.map(o => [o.key, o]));
   const net = (o: SaleOrder) => o.lines.reduce((a, l) => a + l.qty * l.price, 0) + o.postage - o.discount - o.refund;
@@ -221,7 +224,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const questions = [use === null && 'the dates', ask && 'the price'].filter((x) => x !== false);
   const status = columns.length ? `Pick the ${columns.length > 1 ? `${columns.slice(0, -1).join(', ')} and ${columns.at(-1)} columns` : `${columns[0]} column`}`
     : questions.length ? `${questions.length > 1 ? 'Two questions' : 'One question'} about ${questions.join(' and ')}`
-      : here === null && dated.length ? 'Checking for repeats' : !orders.length && repeats.length ? 'Nothing new in this file' : `${count(orders.length, 'sale')}, ${s.$(orders.reduce((sum, o) => sum + net(o), 0))}${orders.some(o => o.refund) ? ' after refunds' : ''}${unmatched ? `, ${count(unmatched, 'name')} without a recipe` : ''}`;
+      : here === null && dated.length ? 'Checking for repeats' : !orders.length && repeats.length ? noNew : `${count(orders.length, 'sale')}, ${s.$(orders.reduce((sum, o) => sum + net(o), 0))}${orders.some(o => o.refund) ? ' after refunds' : ''}${unmatched ? `, ${count(unmatched, 'name')} without a recipe` : ''}`;
   const issue = pending.length ? ['Choose the columns', '[data-testid^="choose-"] button']
     : columns.length ? [status, 'missing']
     : use === null ? [status, '[name="order"]']
@@ -231,7 +234,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
     : askScope ? ['Check the repeated totals', '[data-testid="scope"] button']
     : askAgain ? ['Check for sales already here', '[data-testid="again"] button']
     : inLocked ? ['The year is locked', '#locked-year a']
-    : !orders.length ? [repeats.length ? 'Nothing new in this file' : 'No orders to add', choice === 'skip' ? '[data-testid="again"] button' : '#left-out summary'] : null;
+    : !orders.length ? [repeats.length ? noNew : 'No orders to add', choice === 'skip' ? '[data-testid="again"] button' : '#left-out summary'] : null;
   const showOpen = () => {
     if (issue?.[1] === 'missing') return toFirstError();
     if (!issue?.[1]) return;
@@ -241,8 +244,18 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const left = (read ? read.canceled.length + read.problems.length : 0) + repeats.length + future.length;
   const rowsOf = (key: string) => read?.rows.get(key)?.map(r => r + 1).join(', ');
   const title = (i: number) => heading[i] || `Column ${i + 1}`;
-  const hidden = [...reading.hidden].map(title);
   const unused = reading.unused(cols);
+  const shown = allColumns ? unused : unused.slice(0, 4);
+  const hidden = shown.filter(i => reading.hidden.has(i));
+  const amount = unused.find(i => reading.amounts.has(i) && reading.allowed(i, 'total'));
+  const priceHelp = amount === undefined ? 'Pick this one, or the total for the line.'
+    : `${title(amount).length <= 13 ? title(amount) : `Column ${amount + 1}`}? ${reading.orderTotal(amount) ? 'Pick as total.' : 'Check the price.'}`;
+  const whole = scope === 'order' && extra > 0;
+  const fields = SALE_ROLES.map(r => {
+    if (!whole) return r;
+    if (r.role === (cols.total === undefined ? 'price' : 'total')) return { ...r, name: 'Whole order when repeated', hint: `Counted once when repeated. Otherwise: ${r.role === 'total' ? 'each line' : 'each item'}.` };
+    return r.role === 'total' ? { ...r, name: 'Other total', hint: 'Choose to change the amount column' } : r;
+  });
   const lineSum = extra ? source.reduce((sum, o) => sum + net(o) + o.refund, 0) : 0;
   const checked = new Set(reading.statuses);
   if (cols.canceled !== undefined) checked.add(cols.canceled);
@@ -262,8 +275,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
           <div className="row">{q.columns.map(i => <button className="btn plain wrap-any" type="button" key={i} onClick={() => setCol(q.role, String(i))}>{i + 1}. {title(i)}: {grid[q.row]![i] || '(blank)'}</button>)}
           {!['date', 'product', 'price', 'total'].includes(q.role) && <button className="link" type="button" onClick={() => setCol(q.role, '')}>Use none of these</button>}</div>
         </div>)}
-        <div className="fields">{SALE_ROLES.map((r) => (
-          <SelectField key={r.role} label={`${r.name}${r.needed || r.role === 'price' || r.role === 'total' ? '' : ' (optional)'}`} hint={r.hint || undefined} value={cols[r.role] === undefined ? '' : String(cols[r.role])} error={r.needed && cols[r.role] === undefined ? `Pick the ${r.name.toLowerCase()} column.` : r.role === 'price' && priced === undefined ? 'Pick this one, or the total for the line.' : null} onChange={v => setCol(r.role, v)}>
+        <div className="fields">{fields.map((r) => (
+          <SelectField key={r.role} label={`${r.name}${r.needed || r.role === 'price' || r.role === 'total' ? '' : ' (optional)'}`} hint={r.hint || undefined} value={cols[r.role] === undefined ? '' : String(cols[r.role])} error={r.needed && cols[r.role] === undefined ? `Pick the ${r.name.toLowerCase()} column.` : r.role === 'price' && priced === undefined ? priceHelp : null} onChange={v => setCol(r.role, v)}>
             <option value="">{r.needed || pending.some(q => q.role === r.role) ? 'Pick a column' : cols[r.role] !== undefined || answered.includes(r.role) ? 'Use none' : 'None found'}</option>
             {heading.map((h, i) => (!reading.allowed(i, r.role) || (r.role === 'order' && reading.answers.has(i)) ? null : <option key={i} value={i}>{title(i)}{grid[1]?.[i] && !reading.statusOnly.has(i) && !/^name$/i.test(h.trim()) ? `: ${grid[1][i].slice(0, 24)}` : ''}</option>))}
           </SelectField>))}</div>
@@ -275,8 +288,12 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
           }}>{skip ? 'Yes, leave it out' : 'No, keep it'}</button>)}</div>
         </div>)}
         {read && checked.size > 0 && !askStatus && <p data-testid="canceled" className="note wrap-any">{count(read.canceled.length, 'sale')} left out as canceled or voided{read.canceled.length ? `: ${read.canceled.join(', ')}` : ''}.</p>}
-        {unused.length > 0 && <p className="note wrap-any" data-testid="unused">Not counted: {unused.map(title).join(', ')}. If one changes what the buyer paid or what it cost you, check the columns above.{unused.some(i => reading.rates.has(i)) && ' Replace percentages with money amounts and change the heading before reading again.'}</p>}
-        {hidden.length > 0 && <p className="small quiet wrap-any" data-testid="hidden">Left out for privacy or unclear contents: {hidden.join(', ')}. If one holds sale details, give it a clear heading and read again.</p>}
+        {unused.length > 0 && <div className="note wrap-any" data-testid="unused">
+          Not counted: {shown.map(title).join(', ')}.{' '}
+          {unused.length > 4 && <button className="link" type="button" aria-expanded={allColumns} onClick={() => setAllColumns(!allColumns)}>{allColumns ? 'Show fewer' : `Show all ${unused.length} columns`}</button>}
+          {unused.some(i => reading.rates.has(i)) && ' Replace percentages with money amounts and change the heading before reading again.'}
+          {hidden.length > 0 && <p className="small quiet" data-testid="hidden">Hidden for privacy or unclear contents: {hidden.map(title).join(', ')}. Remove personal details before renaming a sale column.</p>}
+        </div>}
         {risk && <div data-testid="split" className="note bad stack-s">
           <p>Orders may be split. The same value appears more than once in {risk}, but it is not used to join rows. Check the totals and pick the right order number column above.</p>
           <label className="check"><input type="checkbox" checked={separate} onChange={e => setSeparate(e.target.checked)} />{cols.order === undefined ? 'Each row is a separate order' : 'The selected order numbers are right'}</label>
@@ -291,7 +308,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
               <p>{diff ? `Different: ${diff}.` : 'These details match.'}</p>
             </li>;
           })}</ul>
-          <p>Amounts are after refunds. Edit changed orders on <Link to="/sales">Sales</Link>.{!single && ' If only some are new, import those separately.'}</p>
+          <p>Amounts are after refunds. Edit changed orders on <Link to="/sales">Sales</Link>.{!single && ' If only some are new, give each new sale a unique order number in an Order ID column and import just those sales.'}</p>
           <p className="strong">Skip {count(possible.length, 'sale')} worth {s.$(skipped)} only if every item is already recorded. Two customers can buy the same thing for the same price.</p>
           <div className="row">
             <button type="button" className={choice === 'skip' ? 'btn' : 'btn plain'} aria-pressed={choice === 'skip'} onClick={() => setChoice(choice === 'skip' ? null : 'skip')}>{single ? "Yes, it's the same sale. Skip it." : 'Yes, these are the same sales. Skip them.'}</button>
@@ -300,7 +317,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
         </div>}
         {settled === null && <fieldset><legend className="label">Is {grid.slice(1).map((r) => r[cols.date!] ?? '').find((t) => dateOrder([t]) === null)} month first or day first?</legend><div className="row"><label className="check"><input type="radio" name="order" checked={order === 'mdy'} onChange={() => setOrder('mdy')} />Month first</label><label className="check"><input type="radio" name="order" checked={order === 'dmy'} onChange={() => setOrder('dmy')} />Day first</label></div></fieldset>}
         {!askStatus && extra > 0 && <div className="note stack-s wrap-any" data-testid="scope">
-          <p>Where "{title(priced!)}" repeats on every line of an order, is it for each line or the whole order? Compare the file totals before refunds and repeats. A whole order total is shared equally across items, with any spare cents on the first items.</p>
+          <p>Where "{title(priced!)}" repeats on every line of an order, is it for each line{cols.price !== undefined && ' at the price per item'} or the whole order? Compare the file totals before refunds and repeats. A whole order total is shared equally across items, with any spare cents on the first items.</p>
           <div className="row">{(['line', 'order'] as const).map(k => <button key={k} type="button" aria-pressed={scope === k} className={scope === k ? 'btn' : 'btn plain'} onClick={() => setScope(k)}>{k === 'line' ? 'Each line' : 'Whole order'}: {s.$(k === 'line' ? lineSum : lineSum - extra)}</button>)}</div>
         </div>}
         {ask && <fieldset className="note stack-s" data-testid="ask-price"><legend className="sr">What the {heading[priced!]} column holds</legend>
@@ -327,17 +344,17 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
         </section>)}
       {read && (
         <section className="sheet flush" aria-labelledby="pre-h"><div className="sheet-head"><h2 id="pre-h">{count(orders.length, 'order')} to add</h2><span className="quiet small">{dated.length > 6 && <button type="button" className="link" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show first 6' : 'Show all ' + dated.length}</button>}</span></div>
-          {repeats.length > 0 && <p className="note" style={{ margin: '12px 16px 0' }} data-testid="repeats">{count(repeats.length, 'order is', 'orders are')} already here, so {repeats.length === 1 ? 'it is' : 'they are'} left out of these totals and won't be added again.</p>}
+          {repeats.length > 0 && <p className="note" style={{ margin: '12px 16px 0' }} data-testid="repeats">{unnumbered ? <>{count(repeats.length, 'sale matches', 'sales match')} saved entries and {repeats.length === 1 ? 'is' : 'are'} left out. Without numbers, equal sales can look like repeats. Give each new sale a unique order number in an Order ID column. Import only the new sales and choose to add them if asked.</> : <>{count(repeats.length, 'order is', 'orders are')} already here, so {repeats.length === 1 ? 'it is' : 'they are'} left out of these totals and won't be added again.</>}</p>}
           <p style={{ padding: '12px 16px' }} data-testid="sales-totals">Buyers paid <span className="num strong">{s.$(sums.paid)}</span>. Fees <span className="num strong">{s.$(sums.fee)}</span>.{anyPostage && <> Postage you pay <span className="num strong">{s.$(sums.postage)}</span>.</>}</p>
           <div className="scroll" tabIndex={0} role="region" aria-label="Orders to add"><table className="orders" data-testid="sales-preview"><thead><tr><th>Date</th><th>Order</th><th>Items</th><th className="right">Buyer paid</th><th className="right">Fee</th>{anyPostage && <th className="right">Postage you pay</th>}</tr></thead><tbody>
-            {[...orders, ...repeats].slice(0, showAll ? undefined : 6).map((o) => { const c = costOf(o); return <tr key={o.key}><td className="nowrap">{dayText(o.date)}</td><td className={o.order ? 'numbered' : undefined}>{o.order}{here?.has(o.key) && <> <span className="tag">Already here</span></>}</td><td className="wrap-any">{o.lines.map((l) => `${l.qty} x ${l.label.slice(0, 50)}`).join(', ')}{o.refund > 0 && <span className="quiet"> (refund {s.$(o.refund)})</span>}</td><td className="right num">{s.$(c.paid)}</td><td className="right num">{s.$(c.fee)}</td>{anyPostage && <td className="right num">{s.$(c.postagePaid)}</td>}</tr>; })}
+            {[...orders, ...repeats].slice(0, showAll ? undefined : 6).map((o) => { const c = costOf(o); return <tr key={o.key}><td className="nowrap">{dayText(o.date)}</td><td className={o.order ? 'numbered' : undefined}>{o.order}{here?.has(o.key) && <> <span className="tag">{o.order ? 'Already here' : 'Matches a saved sale'}</span></>}</td><td className="wrap-any">{o.lines.map((l) => `${l.qty} x ${l.label.slice(0, 50)}`).join(', ')}{o.refund > 0 && <span className="quiet"> (refund {s.$(o.refund)})</span>}</td><td className="right num">{s.$(c.paid)}</td><td className="right num">{s.$(c.fee)}</td>{anyPostage && <td className="right num">{s.$(c.postagePaid)}</td>}</tr>; })}
           </tbody></table></div></section>)}
       {read && left > 0 && (
         <details id="left-out" className="sheet wrap-any" open><summary className="strong">Left out: {count(left, 'order')}</summary>
           <ul className="ticks">
             {read.canceled.map(n => <li key={'c:' + n}>1 canceled order: {n} (rows: {rowsOf('c:' + n)})</li>)}
             {future.map(o => <li key={o.key}>Order {o.order} (rows: {rowsOf(o.key)}) is dated in the future: {o.date}.</li>)}
-            {repeats.map(o => <li key={o.key}>Order {o.order} (rows: {rowsOf(o.key)}) is already here.</li>)}
+            {repeats.map(o => <li key={o.key}>{o.order ? `Order ${o.order} (rows: ${rowsOf(o.key)}) is already here.` : `Row ${rowsOf(o.key)} matches a saved sale.`}</li>)}
             {read.problems.map(p => <li key={p.row}>{p.reason}.</li>)}
           </ul>
           {read.problems.length > 0 && <p>Check the original order. For a real sale, type the whole sale by hand on the <Link to="/sales">Sales page</Link>. Use positive amounts for discounts and refunds.</p>}
