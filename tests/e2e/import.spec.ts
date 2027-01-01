@@ -172,7 +172,7 @@ test('S9: undo removes only the import, and is refused once something uses it', 
   await page.goto('/import');
   await paste(page, sheet('2-candle-long.csv'));
   await page.getByRole('button', { name: 'Save 2 recipes' }).click();
-  await page.getByRole('button', { name: 'Undo this import' }).click();
+  await page.getByRole('button', { name: 'Undo this import' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Undo the import' }).click();
   await expect(page.getByTestId('found')).toContainText('Fig & Cedar 8oz');
   let { body } = await call(page, 'GET', '/state');
   expect(body.recipes).toEqual([]); expect(body.items.map((i: { name: string }) => i.name)).toEqual(['Kept from before']);

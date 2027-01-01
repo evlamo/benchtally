@@ -13,7 +13,7 @@ import { api, today } from '../api.ts';
 import { PASTE_KEY, PasteBox } from '../parts/paste.tsx';
 import { Columns, placeName, TemplateLink } from '../parts/columns.tsx';
 import { Page } from '../parts/shell.tsx';
-import { LastRecipes } from '../parts/undo.tsx';
+import { LastRecipes, RecipesGo, UndoImport } from '../parts/undo.tsx';
 import { count, dayText, Cancel, Dialog, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { useShop, useStore, viewRecipe } from '../store.tsx';
 
@@ -482,14 +482,12 @@ function CellDialog({ r, c, grid, original, draft, fixes, fix, onClose }: { r: n
 function Done({ info, onUndo, onAnother }: { info: DoneInfo; onUndo: () => void; onAnother: () => void }) {
   const s = useShop();
   const go = useNavigate();
-  const toast = useToast();
   const save = useSave();
   const [typed, setTyped] = useState<Record<number, { price: string; minutes: string }>>({});
   const { errors: bad, refuse } = useErrors();
   const [fee, setFee] = useState('');
   const mine = info.recipes.flatMap((id) => s.recipes.filter((r) => r.id === id));
   const need = mine.filter((r) => r.price === null || r.minutes === null);
-  const undo = () => save.run(async (key) => { await api.send('POST', `/imports/${info.id}/undo`, {}, key); await s.refresh(); toast('Import undone. Your sheet is still here.'); onUndo(); });
   const add = (e: React.FormEvent) => {
     e.preventDefault();
     const errors: Record<string, string> = {}; const jobs: { id: number; body: unknown }[] = [];
@@ -518,8 +516,7 @@ function Done({ info, onUndo, onAnother }: { info: DoneInfo; onUndo: () => void;
           </form>) : <div className="sheet stack"><h2>All set</h2><p>Your recipes are ready.</p><div><Link to="/bench" className="btn">See what pays best</Link></div></div>}
         <div className="stack-l">
           <section className="sheet flush"><div className="sheet-head"><h2>What was added</h2></div><ul className="rows">{mine.map((r) => <li key={r.id}><Link className="rowlink" style={{ minHeight: 48, gridTemplateColumns: '1fr auto' }} to={`/recipes/${r.id}`}><span className="name">{r.name}</span></Link></li>)}</ul></section>
-          <div className="row"><button type="button" className="link" disabled={save.busy} onClick={undo}>Undo this import</button><button type="button" className="link" onClick={onAnother}>Import another sheet</button></div>
-          {!need.length && <SaveError error={save.error} />}
+          <div className="row"><UndoImport id={info.id} which="this" after="Your sheet is still here." done={onUndo}><RecipesGo n={mine.length} /></UndoImport><button type="button" className="link" onClick={onAnother}>Import another sheet</button></div>
         </div>
       </div>
     </Page>

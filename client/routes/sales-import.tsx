@@ -7,10 +7,10 @@ import type { DecimalMark } from '../../shared/money.ts';
 import { orderDefaults, orderFees } from '../../shared/recipe.ts';
 import { api, ApiFail, today } from '../api.ts';
 import { Page } from '../parts/shell.tsx';
-import { count, dayText, EarlyNote, SaveError, SelectField, TextField, toFirstError, useSave, useToast } from '../parts/ui.tsx';
+import { count, dayText, EarlyNote, SaveError, SelectField, TextField, toFirstError, useSave } from '../parts/ui.tsx';
 import { feeRule, useShop } from '../store.tsx';
 import { PasteBox } from '../parts/paste.tsx';
-import { LastSales } from '../parts/undo.tsx';
+import { LastSales, SalesGo, UndoImport } from '../parts/undo.tsx';
 
 interface Sheet { grid: Grid; mark: DecimalMark }
 const AMOUNT_NAMES: Record<OrderAmount, string> = { postage: 'Postage', discount: 'Discounts', fee: 'Selling fees', refund: 'Refunds' };
@@ -207,17 +207,13 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
 
 function Finished({ result, again }: { result: Result; again: () => void }) {
   const s = useShop();
-  const save = useSave();
-  const toast = useToast();
-  const undo = () => save.run(async (key) => { await api.send('POST', `/imports/${result.importId}/undo`, {}, key); await s.refresh(); toast('Import undone.'); again(); });
   return (
     <Page title={result.added ? `${count(result.added, 'sale')} added` : 'Nothing new in that file'} record={false}>
       <div className="sheet stack measure">
         {result.repeats > 0 && <p>{count(result.repeats, 'order was', 'orders were')} already here, so {result.repeats === 1 ? 'it was' : 'they were'} left alone.</p>}
         {result.added > 0 && <p>Finished goods and materials have come off your shelf.</p>}
         {s.unmatched > 0 && <p><Link to="/sales?show=unmatched">Match {count(s.unmatched, 'sold item')}</Link> to a recipe so their cost counts.</p>}
-        <div className="row"><Link to="/sales" className="btn">See my sales</Link><button type="button" className="btn plain" onClick={again}>Import another file</button>{result.added > 0 && <button type="button" className="link" disabled={save.busy} onClick={undo}>Undo this import</button>}</div>
-        <SaveError error={save.error} />
+        <div className="row"><Link to="/sales" className="btn">See my sales</Link><button type="button" className="btn plain" onClick={again}>Import another file</button>{result.added > 0 && <UndoImport id={result.importId} which="this" after="Everything it added is gone." done={again}><SalesGo n={result.added} /></UndoImport>}</div>
       </div>
     </Page>
   );

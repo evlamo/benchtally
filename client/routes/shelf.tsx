@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { M, mulDiv, plain } from '../../shared/money.ts';
+import { full, M, mulDiv, plain } from '../../shared/money.ts';
 import { amountText, fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
 import { needsLook } from '../../shared/edit.ts';
 import type { CountCheck, Effect, Item, TraceOut } from '../../shared/types.ts';
@@ -8,7 +8,7 @@ import { api, type ApiFail, today } from '../api.ts';
 import { Page } from '../parts/shell.tsx';
 import { EffectNote, useRecord } from '../parts/record.tsx';
 import { costsNow, type NewCost, newCosts, Ripple } from '../parts/ripple.tsx';
-import { count, dayText, Cancel, Dialog, EarlyNote, Empty, LoadError, Loading, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, toFirstError, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
+import { count, dayText, Cancel, Dialog, EarlyNote, Empty, LoadError, Loading, MathButton, MoneyField, NumField, readNumber, ROUNDED, SaveError, SelectField, TextField, toFirstError, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { batchesLeft, below, eachText, onShelf, rateText, stockOf, sumCents, useShop, viewRecipe } from '../store.tsx';
 import { WeighDialog } from './recipes.tsx';
 
@@ -25,7 +25,7 @@ export function Shelf() {
   const value = (list: Item[]) => sumCents(list.map((i) => (i.tracked && i.value > 0 ? i.value : 0)));
   const total = value(live);
   const uncounted = live.filter((i) => i.kind === 'material' && !i.tracked).length;
-  const steps = live.filter((i) => i.tracked && i.value !== 0).sort((a, b) => b.value - a.value).map((i) => ({ label: i.name, work: `${amountText(i.onHand, i.unit)} at the average paid`, value: s.$(i.value) }));
+  const steps = live.filter((i) => i.tracked && i.value > 0).sort((a, b) => b.value - a.value).map((i) => ({ label: i.name, work: `${amountText(i.onHand, i.unit)} at the average paid`, value: s.$(i.value) }));
   if (!live.length) return <Page title="Shelf" record={false}><Empty action={<div className="row"><button type="button" className="btn yellow" onClick={() => setAdd(true)}>Add a material</button><Link className="btn plain" to="/import">Import a spreadsheet</Link></div>}>Your shelf is empty. Materials land here when you add a recipe, a purchase or a spreadsheet.</Empty>{add && <MaterialDialog onClose={() => setAdd(false)} />}</Page>;
   return (
     <Page title="Shelf" actions={<>{s.recipes.length > 0 && <Link className="btn plain" to="/shelf/plan">What to buy</Link>}<Link className="btn plain" to="/count">Count the shelf</Link><button type="button" className="btn plain" onClick={() => setAdd(true)}>Add a material</button></>}>
@@ -71,7 +71,7 @@ export function ShelfItem() {
   const { id } = useParams();
   const item = s.byId.get(Number(id));
   const [rows, setRows] = useState<TraceOut[] | null>(null); const [fail, setFail] = useState(''); const [all, setAll] = useState(false);
-  const [edit, setEdit] = useState(false); const [weigh, setWeigh] = useState(false); const [starting, setStarting] = useState(false);
+  const [edit, setEdit] = useState(false); const [kill, setKill] = useState(false); const [weigh, setWeigh] = useState(false); const [starting, setStarting] = useState(false);
   const fetchRows = () => { setFail(''); api.get<{ rows: TraceOut[] }>(`/items/${id}/trace`).then((r) => setRows(r.rows), (e) => setFail(e.message)); };
   useEffect(fetchRows, [id, s.items]);
   if (!item || !onShelf(item)) return <Page title="Not on the shelf"><p>That isn't on your shelf. It may have been deleted.</p><Link className="btn" to="/shelf">Back to the shelf</Link></Page>;
@@ -98,7 +98,7 @@ export function ShelfItem() {
               <div><dt>On hand</dt><dd className={state === 'below' ? 'loss' : ''} data-testid="on-hand">{item.tracked || state === 'below' ? amountText(item.onHand, item.unit) : material ? 'Not counted yet' : 'None'}</dd></div>
               {item.tracked && <div><dt>Worth</dt><dd>{s.$(item.value)}</dd></div>}
             </dl>
-            {item.tracked && item.onHand > 0 && <p>Average paid: <span className="num strong" data-testid="average">{s.$(mulDiv(item.value, toBase(M, item.unit), item.onHand), true)}</span> {perOne(item.unit)} <MathButton title={`Average for ${item.name}`} steps={[{ label: 'Value on hand', value: s.$(item.value) }, { label: 'Amount on hand', value: amountText(item.onHand, item.unit) }, { label: 'Average paid', work: 'Value divided by amount', value: s.$(mulDiv(item.value, toBase(M, item.unit), item.onHand), true), strong: true }]} intro="Every purchase is added to what was already there. Using some leaves the average the same." /></p>}
+            {item.tracked && item.onHand > 0 && <p>Average paid: <span className="num strong" data-testid="average">{s.$(mulDiv(item.value, toBase(M, item.unit), item.onHand), true)}</span> {perOne(item.unit)} <MathButton title={`Average for ${item.name}`} note={ROUNDED} steps={[{ label: 'Value on hand', value: full(item.value, s.shop.currency) }, { label: 'Amount on hand', value: amountText(item.onHand, item.unit, 4) }, { label: 'Average paid', work: 'Value divided by amount', value: s.$(mulDiv(item.value, toBase(M, item.unit), item.onHand), true), strong: true }]} intro="Every purchase is added to what was already there. Using some leaves the average the same." /></p>}
             {material && <p>Latest price: <span className="strong">{rateText(item, s.$)}</span>{item.priceDate && <span className="quiet">, {dayText(item.priceDate, true)}</span>}</p>}
             {state === 'below' && <p className="note bad">More was used than you had. {material ? 'Add the missing purchase, or count what is there.' : 'Add the missing batch, or count what is there.'}</p>}
             {material && item.tracked && !item.known && state !== 'below' && <p className="quiet">Bought, but never counted. If you had some before, count it.</p>}
@@ -108,10 +108,10 @@ export function ShelfItem() {
             <div className="row"><Link to={`/count?item=${item.id}`} className="link">Count it</Link>{material && ['weight', 'volume'].includes(item.dim) && <button type="button" className="link" onClick={() => setWeigh(true)}>{item.density ? 'Change its weight' : 'Set weight of a spoonful'}</button>}<button type="button" className="link" onClick={() => setStarting(true)}>Set starting stock</button></div>
           </section>
           {material && <section className="sheet stack-s"><h2>Used in</h2>{usedIn.length ? <ul className="ticks">{usedIn.map((r) => <li key={r.id}><Link to={`/recipes/${r.id}`}>{r.name}</Link> <span className="quiet small">{eachText(viewRecipe(r, s, s.byId), s.$)}{viewRecipe(r, s, s.byId).costing.complete && ' each'}</span></li>)}</ul> : <p>No recipes yet.</p>}</section>}
-          <SaveError error={save.error} />
-          {material && <div><button type="button" className="link loss" disabled={save.busy} onClick={remove}>Delete material</button></div>}
+          {material && <div><button type="button" className="link loss" onClick={() => setKill(true)}>Delete material</button></div>}
         </div>
       </div>
+      {kill && <Dialog title={`Delete ${item.name}?`} onClose={() => { setKill(false); save.setError(null); }} foot={<><button type="button" className="btn danger" disabled={save.busy} onClick={remove}>Delete</button><button type="button" className="btn plain" onClick={() => { setKill(false); save.setError(null); }}>Keep it</button></>}><p>This can't be taken back.</p><SaveError error={save.error} /></Dialog>}
       {edit && <MaterialDialog item={item} onClose={() => setEdit(false)} />}
       {weigh && <WeighDialog item={item} onClose={() => setWeigh(false)} />}
       {starting && <StartDialog item={item} onClose={() => setStarting(false)} />}
