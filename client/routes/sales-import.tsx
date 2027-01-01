@@ -247,7 +247,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const unused = reading.unused(cols);
   const shown = allColumns ? unused : unused.slice(0, 4);
   const hidden = shown.filter(i => reading.hidden.has(i));
-  const amount = unused.find(i => reading.amounts.has(i) && reading.allowed(i, 'total'));
+  const amounts = unused.filter(i => reading.amounts.has(i) && reading.allowed(i, 'total'));
+  const amount = amounts.find(reading.orderTotal) ?? amounts[0];
   const priceHelp = amount === undefined ? 'Pick this one, or the total for the line.'
     : `${title(amount).length <= 13 ? title(amount) : `Column ${amount + 1}`}? ${reading.orderTotal(amount) ? 'Pick as total.' : 'Check the price.'}`;
   const whole = scope === 'order' && extra > 0;
@@ -280,7 +281,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
             <option value="">{r.needed || pending.some(q => q.role === r.role) ? 'Pick a column' : cols[r.role] !== undefined || answered.includes(r.role) ? 'Use none' : 'None found'}</option>
             {heading.map((h, i) => (!reading.allowed(i, r.role) || (r.role === 'order' && reading.answers.has(i)) ? null : <option key={i} value={i}>{title(i)}{grid[1]?.[i] && !reading.statusOnly.has(i) && !/^name$/i.test(h.trim()) ? `: ${grid[1][i].slice(0, 24)}` : ''}</option>))}
           </SelectField>))}</div>
-        {checked.size > 0 && <p className="small quiet wrap-any">Checked for cancellations, voids and refunds: {[...checked].map(title).join(', ')}. Recognized status columns always count.</p>}
+        {checked.size > 0 && <p className="small quiet wrap-any">Columns checked for cancellations, voids and refunds: {[...checked].map(title).join(', ')}. We check all recognized status columns, even if you pick another.</p>}
         {read?.unknown.map(q => <div key={q.key} className="note stack-s wrap-any" data-testid="status-question" data-open={!decisions.has(q.key)}>
           <p>In column {q.column + 1}, {title(q.column)}, does {q.code ? `"${q.code}"` : 'the entry'} on row {q.row + 1} mean the order was canceled or voided? This answer applies to every matching entry in that column.</p>
           <div className="row">{[true, false].map(skip => <button key={String(skip)} type="button" aria-pressed={decisions.get(q.key) === skip} className={decisions.get(q.key) === skip ? 'btn' : 'btn plain'} onClick={() => {

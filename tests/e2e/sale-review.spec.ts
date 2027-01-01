@@ -46,7 +46,7 @@ test('whole order changes the field, explanation and sum beside Save', async ({ 
   await expect(page.locator('.savebar')).toContainText('1 sale, $20.00'); expect((await finish(page))[0].total).toBe(20e6);
 });
 test('a missing price points to the amount, and a long note expands without private values', async ({ page }) => {
-  await guest(page); await read(page, pair.replace('Amount paid', 'Order Total'));
+  await guest(page); await read(page, pair.replace('Amount paid', 'Tip,Order Total').replaceAll(',20', ',2,20'));
   await expect(page.getByLabel(/^Price each/).locator('..').locator('.err')).toContainText('Order Total');
   await read(page, 'Date,Item,Price,Buyer,Color,Size,Notes,Card holder,Tax,Tip\n2026-03-05,Fig,20,ZZ123,Blue,M,XYZ,CC555,2,1');
   const note = page.getByTestId('unused'); await expect(note).toContainText('Not counted: Tax, Tip');
