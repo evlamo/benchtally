@@ -124,6 +124,8 @@ export type OrderAmount = 'postage' | 'discount' | 'fee' | 'refund';
 export interface Counted { orders: number; example: { order: string; amounts: number[] } }
 
 export interface SalesRead {
+  /** Extra money if identical item rows are line totals rather than one order total. */
+  scope: Map<string, number>;
   /** The same amount on every line of an order. Counted once, unless the user says to add them up. */
   repeated: Partial<Record<OrderAmount, Counted>>;
   /** Different amounts on the lines of one order, which were added. */
@@ -142,8 +144,8 @@ const kinds = Object.keys(ON_ORDER) as OrderAmount[];
 const unsigned = (text: string) => text.replace(/^\((.*)\)$|^([^\d-]*)-\s*/, '$1$2');
 
 /** Group first. Only complete, consistent orders reach the preview. */
-export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mark: DecimalMark, addUp: OrderAmount[] = []): SalesRead {
-  const out: SalesRead = { orders: [], canceled: [], problems: [], repeated: {}, added: {}, minus: {}, rows: new Map() };
+export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mark: DecimalMark, addUp: OrderAmount[] = [], whole = false): SalesRead {
+  const out: SalesRead = { scope: new Map(), orders: [], canceled: [], problems: [], repeated: {}, added: {}, minus: {}, rows: new Map() };
   const reading = resolveColumns(grid); const { shopify } = reading;
   const cols = safeColumns(grid, chosen, reading);
   const cell = (r: number, role: SaleRole) => grid[r]?.[cols[role] ?? -1]?.trim() ?? '';
@@ -208,6 +210,26 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
       }
       return [value];
     });
+    // Compare the original rows, not the parts produced by cent rounding.
+    let extra = 0;
+    if (!reasons.length && items.length > 1 && cols.total !== undefined && reading.ambiguousAmount(cols.total)) {
+      const total = money(get(items[0]!, 'total'), mark);
+      if (total && items.every(r => money(get(r, 'total'), mark) === total)) {
+        extra = total * (items.length - 1);
+        if (whole) {
+          // No individual prices were supplied. Divide across units without losing a cent.
+          const step = total % CENT === 0 ? CENT : 1;
+          const qty = lines.reduce((n, l) => n + l.qty, 0);
+          const each = Math.floor(total / step / qty);
+          let remainder = total / step - each * qty;
+          const shared = lines.flatMap(l => {
+            const over = Math.min(l.qty, remainder); remainder -= over;
+            return share(l.label, l.qty, (each * l.qty + over) * step);
+          });
+          lines.splice(0, lines.length, ...shared);
+        }
+      }
+    }
     const canAsk = !reasons.length;
     const amount = (k: OrderAmount) => {
       const list = amounts(items, k); const totals = amounts(summaries, k);
@@ -243,6 +265,7 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
     }
     let key = number ? `o:${number}` : `r:${hash(`${date}|${lines.map(l => `${l.label}|${l.qty}|${l.price}`).join('|')}`)}`;
     if (!number) { const n = seen.get(key) ?? 0; seen.set(key, n + 1); key += `#${n}`; }
+    if (extra) out.scope.set(key, extra);
     out.rows.set(key, rows);
     for (const k of signed) {
       const n = k === 'fee' ? fee : discount;
