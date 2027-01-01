@@ -209,12 +209,21 @@ const MAKES_LABEL = /^(makes?|yields?|servings|batch( size| makes| yield)?|recip
 /** Every cell on its own first, then with what the cells around it say about it. */
 const cellsOf = (grid: Grid, mark: DecimalMark): Cell[][] => frame(grid, plainCells(grid, mark));
 function plainCells(grid: Grid, mark: DecimalMark): Cell[][] {
+  // The same pack size or price can occur thousands of times. Only its reading in isolation is shared.
+  const seen = new Map<string, Cell>();
+  const plainCell = (text: string) => {
+    const prior = seen.get(text);
+    if (prior) return prior;
+    const cell = readCell(text, mark);
+    seen.set(text, cell);
+    return cell;
+  };
   /** Lines with prices, or the headings over them. */
-  const overLines = (row: string[] | undefined) => { const kinds = (row ?? []).map((t) => readCell(t, mark).kind).filter((k) => k !== 'empty'); return kinds.length > 2 && kinds.every((k) => k === 'text' || k === 'unit') ? 'headings' : kinds.slice(1).some((k) => k === 'money' || k === 'rate'); };
+  const overLines = (row: string[] | undefined) => { const kinds = (row ?? []).map((t) => plainCell(t).kind).filter((k) => k !== 'empty'); return kinds.length > 2 && kinds.every((k) => k === 'text' || k === 'unit') ? 'headings' : kinds.slice(1).some((k) => k === 'money' || k === 'rate'); };
   // Columns whose heading says cents, from that heading down.
   const cents = new Set<number>();
   return grid.map((row, r) => {
-    const cells = row.map((t, c): Cell => { const x = readCell(t, mark); return x.kind === 'number' && cents.has(c) ? { kind: 'money', n: Math.round(x.n / 100) } : x; });
+    const cells = row.map((t, c): Cell => { const x = plainCell(t); return x.kind === 'number' && cents.has(c) ? { kind: 'money', n: Math.round(x.n / 100) } : { ...x }; });
     row.forEach((t, c) => { if (IN_CENTS.test(t)) cents.add(c); });
     const [name, many, more] = row.flatMap((t, i) => (t ? [i] : [])); const x = many === undefined ? undefined : cells[many]!;
     const count = x?.kind === 'amount' || (x?.kind === 'text' && THINGS.test(inDigits(row[many!]!))) ? piecesIn(row[many!]!, x) : null;
