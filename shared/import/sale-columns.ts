@@ -4,7 +4,7 @@ import type { SaleColumns, SaleRole } from './sales.ts';
 const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}]/gu, '')
   .replace(/(?:usd|gbp|cad|eur|aud|nzd)$/, '').replace(/amt$/, 'amount');
 // Keep number marks in the role key, but never let one break a privacy word.
-const roleKey = (s: string) => plain(s.normalize('NFKC').replace(/#/g, 'number')).replace(/^(?:txn|trans)(?=id|no|number|code|ref|date|fee|status|$)/, 'transaction');
+const roleKey = (s: string) => plain(s.normalize('NFKC').replace(/#/g, 'number').replace(/p\s*&\s*p/i, 'pnp')).replace(/^(?:txn|trans)(?=id|no|number|code|ref|date|fee|status|$)/, 'transaction');
 const status = /^cancel$|status(?:code|text|description)?$|(?:order|sale|payment|financial|transaction|fulfil+ment|refund|invoice|purchase)state$|(?:cancell?ed|cancellation|voided|void)(?:at|date|flag|reason|on)?$/;
 const aboutSomeone = /(?:purchased|bought|placed|ordered|paid|requested|created)by|sendto|sentto|mailto|giftfor|collectedby|instagram|guest|shippinglabel|attention|attn|shopper|payer|accountholder|consignee|addressee|contact|member|employee|cashier/;
 const person = /(?<!in)person|buyer|customer|client|purchaser|recipient|contact|staff|employee|user|vendor|seller|company|soldto|billing|billto|ship(?:ping)?to(?!tal)|deliver(?:y)?to(?!tal)|addr|street|city|town|county|zip|postcode|postal|province|country|phone|mobile|email|telephone|^tel|fax|card|giftmessage|note|token/;
@@ -52,13 +52,15 @@ function layout(h: string[]) {
 interface Question { role: SaleRole; columns: number[]; row: number }
 /** One reading serves the pickers, saved choices, order checks and parser. Never sample only the first row. */
 export function resolveColumns(grid: Grid) {
-  const head = grid[0] ?? []; const h = head.map(s => roleKey(s.replace(/p\s*&\s*p/i, 'pnp'))); const rows = grid.slice(1);
+  const head = grid[0] ?? []; const h = head.map(roleKey); const rows = grid.slice(1);
   const { shopify, fixed } = layout(h);
   const candidates = new Map<SaleRole, number[]>(); const hidden = new Set<number>(); const answers = new Set<number>();
   const flags = new Set<number>();
   const amounts = new Set<number>(); const rates = new Set<number>();
   const isMoney = (role: SaleRole) => ['price','total','postage','discount','refund','fee'].includes(role);
+  const orderTotal = (i: number) => /^order(?:total|subtotal|amount)$/.test(h[i]!);
   const allowed = (i: number, role: SaleRole) => h[i] !== undefined && !hidden.has(i) && (h[i] !== 'name' || role === 'order')
+    && !(role === 'price' && orderTotal(i))
     && !(isMoney(role) && (rates.has(i) || order.test(h[i]!)));
   head.forEach((heading, i) => {
     const word = h[i]!;
@@ -66,10 +68,10 @@ export function resolveColumns(grid: Grid) {
     const percent = /[%％٪﹪]|percent|pct/i;
     if (percent.test(heading) || values.some(v => /[%％٪﹪]/.test(v))) rates.add(i);
     if (values.some(v => /^[(+\-\s$£€]*\d[\d.,\s]*[)$£€]?$/.test(v))) amounts.add(i);
-    if (isPrivate(heading) || (word === 'name' && !shopify)) { hidden.add(i); return; }
+    if (isPrivate(heading) || (plain(heading) === 'name' && (!shopify || word !== 'name'))) { hidden.add(i); return; }
     const role = word === 'name' ? 'order' : keys.find(k => roles[k].test(word));
     if (role === 'canceled' && /cancel|void/.test(word)) flags.add(i);
-    if (role && isMoney(role) && rates.has(i)) return;
+    if (role && isMoney(role) && rates.has(i)) { amounts.add(i); return; }
     if (!role) { if (!values.length || !values.every(plainValue)) hidden.add(i); return; }
     if (role === 'order' && word !== 'name' && values.length && values.every(v => answer.test(v))) { answers.add(i); return; }
     if (isMoney(role)) amounts.add(i);
@@ -88,17 +90,16 @@ export function resolveColumns(grid: Grid) {
     if (row >= 0 && role !== 'canceled') { questions.push({ role, columns, row: row + 1 }); continue; }
     // An informal reference is also used for other things. Ask before splitting repeated codes.
     if (role === 'order' && !fixed.order && !/^(?:order(?: ?(?:id|no\.?|number|#|name))?|(?:receipt|sale|transaction|txn|trans) ?(?:id|no\.?|number|#)|txn|trans)$/i.test(head[i]!.normalize('NFKC').trim()) && columns.length === 1) continue;
-    cols[role] = i;
+    cols[role] = role === 'total' ? columns.find(j => /^(line|item)/.test(h[j]!)) ?? i : i;
   }
   const shipping = (i: number) => /ship|postage|delivery|freight/.test(h[i]!);
-  const orderTotal = (i: number) => /^order(?:total|subtotal|amount)$/.test(h[i]!);
   const ambiguousAmount = (i: number) => fixed.total !== h[i] && !roles.price.test(h[i]!) && !/^(?:line|item)/.test(h[i]!);
   const statuses = candidates.get('canceled') ?? [];
   const unused = (selected: SaleColumns) => {
     const used = new Set([...Object.values(selected), ...statuses]);
     return head.map((_, i) => i).filter(i => !used.has(i)).sort((a,b) => Number(amounts.has(b)) - Number(amounts.has(a)));
   };
-  return { cols, questions, hidden, answers, allowed, shopify, fixed, flags, shipping, orderTotal, unused, ambiguousAmount,
+  return { cols, questions, hidden, answers, allowed, shopify, fixed, flags, shipping, orderTotal, unused, rates, ambiguousAmount,
     statuses, numbers: candidates.get('order') ?? [], joins: choices('order') };
 }
 export const guessColumns = (head: string[]) => resolveColumns([head]).cols;

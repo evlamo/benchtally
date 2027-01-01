@@ -21,7 +21,7 @@ interface Sheet { grid: Grid; mark: DecimalMark }
 const AMOUNT_NAMES: Record<OrderAmount, string> = { postage: 'Postage', discount: 'Discounts', fee: 'Selling fees', refund: 'Refunds' };
 const itemsText = (items: SaleLine[]) => items.map(l => `${l.qty} x ${l.label}`).join(', ');
 const differences = (saved: Review['possible'][number], file: SaleOrder, paid: number) => {
-  const signs = (lines: SaleLine[]) => JSON.stringify(lines.map(l => JSON.stringify([l.label, l.qty, l.price])).sort());
+  const signs = (lines: SaleLine[]) => JSON.stringify(lines.map(l => [l.label, l.qty, l.price]).sort());
   return [saved.date !== file.date && 'date', saved.order !== file.order && 'number',
     signs(saved.items) !== signs(file.lines) && 'items', saved.paid !== paid && 'amount'].filter(Boolean).join(', ');
 };
@@ -116,7 +116,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const [showAll, setShowAll] = useState(false);
   const future = read ? read.orders.filter((o) => o.date > today()) : [];
   const dated = useMemo(() => read ? withNumbers(grid, read, reading).filter(o => o.date <= today()) : [], [read, grid, reading]);
-  const extra = dated.reduce((sum, o) => sum + (read?.scope.get(o.key) ?? 0), 0);
+  const source = perLine?.orders.filter(o => o.date <= today()) ?? [];
+  const extra = source.reduce((sum, o) => sum + (perLine?.scope.get(o.key) ?? 0), 0);
   const askScope = extra > 0 && scope === null;
   const [retry, tryAgain] = useState(0);
   const request = useMemo(() => ({ orders: dated, channel }), [dated, channel, retry]);
@@ -230,15 +231,16 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
     : !orders.length ? [repeats.length ? 'Nothing new in this file' : 'No orders to add', choice === 'skip' ? '[data-testid="again"] button' : '#left-out summary'] : null;
   const showOpen = () => {
     if (issue?.[1] === 'missing') return toFirstError();
-    const el = document.querySelector<HTMLElement>(issue![1]!);
+    if (!issue?.[1]) return;
+    const el = document.querySelector<HTMLElement>(issue[1]);
     el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'center' });
   };
   const left = (read ? read.canceled.length + read.problems.length : 0) + repeats.length + future.length;
   const rowsOf = (key: string) => read?.rows.get(key)?.map(r => r + 1).join(', ');
   const title = (i: number) => heading[i] || `Column ${i + 1}`;
   const hidden = [...reading.hidden].map(title);
-  const unused = reading.unused(cols).map(title);
-  const lineSum = dated.reduce((sum, o) => sum + net(o) + o.refund, 0) + (scope === 'order' ? extra : 0);
+  const unused = reading.unused(cols);
+  const lineSum = extra ? source.reduce((sum, o) => sum + net(o) + o.refund, 0) : 0;
   const skippedRows = read ? read.canceled.reduce((n, k) => n + (read.rows.get('c:' + k)?.length ?? 0), 0) : 0;
   const retryCheck = () => { save.setError(null); setEarly(null); tryAgain(n => n + 1); };
   const single = possible.length === 1;
@@ -261,7 +263,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
             {heading.map((h, i) => (!reading.allowed(i, r.role) || (r.role === 'order' && reading.answers.has(i)) ? null : <option key={i} value={i}>{title(i)}{grid[1]?.[i] && !/^name$/i.test(h.trim()) ? `: ${grid[1][i].slice(0, 24)}` : ''}</option>))}
           </SelectField>))}</div>
         {reading.statuses.length > 0 && <p className="small quiet wrap-any">Always checked for cancellations, voids and refunds: {reading.statuses.map(title).join(', ')}.</p>}
-        {unused.length > 0 && <p className="note wrap-any" data-testid="unused">Not counted: {unused.join(', ')}. If one changes what the buyer paid or what it cost you, check the columns above.</p>}
+        {unused.length > 0 && <p className="note wrap-any" data-testid="unused">Not counted: {unused.map(title).join(', ')}. If one changes what the buyer paid or what it cost you, check the columns above.{unused.some(i => reading.rates.has(i)) && ' Replace percentages with money amounts and change the heading before reading again.'}</p>}
         {hidden.length > 0 && <p className="small quiet wrap-any" data-testid="hidden">Left out for privacy or unclear contents: {hidden.join(', ')}. If one holds sale details, give it a clear heading and read again.</p>}
         {risk && <div data-testid="split" className="note bad stack-s">
           <p>Orders may be split. The same value appears more than once in {risk}, but it is not used to join rows. Check the totals and pick the right order number column above.</p>
@@ -286,7 +288,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
         </div>}
         {settled === null && <fieldset><legend className="label">Is {grid.slice(1).map((r) => r[cols.date!] ?? '').find((t) => dateOrder([t]) === null)} month first or day first?</legend><div className="row"><label className="check"><input type="radio" name="order" checked={order === 'mdy'} onChange={() => setOrder('mdy')} />Month first</label><label className="check"><input type="radio" name="order" checked={order === 'dmy'} onChange={() => setOrder('dmy')} />Day first</label></div></fieldset>}
         {extra > 0 && <div className="note stack-s wrap-any" data-testid="scope">
-          <p>Where "{title(cols.total!)}" repeats on every line of an order, is it for each line or the whole order? These sums include all orders in the preview before checking for repeats. A whole order total is shared equally across units, with any spare cents on the first items.</p>
+          <p>Where "{title(cols.total!)}" repeats on every line of an order, is it for each line or the whole order? Compare the file totals before refunds and repeats. A whole order total is shared equally across items, with any spare cents on the first items.</p>
           <div className="row">{(['line', 'order'] as const).map(k => <button key={k} type="button" aria-pressed={scope === k} className={scope === k ? 'btn' : 'btn plain'} onClick={() => setScope(k)}>{k === 'line' ? 'Each line' : 'Whole order'}: {s.$(k === 'line' ? lineSum : lineSum - extra)}</button>)}</div>
         </div>}
         {ask && <fieldset className="note stack-s" data-testid="ask-price"><legend className="sr">What the {heading[priced!]} column holds</legend>

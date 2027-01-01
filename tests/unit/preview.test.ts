@@ -22,6 +22,12 @@ test('all sales roles keep their 1.0 headings, including number marks', () => {
   expect(guessColumns(['Name'])).toEqual({});
   expect(guessColumns(['Name','Created at','Financial Status','Lineitem name','Lineitem quantity','Lineitem price']).order).toBe(0);
   expect(guessColumns(['Shipping fee']).fee).toBeUndefined();
+  // Live also matched arbitrary longer strings. These can describe another event,
+  // an address, a charge to the buyer, or a policy, rather than a sale or its status.
+  const vague = ['Dispatch date','Date shipped','Package description','Rush fee','Cancellation policy'];
+  const review = resolveColumns([vague, ['2026-03-04','2026-03-05','A1','5','no']]);
+  expect(review.cols).toEqual({});
+  expect(review.unused(review.cols).map(i => vague[i])).toEqual(['Rush fee','Dispatch date','Date shipped','Package description','Cancellation policy']);
 });
 
 test('short forms join sales, not money, and never compete with line totals', () => {
