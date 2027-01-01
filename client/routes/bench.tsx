@@ -54,7 +54,7 @@ export function Bench() {
           {best && (
             <div style={{ padding: '20px 16px 12px' }}>
               <p className="hero-figure" data-testid="best-pay">{s.$(best.pay!.perHour!)}<span className="small">/hr</span></p>
-              <p className="quiet" style={{ marginTop: 6 }}>an hour for the time spent making {best.recipe.name}, {best.recipe.feeId === null ? <>after materials{best.recipe.postage ? ' and postage' : ''}. No selling fees are counted for it</> : 'after materials, fees and postage'}. Time spent selling is not counted.</p>
+              <p className="quiet" style={{ marginTop: 6 }}>For the time spent making {best.recipe.name}, {best.recipe.feeId === null ? <>after materials{best.recipe.postage ? ' and postage' : ''}. No selling fees are counted for it</> : 'after materials, fees and postage'}. Time spent selling is not counted.</p>
             </div>)}
           <ul className="rows">
             {ranked.slice(0, 8).map((v) => <PayRow key={v.recipe.id} v={v} max={max} text={perHourText(v.pay!.perHour, cur)} />)}

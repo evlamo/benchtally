@@ -18,7 +18,8 @@ test('BTM1: the first page says it is about what an hour pays, without scrolling
 
 test('BTU1: the best number says which hours it counts', async ({ page }) => {
   await guest(page); await recipes(page, ['Fig candle']); await page.goto('/bench');
-  await expect(page.getByText(/an hour for the time spent making Fig candle, after materials\. .*Time spent selling is not counted\./)).toBeVisible();
+  await expect(page.getByTestId('best-pay')).toContainText('/hr');
+  await expect(page.getByText(/For the time spent making Fig candle, after materials\. .*Time spent selling is not counted\./)).toBeVisible();
 });
 
 test('BTU4, BTU7: the calculator shows its fees and hourly rate beside the result, and starts where a typed recipe starts', async ({ page }) => {
