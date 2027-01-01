@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { splitText, type Grid } from '../../shared/import/grid.ts';
 import { closeness, mentions, nameKey } from '../../shared/import/names.ts';
-import { dateOrder, fingerprint, guessColumns, isPrivate, safeColumns, readSales, SALE_ROLES, unclearPrice, type DateOrder, type Counted, type OrderAmount, type SaleColumns, type SaleOrder, type SaleRole } from '../../shared/import/sales.ts';
+import { dateOrder, fingerprint, guessColumns, isPrivate, safeColumns, splitRisk, readSales, SALE_ROLES, unclearPrice, type DateOrder, type Counted, type OrderAmount, type SaleColumns, type SaleOrder, type SaleRole } from '../../shared/import/sales.ts';
 import type { DecimalMark } from '../../shared/money.ts';
 import { orderDefaults, orderFees } from '../../shared/recipe.ts';
 import { api, ApiFail, today } from '../api.ts';
@@ -51,6 +51,9 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const print = useMemo(() => fingerprint(heading), [heading]);
   const [cols, setCols] = useState<SaleColumns>(() => safeColumns(grid, guessColumns(heading)));
   const [remembered, setRemembered] = useState(false);
+  const risk = useMemo(() => splitRisk(grid, cols), [grid, cols]);
+  const [separate, setSeparate] = useState(false);
+  const askSplit = !!risk && !separate;
   const [known, setKnown] = useState<Map<string, number>>(new Map());
   const [picked, setPicked] = useState<Record<string, string>>({});
   const settled = useMemo(() => dateOrder(cols.date === undefined ? [] : grid.slice(1).map((r) => r[cols.date!] ?? '')), [grid, cols.date]);
@@ -63,7 +66,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const [priceKnown, setPriceKnown] = useState(false);
   const [addUp, setAddUp] = useState<OrderAmount[]>([]);
   useEffect(() => {
-    api.get<{ columns: SaleColumns & { dayFirst?: number } | null }>(`/column-map/${print}`).then((r) => { if (r.columns) { const { dayFirst, ...rest } = r.columns; if (dayFirst !== undefined) setOrder(dayFirst ? 'dmy' : 'mdy'); setCols(safeColumns(grid, rest)); setRemembered(true); setPriceKnown(true); } }, () => {});
+    api.get<{ columns: SaleColumns & { dayFirst?: number } | null }>(`/column-map/${print}`).then((r) => { if (r.columns) { const { dayFirst, ...rest } = r.columns; if (dayFirst !== undefined) setOrder(dayFirst ? 'dmy' : 'mdy'); setCols(safeColumns(grid, rest)); setSeparate(false); setRemembered(true); setPriceKnown(true); } }, () => {});
     api.get<{ known: { label_key: string; item_id: number }[] }>('/listings').then((r) => setKnown(new Map(r.known.map((k) => [k.label_key, k.item_id]))), () => {});
   }, [print]);
   const use = settled ?? order;
@@ -156,10 +159,14 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
       <p className="note" data-testid="honest">Check the dates and amounts below against your own file.</p>
       <section className="sheet stack" aria-labelledby="cols-h" ref={colsRef}><h2 id="cols-h">Which column is which?</h2>
         <div className="fields">{SALE_ROLES.map((r) => (
-          <SelectField key={r.role} label={`${r.name}${r.needed || r.role === 'price' || r.role === 'total' ? '' : ' (optional)'}`} hint={r.hint || undefined} value={cols[r.role] === undefined ? '' : String(cols[r.role])} error={r.needed && cols[r.role] === undefined ? `Pick the ${r.name.toLowerCase()} column.` : r.role === 'price' && priced === undefined ? 'Pick this one, or the total for the line.' : null} onChange={(v) => setCol(r.role, v)}>
+          <SelectField key={r.role} label={`${r.name}${r.needed || r.role === 'price' || r.role === 'total' ? '' : ' (optional)'}`} hint={r.hint || undefined} value={cols[r.role] === undefined ? '' : String(cols[r.role])} error={r.needed && cols[r.role] === undefined ? `Pick the ${r.name.toLowerCase()} column.` : r.role === 'price' && priced === undefined ? 'Pick this one, or the total for the line.' : null} onChange={(v) => { setSeparate(false); setCol(r.role, v); }}>
             <option value="">{r.needed ? 'Pick a column' : 'Not in this file'}</option>
-            {heading.map((h, i) => (isPrivate(h) || (/^name$/i.test(h.trim()) && (!useName || r.role !== 'order')) ? null : <option key={i} value={i}>{h || `Column ${i + 1}`}{grid[1]?.[i] ? `: ${grid[1][i].slice(0, 24)}` : ''}</option>))}
+            {heading.map((h, i) => (isPrivate(h) || (/^name$/i.test(h.trim()) && (!useName || r.role !== 'order')) ? null : <option key={i} value={i}>{h || `Column ${i + 1}`}{grid[1]?.[i] && !/^name$/i.test(h.trim()) ? `: ${grid[1][i].slice(0, 24)}` : ''}</option>))}
           </SelectField>))}</div>
+        {risk && <div className="note bad stack-s">
+          <p>Orders may be split. The same value appears more than once in {risk}, but it is not used to join rows. Check the totals and pick the right order number column above.</p>
+          <label className="check"><input type="checkbox" checked={separate} onChange={e => setSeparate(e.target.checked)} />{cols.order === undefined ? 'Each row is a separate order' : 'The selected order numbers are right'}</label>
+        </div>}
         {named >= 0 && !useName && <p className="note" data-testid="name-column">The Name column is left out because it could hold buyer names. If it contains order numbers, rename the heading Order number and read the file again.</p>}
         {secret > 0 && <p className="small quiet">{count(secret, 'column')} about your buyers left out. They stay on your device.</p>}
         {settled === null && <fieldset><legend className="label">Is {grid.slice(1).map((r) => r[cols.date!] ?? '').find((t) => dateOrder([t]) === null)} month first or day first?</legend><div className="row"><label className="check"><input type="radio" name="order" checked={order === 'mdy'} onChange={() => setOrder('mdy')} />Month first</label><label className="check"><input type="radio" name="order" checked={order === 'dmy'} onChange={() => setOrder('dmy')} />Day first</label></div></fieldset>}
@@ -207,7 +214,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
       {inLocked > 0 && <p className="note bad">{count(inLocked, 'order is', 'orders are')} in {locked} or earlier, which you have locked. <Link to={`/records?year=${locked}`}>Unlock the year</Link> before importing them.</p>}
       {early && <EarlyNote early={early} />}
       <SaveError error={save.error} />
-      <div className="savebar"><span className="strong">{status}</span><div className="row">{open && <button type="button" className="link" onClick={showOpen}>Show me</button>}<button type="button" className="btn" disabled={!orders.length || here === null || save.busy || inLocked > 0} onClick={confirm}>{save.busy ? 'Saving' : `${early ? 'Start earlier and save' : 'Save'} ${count(orders.length, 'order')}, ${left} left out`}</button></div></div>
+      <div className="savebar"><span className="strong">{askSplit ? 'Check the order numbers' : status}</span><div className="row">{open && <button type="button" className="link" onClick={showOpen}>Show me</button>}<button type="button" className="btn" disabled={askSplit || !orders.length || here === null || save.busy || inLocked > 0} onClick={confirm}>{save.busy ? 'Saving' : `${early ? 'Start earlier and save' : 'Save'} ${count(orders.length, 'order')}, ${left} left out`}</button></div></div>
     </Page>
   );
 }

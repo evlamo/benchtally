@@ -13,6 +13,31 @@ test('see every order and all omissions before saving', async ({ page }) => {
   await expect(page.getByRole('button', { name: /Save 8 orders.*24 left out/ })).toBeEnabled(); await noSideScroll(page, 'whole orders');
 });
 
+test('a repeated Name cannot quietly split an order or reveal a buyer', async ({ page }) => {
+  await guest(page);
+  for (const shopify of [false, true]) {
+    await page.goto('/sales/import');
+    const text = shopify ? `Name,Financial Status,Created at,Lineitem quantity,Lineitem name,Lineitem price
+Private text,paid,2026-02-01,1,Jar,99
+SOAP1001,paid,2026-02-01,2,Jar,18
+SOAP1001,,2026-02-01,1,Tin,19` : `Name,Date,Item,Price
+Private text,2026-02-01,Jar,18
+Private text,2026-02-01,Tin,19`;
+    await page.getByLabel('Paste your sales').fill(text); await page.getByRole('button', { name: 'Read my sales' }).click();
+    const save = page.getByRole('button', { name: /^Save \d+ order/ });
+    await expect(page.locator('main')).not.toContainText('Private text');
+    if (shopify) {
+      await expect(page.getByTestId('sales-totals')).toContainText('$55.00'); await expect(save).toBeEnabled();
+      await expect(page.getByTestId('sales-preview')).toContainText('SOAP1001');
+      await expect(page.locator('details').filter({ hasText: 'Left out' })).toContainText('Rows: 2');
+      await page.getByLabel('Order number (optional)').selectOption('');
+    }
+    await expect(page.locator('main')).toContainText('Orders may be split'); await expect(save).toBeDisabled();
+    await page.getByLabel('Each row is a separate order').check(); await expect(save).toBeEnabled();
+    await noSideScroll(page, 'split orders');
+  }
+});
+
 test('a count keeps its day through a locked refusal and a reload', async ({ page }) => {
   await guest(page); await call(page, 'POST', '/materials', { name: 'Wax', unit: 'lb' });
   await call(page, 'POST', '/records/2025/lump', { kind: 'opening', value: 1000000 }); await call(page, 'POST', '/records/2025/lock', {});

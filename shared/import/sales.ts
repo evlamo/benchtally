@@ -45,7 +45,7 @@ export function safeColumns(grid: Grid, cols: SaleColumns): SaleColumns {
   const head = grid[0] ?? []; const safe = { ...cols };
   for (const role of Object.keys(safe) as SaleRole[]) {
     const i = safe[role]!; const h = head[i] ?? '';
-    if (isPrivate(h) || (/^name$/i.test(h.trim()) && (role !== 'order' || !isShopify(head) || grid.slice(1).some(row => row[i] && !/^#?\d+$/.test(row[i]!.trim()))))) delete safe[role];
+    if (isPrivate(h) || (/^name$/i.test(h.trim()) && (role !== 'order' || !isShopify(head)))) delete safe[role];
   }
   return safe;
 }
@@ -54,6 +54,23 @@ export function safeColumns(grid: Grid, cols: SaleColumns): SaleColumns {
 export function nameAsOrder(heading: string[], cols: SaleColumns): number | null {
   const i = nameColumn(heading);
   return i < 0 || isShopify(heading) || cols.product === i || (cols.order !== undefined && cols.order !== i) ? null : i;
+}
+
+/** An unused order heading can hide several rows of one order. Never return the cells themselves. */
+export function splitRisk(grid: Grid, cols: SaleColumns): string | undefined {
+  return grid[0]?.find((h, i) => {
+    const heading = h.trim();
+    if (i === cols.order || isPrivate(h)) return false;
+    if (!/^(name|id|reference)$/i.test(heading) && !RULES.order.some(re => re.test(heading))) return false;
+    const seen = new Map<string, string>();
+    for (let r = 1; r < grid.length; r++) {
+      const value = grid[r]![i]?.trim(); if (!value) continue;
+      const order = grid[r]![cols.order ?? -1]?.trim() ?? '';
+      if (seen.has(value) && (!order || order !== seen.get(value))) return true;
+      seen.set(value, order);
+    }
+    return false;
+  });
 }
 
 export function guessColumns(heading: string[]): SaleColumns {
@@ -188,15 +205,22 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
   const cell = (r: number, role: SaleRole) => grid[r]?.[cols[role] ?? -1]?.trim() ?? '';
   const flag = /cancel/i.test(cell(0, 'canceled'));
   const seen = new Map<string, number>();
+  const shopify = isShopify(grid[0] ?? []);
+  const shopifyName = shopify && /^name$/i.test(cell(0, 'order'));
   const data = grid.map((_, i) => i).filter(i => i && grid[i]!.some(Boolean));
+  const valid = (r: number) => !shopifyName || /\d/.test(cell(r, 'order'));
   const priced: SaleRole = cols.price === undefined ? 'total' : 'price';
   // Square writes what comes off a sale with a minus. That is only clear when no ordinary sale in the file has one without.
   // A minus on a fee could also be money given back, so there every sale has to carry a fee.
-  const sold = data.filter(r => !/[-(]/.test(cell(r, priced) + cell(r, 'qty')));
+  const sold = data.filter(r => valid(r) && !/[-(]/.test(cell(r, priced) + cell(r, 'qty')));
   const signed = (['discount', 'fee'] as const).filter(k => sold.every(r => (/[1-9]/.test(cell(r, k)) ? /[-(]/.test(cell(r, k)) : k === 'discount' || cell(r, k) !== '')));
   const get = (r: number, role: SaleRole) => signed.some(k => k === role) || (/^(discount|fee)$/.test(role) && !/[1-9]/.test(cell(r, role))) ? unsigned(cell(r, role)) : cell(r, role);
   for (const [id, rows] of Map.groupBy(data, r => get(r, 'order') || r)) {
     const number = typeof id === 'string' ? id : ''; const row = rows[0]!;
+    if (!valid(row)) {
+      out.problems.push({ row, reason: `Rows: ${rows.map(r => r + 1).join(', ')}. The order number in Name needs at least one digit` });
+      continue;
+    }
     const name = number || `row ${row + 1}`;
     const reasons: string[] = []; const lines: SaleLine[] = [];
     const items: number[] = []; const summaries: number[] = [];
@@ -251,11 +275,20 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
       return n;
     };
     const postage = amount('postage') ?? 0; const discount = amount('discount') ?? 0;
-    const fee = amount('fee') ?? null; const refund = amount('refund') ?? 0;
+    const fee = amount('fee') ?? null; let refund = amount('refund') ?? 0;
     const paid = lines.reduce((a, l) => a + l.qty * l.price, postage) - discount;
     if (!Number.isSafeInteger(paid) || lines.length > 200 || number.length > 80 || lines.some(l => l.label.length > 300)) reasons.push('Order too large to save');
     if (paid < 0) reasons.push('Discount is more than the sale');
-    else if (refund > paid) reasons.push('Refund is more than the buyer paid');
+    else if (refund > paid) {
+      // Tax is not a sale. Only remove it when the file proves the entire order was refunded.
+      const confirms = (heading: string, expected: number) => {
+        const col = grid[0]!.findIndex(h => h.trim().toLowerCase() === heading);
+        const values = rows.map(r => grid[r]![col]?.trim()).filter(Boolean);
+        return values.length > 0 && values.every(v => money(v!, mark) === expected);
+      };
+      if (shopify && /^refunded amount$/i.test(cell(0, 'refund')) && paid % CENT === 0 && confirms('total', refund) && confirms('taxes', refund - paid)) refund = paid;
+      else reasons.push('Refund is more than the sale before tax');
+    }
     if (reasons.length) {
       out.problems.push({ row, reason: [number && `Order ${number}`, `Rows: ${rows.map(r => r + 1).join(', ')}`, ...reasons].filter(Boolean).join('. ') }); continue;
     }

@@ -90,7 +90,7 @@ Forgot something? Record it with its real date. Everything after it is worked ou
 
 1. Download your orders as a CSV file from where you sell.
 2. Open **Sales** and press **Import a file**.
-3. Check which column is which. For Shopify's published columns they are filled in for you. For others you may have to say.
+3. Check which column is which. With Shopify's published headings, look for **Name** under **Order number**, even for numbers like SOAP1001. For other files, pick the order column yourself if needed. If the page warns that orders may be split, check the file before treating each row as a separate order.
 4. Match each listing to a recipe. It is remembered for next time.
 5. Check the first six orders and press **Show all** for the rest. Compare the save and omission counts.
 

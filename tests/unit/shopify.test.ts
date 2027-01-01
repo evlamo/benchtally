@@ -28,6 +28,21 @@ describe("Shopify's published order columns", () => {
     ]);
     expect(JSON.stringify(r)).not.toMatch(/Example|example\.com|Road/);
   });
+  it('keeps custom numbers and leaves out only the rows without a digit', () => {
+    const numbers = ['SOAP1001', '#1001-CA', '#D12', 'EN 1001', '1001/A'];
+    const rows = ['Private text', ...numbers, ''].flatMap(n => sheet.grid.slice(1, 3).map(row => [n, ...row.slice(1)]));
+    const r = readSales([head, ...rows, ['VOID9', ...sheet.grid[4]!.slice(1)], ['VOID9', ...sheet.grid[2]!.slice(1)]], guessColumns(head), 'mdy', sheet.mark);
+    expect(r.orders.map(o => [o.key, o.lines.length])).toEqual(numbers.map(n => [`o:${n}`, 2]));
+    expect(r.canceled).toEqual(['VOID9']); expect(r.problems.map(p => p.row)).toEqual([1, 13, 14]);
+    expect(r.problems[0]?.reason).toContain('2, 3'); expect(JSON.stringify(r)).not.toContain('Private text');
+  });
+  it('takes tax out of a full refund only when both order amounts agree', () => {
+    const row = [...sheet.grid[3]!]; row[head.indexOf('Total')] = '18.25'; row[head.indexOf('Refunded Amount')] = '18.25';
+    const read = (tax: string) => { row[head.indexOf('Taxes')] = tax; return readSales([head, row], guessColumns(head), 'mdy', sheet.mark); };
+    expect(read('1.25').orders).toMatchObject([{ refund: 17 * M }]);
+    for (const tax of ['', '1', 'bad']) expect(read(tax).problems[0]?.reason).toContain('before tax');
+    row[head.indexOf('Refunded Amount')] = '18'; expect(read('1.25').orders).toEqual([]);
+  });
   it('never takes a charge the buyer paid at checkout for a selling fee', () => {
     expect(head).toContain('Checkout fees'); expect(guessColumns(head).fee).toBeUndefined(); expect(guessColumns(['Date', 'Item', 'Price', 'Selling fee']).fee).toBe(3);
   });
