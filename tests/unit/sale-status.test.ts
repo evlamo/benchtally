@@ -8,7 +8,7 @@ const sample = (h: string, value: string) => [
   ['2026-02-02','B','Lid','8',value],
 ];
 test('a cancellation anywhere in the heading or order counts, including buyer flags', () => {
-  for (const h of ['Cancelled Y/N','Cancelled order','Voided sale','Cancellation date','Cancelled by buyer','Customer cancelled','Void this invoice','Order cancellation (yes/no)','Cancel reason']) {
+  for (const h of ['Cancelled Y/N','Cancelled order','Voided sale','Cancellation date','Cancelled by buyer','Customer cancelled','Void this invoice','Order cancellation (yes/no)','Cancel reason','Cancelled separately','Separately voided','Was a void recorded?']) {
     const grid = sample(h, h === 'Cancel reason' ? 'Changed mind' : 'Yes'); const r = resolveColumns(grid);
     expect(r.allowed(4,'canceled'), h).toBe(true); expect(r.statuses, h).toEqual([4]);
     expect(r.unused({})).not.toContain(4);
@@ -17,7 +17,7 @@ test('a cancellation anywhere in the heading or order counts, including buyer fl
   }
 });
 test('a manual flag accepts clear answers and dates without offering a name', () => {
-  for (const value of ['Yes','Y','yes','True','2026-03-05','3/14/2026']) {
+  for (const value of ['Yes','Y','yes','True','2026-03-05','3/14/2026','2026-03-05 17:08:02 +0000']) {
     const grid = sample('Mark', value); const r = resolveColumns(grid);
     expect(r.allowed(4,'canceled')).toBe(true);
     expect(readSales(grid, {...r.cols, canceled:4}, 'mdy', '.').canceled).toEqual(['B']);
@@ -25,7 +25,7 @@ test('a manual flag accepts clear answers and dates without offering a name', ()
   for (const h of ['Customer name','Canceled by name','Buyer name','Card number','Card holder','Card type','Credit card name','Canceled by']) {
     const grid = [[h],['Private Person']]; expect(safeColumns(grid,{canceled:0,fee:0,order:0}), h).toEqual({});
   }
-  for (const h of ['Cancellation fee','Amount voided','Canceled amount','Cancellation policy']) expect(resolveColumns([[h],['1']]).statuses).toEqual([]);
+  for (const h of ['Cancellation fee','Amount voided','Canceled amount','Cancellation policy','Cancellation rate','Canceled %']) expect(resolveColumns([[h],['1']]).statuses).toEqual([]);
 });
 test('unreadable codes wait for an answer per column and value, not per row', () => {
   for (const h of ['Status','Void','Cancelled Y/N','Mark']) for (const value of ['x','1','C','?']) {

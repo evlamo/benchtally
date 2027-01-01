@@ -6,7 +6,11 @@ const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}]
 // Keep number marks in the role key, but never let one break a privacy word.
 const roleKey = (s: string) => plain(s.normalize('NFKC').replace(/#/g, 'number').replace(/p\s*&\s*p/i, 'pnp')).replace(/^(?:txn|trans)(?=id|no|number|code|ref|date|fee|status|$)/, 'transaction');
 // A policy or a charge is not evidence that an order was canceled.
-const flag = (h: string) => /cancel|(?<!a)void/.test(h) && !/fees?|amount|policy|cost|price|charge|penalty|rate|percent|subtotal|total/.test(h);
+const flag = (heading: string) => {
+  const h = plain(heading);
+  return (/cancel|(?<!a)void/.test(h) || /\bvoid/i.test(heading))
+    && !/fees?|amount|policy|cost|price|charge|penalty|rate$|percent|total/.test(h) && !/%|\brate\b/i.test(heading);
+};
 const status = /status(?:code|text|description)?$|(?:order|sale|payment|financial|transaction|fulfil+ment|refund|invoice|purchase)state$/;
 const aboutSomeone = /(?:purchased|bought|placed|ordered|paid|requested|created)by|sendto|sentto|mailto|giftfor|collectedby|instagram|guest|shippinglabel|attention|attn|shopper|payer|accountholder|consignee|addressee|contact|member|employee|cashier/;
 const person = /(?<!in)person|buyer|customer|client|purchaser|recipient|contact|staff|employee|user|vendor|seller|company|soldto|billing|billto|ship(?:ping)?to(?!tal)|deliver(?:y)?to(?!tal)|addr|street|city|town|county|zip|postcode|postal|province|country|phone|mobile|email|telephone|^tel|fax|card|giftmessage|note|token/;
@@ -14,7 +18,7 @@ const sellingFee = /^(?:(?:credit|debit)?card(?:processing|transaction)?|cc|cont
 const named = /^(?:(?:line)?item|product|listing|order)name$/;
 export function isPrivate(heading: string): boolean {
   const h = plain(heading);
-  if (flag(h) && !/name|address|email|phone|card|contact|street|zip|postcode|note|message/.test(h)) return false;
+  if (flag(heading) && !/name|address|email|phone|card|contact|street|zip|postcode|note|message/.test(h)) return false;
   if (sellingFee.test(h) || /^(?:purchaseref(?:erence)?|(?:shipping|postage|delivery)paidbybuyer)$/.test(h)) return false;
   return person.test(h) || aboutSomeone.test(h) || (h.includes('name') && h !== 'name' && !named.test(h)) ||
     (h.includes('state') && !status.test(h)) || /^(?:ship(?:ping)?method|ip|ipaddress|first|last|surname|postcode)$/.test(h);
@@ -75,9 +79,9 @@ export function resolveColumns(grid: Grid) {
     const percent = /[%％٪﹪]|percent|pct/i;
     if (percent.test(heading) || values.some(v => /[%％٪﹪]/.test(v))) rates.add(i);
     if (values.some(v => /^[(+\-\s$£€]*\d[\d.,\s]*[)$£€]?$/.test(v))) amounts.add(i);
-    if (flag(word)) flags.add(i);
+    if (flag(heading)) flags.add(i);
     if (isPrivate(heading) || (plain(heading) === 'name' && (!shopify || word !== 'name'))) { hidden.add(i); return; }
-    const role = flag(word) ? 'canceled' : word === 'name' ? 'order' : sellingFee.test(word) ? 'fee' : keys.find(k => roles[k].test(word));
+    const role = flags.has(i) ? 'canceled' : word === 'name' ? 'order' : sellingFee.test(word) ? 'fee' : keys.find(k => roles[k].test(word));
     if (role === 'canceled') {
       // A person may be named in a 'Canceled by' field. Never offer their text.
       if (/(?:cancel(?:l?ed)?|void(?:ed)?)by$/.test(word) && !values.every(v => answer.test(v) || plainValue(v))) { hidden.add(i); return; }
@@ -86,7 +90,8 @@ export function resolveColumns(grid: Grid) {
     if (role && isMoney(role) && rates.has(i)) { amounts.add(i); return; }
     if (!role) {
       if (!values.length || !values.every(plainValue)) {
-        if (values.length && values.every(v => plainValue(v) || answer.test(v) || /^[a-z?]$/.test(v))) statusOnly.add(i);
+        if (values.length && values.every(v => plainValue(v) || answer.test(v) || /^[a-z?]$/i.test(v)
+          || /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z| ?[+-]\d\d:?\d\d)?$/.test(v))) statusOnly.add(i);
         else hidden.add(i);
       }
       return;
