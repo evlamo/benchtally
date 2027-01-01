@@ -187,6 +187,7 @@ export function createApp(db: Db): Hono {
     return c.json({ rows: itemTrace(db, shop.id, num(c)) });
   });
   api.get('/records/:year', (c) => c.json(recordsOut(db, need(c).shop.id, yearIn(c), today(c))));
+  api.get('/records/:year/unlock', (c) => c.json(db.tx(() => new Service(db, need(c).shop.id).unlockCosts(yearIn(c)), false)));
 
   // Changing
 

@@ -235,8 +235,9 @@ export function oneSale(db: Db, shopId: number, id: number, loaded = load(db, sh
   return saleOut(sale, linesBySale(db, shopId, [id]).get(id) ?? [], loaded, new Map(itemsOut(db, shopId, loaded.result).map((i) => [i.id, i])));
 }
 
-export function recordsOut(db: Db, shopId: number, year: number, today: string): RecordsOut {
-  const lock = db.get('SELECT locked, snapshot FROM year_locks WHERE shop_id = ? AND year = ?', shopId, year);
+/** `anew` works a locked year out again, instead of giving the figures it was locked with. */
+export function recordsOut(db: Db, shopId: number, year: number, today: string, anew = false): RecordsOut {
+  const lock = !anew && db.get('SELECT locked, snapshot FROM year_locks WHERE shop_id = ? AND year = ?', shopId, year);
   const locks = db.all('SELECT year FROM year_locks WHERE shop_id = ? ORDER BY year', shopId).map((r) => r.year as number);
   if (lock) return { ...(JSON.parse(lock.snapshot) as RecordsOut), locked: lock.locked, locks, years: yearList(db, shopId, year, today) };
   const loaded = load(db, shopId);

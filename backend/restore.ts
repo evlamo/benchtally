@@ -5,7 +5,7 @@ import { load } from './ledger.ts';
 import { Service } from './service.ts';
 
 export interface Found { id: number; name: string; recipes: number; sales: number; /** The day of the last entry, or null when nothing is recorded. */ newest: string | null }
-export interface Opened { db: Db; shops: Found[]; /** Sales whose cost could not be brought back exactly. */ changed: number }
+export interface Opened { db: Db; shops: Found[]; /** Sales whose cost could not be brought back exactly. */ changed: number; /** Locked years whose figures the file did not hold. */ reworked: number[] }
 
 /** The shop a backup would take the place of. */
 export interface Own { mark: string; version: number; name: string; recipes: number; sales: number; newest: string | null }
@@ -32,7 +32,7 @@ function openDatabase(bytes: Uint8Array): Opened {
     const held = all.filter((s) => s.held > 0);
     const shops = (held.length ? held : all.slice(0, 1)).map(({ held: _, ...s }) => s as Found);
     if (!shops.length) throw new NotOurs('That backup only holds the sample shop. Nothing was changed.');
-    return { db, shops, changed: 0 };
+    return { db, shops, changed: 0, reworked: [] };
   } catch (e) { db.close(); throw e instanceof NotOurs ? e : new NotOurs(BAD); }
 }
 
@@ -76,6 +76,7 @@ function openJson(bytes: Uint8Array): Opened {
       for (const p of list('prices')) put('price_notes', { id: p.id, item_id: p.item_id, date: p.date, seq: p.seq, cost: p.cost, qty: p.qty });
       for (const l of list('yearTotals')) put('lumps', { year: l.year, kind: l.kind, value: l.value, extra_ok: l.extra_ok });
       for (const l of list('listingNames')) put('listing_names', { label_key: l.label_key, item_id: l.item_id });
+      for (const y of list('lockedYears')) put('year_locks', { year: y.year, locked: y.locked, snapshot: '{}' });
 
       const service = new Service(db, 1);
       const recipeOf = new Map(db.all('SELECT * FROM recipes').map((r) => [r.product_id as number, r]));
@@ -110,9 +111,8 @@ function openJson(bytes: Uint8Array): Opened {
       const now = (x.lines as Row[]).reduce((a, _, pos) => a + (costs.get(`s${byPlace.get(`${x.id}:${pos}`)}`)?.cost ?? 0), 0);
       if (Math.abs(now - x.cost) >= 10_000) changed++;
     }
-    // Locked last, so nothing above is refused.
     const service = new Service(db, 1);
-    db.tx(() => { for (const y of list('lockedYears')) service.relock(y.year, y.locked, y.figures, new Date().toISOString().slice(0, 10)); });
-    return { db, shops: [{ id: 1, name: String(d.shop.name), recipes: d.recipes.length, sales: d.sales.length, newest: ownNow(db)!.newest }], changed };
+    const reworked = db.tx(() => list('lockedYears').filter((y) => !service.relock(y.year, y.figures, new Date().toISOString().slice(0, 10))).map((y) => y.year as number));
+    return { db, shops: [{ id: 1, name: String(d.shop.name), recipes: d.recipes.length, sales: d.sales.length, newest: ownNow(db)!.newest }], changed, reworked };
   } catch { db.close(); throw new NotOurs(BAD); }
 }

@@ -5,6 +5,7 @@ import { listed } from '../../shared/recipe.ts';
 import type { RecordsOut } from '../../shared/types.ts';
 import type { LumpKind } from '../../shared/yearend.ts';
 import { api, download, today } from '../api.ts';
+import { reworkedNote } from '../parts/backup.tsx';
 import { Page } from '../parts/shell.tsx';
 import { count, dayText, Dialog, LoadError, Loading, MathButton, MoneyField, readNumber, SaveError, SelectField, useErrors, useSave, useToast, type Step } from '../parts/ui.tsx';
 import { useShop } from '../store.tsx';
@@ -53,7 +54,11 @@ function Year({ d, again }: { d: RecordsOut; again: () => void }) {
   const opens = d.locks.filter((y) => y >= d.year); const all = listed(opens.map(String)); const open = d.checks.filter((c) => c.blocking);
   const lock = (on: boolean) => save.run(async (key) => { await api.send('POST', `/records/${d.year}/${on ? 'lock' : 'unlock'}`, {}, key); setAsk(false); await s.refresh(); again(); toast(on ? `${d.year} is locked.` : `${all} ${opens.length > 1 ? 'are' : 'is'} open for changes.`); });
   const close = () => { setAsk(false); save.setError(null); };
-  const press = () => { if (d.locked ? opens.length > 1 : open.length > 0) setAsk(true); else void lock(!d.locked); };
+  const [costs, setCosts] = useState<{ year: number; was: number; now: number }[]>([]);
+  const press = () => {
+    if (d.locked) void save.run(async () => { setCosts((await api.get<{ costs: typeof costs }>(`/records/${d.year}/unlock`)).costs); setAsk(true); });
+    else if (open.length > 0) setAsk(true); else void lock(true);
+  };
   const typed = (k: LumpKind) => (sum.lumps[k] !== undefined ? 'Includes the total you typed' : 'Added up from your entries');
   const steps: Step[] = [
     { label: `Stock on January 1, ${d.year}`, work: typed('opening'), value: s.$(sum.start) }, { label: 'Plus purchases, delivery included', work: typed('purchases'), value: s.$(sum.purchases) },
@@ -71,10 +76,11 @@ function Year({ d, again }: { d: RecordsOut; again: () => void }) {
     <>
       <p className="print-only">{s.shop.name}. Printed {dayText(today())} from Benchtally.</p>
       <p className={cls} role="status" data-testid="year-status">{d.locked && <span className="strong">Locked. </span>}{text}</p>
+      {d.reworked && <p className="note" data-testid="reworked">{reworkedNote([d.year])}</p>}
       <div className="split">
         <div className="stack-l">
           <section className="sheet" aria-labelledby="sum-h">
-            <div className="between"><h2 id="sum-h">What your goods cost you in {d.year}</h2><span className="no-print"><MathButton title={`Cost of goods, ${d.year}`} steps={steps} intro="Stock is valued at the average you paid. Your own time is not part of this." /></span></div>
+            <div className="between"><h2 id="sum-h">What your goods cost you in {d.year}</h2><span className="no-print"><MathButton title={`Cost of goods, ${d.year}`} steps={steps} note={top} intro="Stock is valued at the average you paid. Your own time is not part of this." /></span></div>
             <table className="sum" data-testid="sum"><tbody>
               <tr><th scope="row">Stock at the start</th><td>{s.$(sum.start)}</td></tr>
               <tr><th scope="row">Plus purchases</th><td>{s.$(sum.purchases)}</td></tr>
@@ -107,9 +113,12 @@ function Year({ d, again }: { d: RecordsOut; again: () => void }) {
           <section className="sheet stack-s" aria-labelledby="take-h"><h2 id="take-h">Take it to a tax person</h2>
             <p className="quiet">Print this page, or download the files behind it. Each line in a file is rounded to the cent, so adding them up yourself can come out a few cents different.</p>
             <ul className="ticks">{[['summary', 'Summary'], ['purchases', 'Purchases'], ['stock', 'Stock'], ['sales', 'Sales']].map(([f, name]) => <li key={f}><button type="button" className="link" disabled={save.busy} onClick={() => file(f!)}>{name} for {d.year} (CSV)</button></li>)}</ul></section>
-          <section className="sheet stack-s"><h2>{d.locked ? `${d.year} is locked` : `Lock ${d.year}`}</h2><p className="quiet">{d.locked ? 'Nothing dated in this year or before can be added, changed or deleted. These are the numbers from the day you locked it.' : 'Do this once your return is filed. It stops later changes from moving these numbers.'}</p><div><button type="button" className="btn plain" disabled={save.busy} onClick={press}>{d.locked ? `Unlock ${d.year}` : `Lock ${d.year}`}</button></div>{!ask && <SaveError error={save.error} />}</section>
+          <section className="sheet stack-s"><h2>{d.locked ? `${d.year} is locked` : `Lock ${d.year}`}</h2><p className="quiet">{d.locked ? 'Nothing dated in this year or before can be added, changed or deleted.' + (d.reworked ? '' : ' These are the numbers from the day you locked it.') : 'Do this once your return is filed. It stops later changes from moving these numbers.'}</p><div><button type="button" className="btn plain" disabled={save.busy} onClick={press}>{d.locked ? `Unlock ${d.year}` : `Lock ${d.year}`}</button></div>{!ask && <SaveError error={save.error} />}</section>
           {ask && (d.locked
-            ? <Dialog title={`Unlock ${all}?`} onClose={close} foot={<><button type="button" className="btn" disabled={save.busy} onClick={() => lock(false)}>Unlock {all}</button><button type="button" className="btn plain" onClick={close}>Keep them locked</button></>}><p>A locked year also covers every year before it, so {d.year} can't be opened alone. The numbers of {all} are worked out again from your entries, and can change.</p><SaveError error={save.error} /></Dialog>
+            ? <Dialog title={`Unlock ${all}?`} onClose={close} foot={<><button type="button" className="btn" disabled={save.busy} onClick={() => lock(false)}>Unlock {all}</button><button type="button" className="btn plain" onClick={close}>Keep {opens.length > 1 ? 'them' : 'it'} locked</button></>}>
+                {opens.length > 1 && <p>A locked year also covers every year before it, so {d.year} can't be opened alone.</p>}
+                {costs.map((y) => <p key={y.year}>Cost of goods for {y.year} is locked at {s.$(y.was)}. Worked out again from your entries, it {s.$(y.was) === s.$(y.now) ? 'stays the same' : `becomes ${s.$(y.now)}`}.</p>)}
+                <p>The locked numbers are not kept.</p><SaveError error={save.error} /></Dialog>
             : <Dialog title={`Lock ${d.year} as it is?`} onClose={close} foot={<><button type="button" className="btn" disabled={save.busy} onClick={() => lock(true)}>Lock it anyway</button><button type="button" className="btn plain" onClick={close}>Not yet</button></>}><p>{d.year} is not finished:</p><ul className="ticks">{open.map((c) => <li key={c.id}>{c.text}</li>)}</ul><p>The lock keeps the numbers as they are now. A cost filled in later is not added to {d.year}, and not to any other year.</p><SaveError error={save.error} /></Dialog>)}
         </div>
       </div>

@@ -32,7 +32,7 @@ test('S28, S29: four totals give the year, it can be printed, downloaded and loc
   await page.locator('#catch-up').getByLabel('Stock at the end').fill('1');
   await page.locator('#catch-up').getByRole('button', { name: 'Save these totals' }).click();
   await expect(page.locator('#catch-up').getByRole('alert')).toContainText(/lock/i);
-  await page.getByRole('button', { name: `Unlock ${YEAR}` }).click();
+  await page.getByRole('button', { name: `Unlock ${YEAR}` }).click(); await page.getByRole('dialog').getByRole('button', { name: `Unlock ${YEAR}` }).click();
   await expect(page.getByTestId('year-status')).not.toContainText('Locked.');
 });
 

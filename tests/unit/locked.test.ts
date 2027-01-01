@@ -1,5 +1,6 @@
 /** What a locked year promises: its figures stay, wherever the shop is opened, until the maker unlocks it. */
 import { expect, test } from 'vitest';
+import { Db } from '../../backend/db.ts';
 import { openBackup } from '../../backend/restore.ts';
 import { M } from '../../shared/money.ts';
 import type { RecordsOut } from '../../shared/types.ts';
@@ -36,6 +37,39 @@ test('BTT14: a file from an earlier version, or with figures that make no sense,
     const r = await opened(JSON.stringify(d)).x.get('/records/2025');
     expect(r.locked).toBe(TODAY); expect(r.sum.cost).toBe(c(12));
   }
+});
+
+/** The file the live version, 1.0.1, makes: it says which years are locked, not with what figures. */
+const fromLive = async (x: Maker) => { const d = JSON.parse(await text(x)); d.lockedYears = d.lockedYears.map((l: any) => ({ year: l.year, locked: l.locked })); return JSON.stringify(d); };
+const again = (x: Maker) => new Maker(TODAY, new Db(x.db.image()));
+const years = async (x: Maker) => { const [a, b] = [await x.get('/records/2025'), await x.get('/records/2026')]; return { 2025: a.sum, 2026: b.sum }; };
+
+test('a year whose locked figures were not in the file says so, also after a reload, in both backups, and until it is unlocked', async () => {
+  const x = await late(); const { x: y, o } = opened(await fromLive(x));
+  expect(o.reworked).toEqual([2025]); expect(opened(await text(x)).o.reworked).toEqual([]); expect(openBackup(x.db.image()).reworked).toEqual([]);
+  expect((await x.get('/records/2025')).reworked).toBeUndefined();
+  for (const z of [y, again(y), opened(await text(y)).x, new Maker(TODAY, openBackup(y.db.image()).db)]) expect(await z.get('/records/2025')).toMatchObject({ locked: TODAY, reworked: true });
+  await y.post('/records/2025/unlock'); await y.post('/records/2025/lock'); expect((await y.get('/records/2025')).reworked).toBeUndefined();
+});
+
+test('a shelf counted after the lock gives one and the same figure before and after a reload, the one of the .db backup', async () => {
+  const x = await maker(TODAY); await x.patch('/shop', { recordsStart: '2025-01-01' });
+  const wax = await x.material('Wax', 'each', { cost: c(2), qty: M }, '2025-01-01'); const { product } = await x.recipe('Candle', 1, 20, [[wax, 1, 'each']]);
+  await x.sell('2025-05-01', product, 3, 20); await x.post('/records/2025/lock');
+  await x.post('/counts', { date: '2026-03-01', lines: [{ itemId: wax, qty: 40 * M }] }); await x.sell('2026-04-01', product, 5, 20);
+  const was = await years(x); const { x: y } = opened(await fromLive(x));
+  const first = await years(y); expect(await years(again(y))).toEqual(first); expect(first).toEqual(was);
+});
+
+test('unlocking says first what the locked cost of goods is and what it becomes, and that changes nothing', async () => {
+  const x = await late(); await x.sell('2026-03-01', null, 1, 5); await x.post('/records/2026/lock');
+  const was = [await x.get('/records/2025'), await x.get('/records/2026')]; const late26 = was[1].sum.cost;
+  const say = await x.get('/records/2025/unlock');
+  expect(say.costs[0]).toEqual({ year: 2025, was: 0, now: c(12) }); expect(say.costs[1]).toMatchObject({ year: 2026, was: late26 });
+  expect([await x.get('/records/2025'), await x.get('/records/2026')]).toEqual(was);
+  expect((await x.get('/records/2026/unlock')).costs).toHaveLength(1);
+  await x.post('/records/2025/unlock');
+  for (const { year, now } of say.costs) expect((await x.get(`/records/${year}`)).sum.cost).toBe(now);
 });
 
 /** An import with stock on the shelf, in a year that is locked afterwards. */

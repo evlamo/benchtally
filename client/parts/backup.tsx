@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { Found, Opened, Own } from '../../backend/restore.ts';
+import { listed } from '../../shared/recipe.ts';
 import { ApiFail } from '../api.ts';
 import { ownShop, readBackup, useBackup as putBackup } from '../desk.ts';
 import { forgetTyping } from '../drafts.ts';
@@ -8,6 +9,9 @@ import { useStore } from '../store.tsx';
 import { count, dayText, Dialog, SaveError, useSave, useToast } from './ui.tsx';
 
 const said = (f: Pick<Found, 'recipes' | 'sales' | 'newest'>): string => `${count(f.recipes, 'recipe')} and ${count(f.sales, 'sale')}. ${f.newest ? `Its last entry is from ${dayText(f.newest)}` : 'No batch, sale or purchase is recorded in it yet'}`;
+
+/** Said when a file is opened and beside the year, as such a year is locked with other numbers than on the day it was locked. */
+export const reworkedNote = (years: number[]): string => `The older JSON file this shop came from did not hold the locked figures of ${listed(years.map(String))}. They were worked out again and can differ from what you locked. A .db backup from back then has them.`;
 
 /** Opens a saved shop. Says what is in it, and asks before it takes the place of the one that is saved here at that moment. */
 export function OpenBackup({ row }: { row?: boolean }) {
@@ -50,6 +54,7 @@ export function OpenBackup({ row }: { row?: boolean }) {
             ? <p><span className="strong wrap-any">{shops[0]!.name}</span> has {said(shops[0]!)}.</p>
             : <fieldset className="choice"><legend className="label">This file holds more than one shop. Pick one.</legend>{shops.map((s) => <label key={s.id} className="check"><input type="radio" name="shop" checked={pick === s.id} onChange={() => setPick(s.id)} /><span><span className="strong wrap-any">{s.name}</span><br /><span className="small quiet">{said(s)}</span></span></label>)}</fieldset>}
           {found.from.changed > 0 && <p className="note">{count(found.from.changed, 'sale has', 'sales have')} a slightly different cost than before. This kind of file leaves out how each batch was costed. A .db backup keeps everything.</p>}
+          {found.from.reworked.length > 0 && <p className="note">{reworkedNote(found.from.reworked)}</p>}
           {own && <p>It takes the place of <span className="strong wrap-any">{own.name}</span>, with {said(own)}. Save a backup of that first if you want to keep it.</p>}
           <SaveError error={save.error} />
         </Dialog>)}

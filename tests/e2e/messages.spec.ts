@@ -41,7 +41,7 @@ test('locking a year can be pressed while the last message is still up, and mess
   // The sample's year is not finished, so locking it asks first.
   const anyway = page.getByRole('dialog').getByRole('button', { name: 'Lock it anyway' });
   await lock.click(); await anyway.click(); await expect(said(page)).toContainText('is locked.'); expect(await under(page)).toEqual([]);
-  await open.click({ timeout: 2000 }); await expect(said(page)).toContainText('is open for changes'); await expect(said(page)).toHaveCount(1);
+  await open.click({ timeout: 2000 }); await page.getByRole('dialog').getByRole('button', { name: /^Unlock/ }).click(); await expect(said(page)).toContainText('is open for changes'); await expect(said(page)).toHaveCount(1);
   await lock.click({ timeout: 2000 }); await anyway.click(); await expect(said(page)).toContainText('is locked.');
 });
 

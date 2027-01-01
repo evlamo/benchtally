@@ -100,7 +100,7 @@ export const feeGone = z.object({ recipes: z.number().int().min(0).optional() })
 const figure = z.number().finite();
 /** The figures a year was locked with, as a file carries them. Its links stay inside Benchtally. */
 export const storedYear = z.object({
-  year: z.number().int(), locked: z.null(), status: z.enum(['empty', 'missing', 'sofar', 'ready']), extraOk: z.boolean(), detailedPurchases: figure, salesTotal: figure,
+  year: z.number().int(), locked: z.null(), reworked: z.literal(true).optional(), status: z.enum(['empty', 'missing', 'sofar', 'ready']), extraOk: z.boolean(), detailedPurchases: figure, salesTotal: figure,
   sum: z.object({
     year: z.number().int(), start: figure, purchases: figure, personal: figure, end: figure, unrecorded: figure, cost: figure, matches: z.boolean(),
     other: z.object({ sold: figure, waste: figure, gift: figure, countDiff: figure, late: figure, lumps: figure, cost: figure, rounding: figure.optional() }),

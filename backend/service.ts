@@ -7,9 +7,10 @@ import { hash } from '../shared/import/sales.ts';
 import { canUse, finishUses, losesFees, openUses, orderFees, recipeMark, recipeUses, usedOnly, type MaterialLike, type RecipeLike, type SavedUse } from '../shared/recipe.ts';
 import { toBase, unit } from '../shared/units.ts';
 import { storedYear } from '../shared/schema.ts';
+import { yearSum } from '../shared/yearend.ts';
 import type { batchEdit, BatchIn, countIn, FeeIn, ImportIn, lumpIn, MaterialIn, materialEdit, moveEdit, moveIn, openingIn, purchaseEdit, PurchaseIn, RecipeIn, saleEdit, SaleIn, SalesImportIn } from '../shared/schema.ts';
 import type { Db, Row } from './db.ts';
-import { load, lockedThrough, recordsOut } from './ledger.ts';
+import { load, lockedThrough, lumpsOf, recordsOut } from './ledger.ts';
 
 export class Oops extends Error {
   readonly status: number;
@@ -549,11 +550,22 @@ export class Service {
     if (r.status === 'empty') throw new Oops(409, 'empty', `There is nothing recorded for ${year} yet.`);
     this.db.run('INSERT OR REPLACE INTO year_locks (shop_id, year, locked, snapshot) VALUES (?, ?, ?, ?)', this.shopId, year, today, JSON.stringify(r));
   }
-  /** Puts a lock from a file back, with the figures it was locked with. Older files do not carry those, so they are the ones of now. Such a year can be empty. */
-  relock(year: number, locked: string, figures: unknown, today: string): void {
-    const own = storedYear.safeParse(figures);
-    const r = own.success && own.data.year === year ? own.data : recordsOut(this.db, this.shopId, year, today);
-    this.db.run('INSERT OR REPLACE INTO year_locks (shop_id, year, locked, snapshot) VALUES (?, ?, ?, ?)', this.shopId, year, locked, JSON.stringify(r));
+  /**
+   * Gives a lock from a file the figures it was locked with. Older files do not carry those, so they are worked out again and marked as such.
+   * Every lock of the file has to be there already, as they say where starting stock can be. Such a year can be empty. False means worked out again.
+   */
+  relock(year: number, figures: unknown, today: string): boolean {
+    const own = storedYear.safeParse(figures); const held = own.success && own.data.year === year;
+    const r = held ? own.data : { ...recordsOut(this.db, this.shopId, year, today, true), reworked: true };
+    this.db.run('UPDATE year_locks SET snapshot = ? WHERE shop_id = ? AND year = ?', JSON.stringify(r), this.shopId, year);
+    return held;
+  }
+  /** The locked cost of goods of every year that `unlock` opens, and what it becomes. The caller throws the change away afterward. */
+  unlockCosts(year: number): { costs: { year: number; was: number; now: number }[] } {
+    const locks = this.db.all('SELECT year, snapshot FROM year_locks WHERE shop_id = ? AND year >= ? ORDER BY year', this.shopId, year);
+    this.unlock(year);
+    const { years } = load(this.db, this.shopId, true).result; const lumps = lumpsOf(this.db, this.shopId);
+    return { costs: locks.map((l) => ({ year: l.year, was: JSON.parse(l.snapshot).sum.cost, now: yearSum(l.year, years, lumps).cost })) };
   }
   /** A lock covers every year before it, so the locks after this year have to go too. */
   unlock(year: number): { opened: number[] } {
