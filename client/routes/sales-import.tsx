@@ -251,7 +251,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
       <p className="note" data-testid="honest">Check the dates and amounts below against your own file.</p>
       <section className="sheet stack" aria-labelledby="cols-h"><h2 id="cols-h">Which column is which?</h2>
         {pending.map(q => <div className="note bad stack-s wrap-any" key={q.role} data-testid={`choose-${q.role}`}>
-          <p>{q.role === 'order' ? `Which order number should we use to join rows and spot repeats? Row ${q.row + 1} has different numbers in these columns.`
+          <p>{q.columns.length === 1 ? `Does this column show the ${SALE_ROLES.find(r => r.role === q.role)!.name.toLowerCase()} in money? Check row ${q.row + 1}.`
+            : q.role === 'order' ? `Which order number should we use to join rows and spot repeats? Row ${q.row + 1} has different numbers in these columns.`
             : q.role === 'qty' ? `Which column tells us how many sold? The quantities on row ${q.row + 1} disagree.`
             : `Which column gives the ${SALE_ROLES.find(r => r.role === q.role)!.name.toLowerCase()}? The values on row ${q.row + 1} disagree.`}</p>
           <div className="row">{q.columns.map(i => <button className="btn plain wrap-any" type="button" key={i} onClick={() => setCol(q.role, String(i))}>{i + 1}. {title(i)}: {grid[q.row]![i] || '(blank)'}</button>)}

@@ -8,29 +8,32 @@ const roleKey = (s: string) => plain(s.normalize('NFKC').replace(/#/g, 'number')
 const status = /^cancel$|status(?:code|text|description)?$|(?:order|sale|payment|financial|transaction|fulfil+ment|refund|invoice|purchase)state$|(?:cancell?ed|cancellation|voided|void)(?:at|date|flag|reason|on)?$/;
 const aboutSomeone = /(?:purchased|bought|placed|ordered|paid|requested|created)by|sendto|sentto|mailto|giftfor|collectedby|instagram|guest|shippinglabel|attention|attn|shopper|payer|accountholder|consignee|addressee|contact|member|employee|cashier/;
 const person = /(?<!in)person|buyer|customer|client|purchaser|recipient|contact|staff|employee|user|vendor|seller|company|soldto|billing|billto|ship(?:ping)?to(?!tal)|deliver(?:y)?to(?!tal)|addr|street|city|town|county|zip|postcode|postal|province|country|phone|mobile|email|telephone|^tel|fax|card|giftmessage|note|token/;
+const sellingFee = /^(?:(?:credit|debit)?card(?:processing|transaction)?|cc|contactless|seller|vendor)fees?(?:amount|total)?$/;
 const named = /^(?:(?:line)?item|product|listing|order)name$/;
 export function isPrivate(heading: string): boolean {
   const h = plain(heading);
-  if (/^(?:purchaseref(?:erence)?|(?:shipping|postage|delivery)paidbybuyer|(?:card|seller)fees?(?:amount|total)?)$/.test(h)) return false;
+  if (sellingFee.test(h) || /^(?:purchaseref(?:erence)?|(?:shipping|postage|delivery)paidbybuyer)$/.test(h)) return false;
   return person.test(h) || aboutSomeone.test(h) || (h.includes('name') && h !== 'name' && !named.test(h)) ||
     (h.includes('state') && !status.test(h)) || /^(?:ship(?:ping)?method|ip|ipaddress|first|last|surname|postcode)$/.test(h);
 }
 
-const order = /(?:orders?|invoices?|receipts?|tickets?|cart|basket|checkout|booking|confirmation|^po)(?:id|no|nr|num|numbers?|code|key|ref|reference|name)*$|(?:ref|reference)(?:id|no|nr|num|number|code)?$|^(?:job|sales?|purchase|transaction|web|shop|store|external|online|pos|payment|marketplace|original)?(?:no|nr|num|number|id)$|^(?:sale|purchase|transaction)code$|^transaction$/;
+const order = /(?:dockets?|orders?|invoices?|receipts?|tickets?|cart|basket|checkout|booking|confirmation|^po)(?:id|no|nr|num|numbers?|code|key|ref|reference|name)*$|(?:ref|reference)(?:id|no|nr|num|number|code)?$|^(?:job|sales?|purchase|transaction|web|shop|store|external|online|pos|payment|marketplace|original)?(?:no|nr|num|number|id)$|^(?:sale|purchase|transaction)code$|^transaction$/;
 const answer = /^(?:yes|no|y|n|true|false|ok|none|null|n\/?a|-+|paid|unpaid|part(?:ly|ially)? paid|sent|not sent|unsent|requested|not requested|received|delivered|open|closed|new|done|draft|due|overdue|pending|complete|completed|issued|printed|e[- ]?mail(?:ed)?|paper|digital|shipped|fulfilled|unfulfilled|refunded|cancell?ed|void|voided)$/i;
 const roles: Record<SaleRole, RegExp> = {
   canceled: status,
-  date: /^(?:(?:sale|sales|order|payment|transaction|created|purchase|invoice|paid|sold|receipt|shipping|delivery)?date|createdat|date(?:sold|paid|ordered|created)|soldon|orderedat|paidat|day|datum)$/,
+  date: /^(?:(?:sale|sales|order|payment|transaction|created|purchase|invoice|paid|sold|receipt|shipping|delivery|market|show|fair|event|completed)?date|createdat|date(?:sold|paid|ordered|created|completed|time|ofsale|oforder|ddmmyyyy|mmddyyyy|yyyymmdd)|soldon|orderedat|paidat|day|datum)$/,
   order,
   product: /^(?:(?:lineitem|item|product|listing)(?:name|title|description)?|title|description|whatsold)$/,
-  qty: /^(?:(?:lineitem|item|product|order)?(?:qty|quantity|units|count|pieces)(?:sold)?|numbersold|items|howmany)$/,
+  qty: /^(?:(?:lineitem|item|product|order)?(?:qty|quantity|units|count|pieces)(?:sold)?|(?:no|number)ofitems|pcs|numbersold|items|howmany)$/,
   price: /^(?:(?:lineitem|item|unit|sale|selling|product|list)?price(?:each|peritem|perunit)?|each|rate|unitamount)$/,
   total: /^(?:(?:line|lineitem|itemitem|item|sale|sales|gross|net)?(?:total|subtotal|amount)|(?:gross|net)(?:sales?)?|revenue|sales?)$/,
-  postage: /^(?:(?:shipping|postage|delivery)paidbybuyer|pnp|(?:order|total|paid|buyer)?(?:ship|shipping|postage|delivery|freight)(?:method)?(?:costs?|charged?|charges|income|paid|price|amount|total|fees?|rate)?|(?:fees?|cost)(?:for)?(?:shipping|postage|delivery))$/,
-  discount: /^(?:coupon|moneyoff)$|^(?:lineitem|order|sale|total|coupon)?discounts?(?:amount|total)?$/,
+  postage: /^(?:(?:shipping|postage|delivery)paidbybuyer|shipping(?:and)?handling|postage(?:and)?pack(?:ag)?ing|pnp|(?:order|total|paid|buyer)?(?:ship|shipping|postage|delivery|freight)(?:method)?(?:costs?|charged?|charges|income|paid|price|amount|total|fees?|rate)?|(?:fees?|cost)(?:for)?(?:shipping|postage|delivery))$/,
+  discount: /^(?:coupon|moneyoff|discountgiven)$|^(?:lineitem|order|sale|total|coupon)?discounts?(?:amount|total)?$/,
   refund: /^amountrefunded$|^(?:order|sale|total)?refund(?:s|ed)?(?:amount|total)?$/,
-  fee: /^(?!.*(?:checkout|ship|postage|delivery|freight))(?:(?:selling|sales?|transaction|service|processing|payment|platform|marketplace|commission|order|total|listing|card|etsy|square|shopify|paypal|stripe|merchant|seller|online|site|item|finalvalue|other)*fees?(?:amount|total)?|commission)$/,
+  fee: /^(?!.*(?:checkout|ship|postage|delivery|freight))(?:(?:ebay|amazon|depop|folksy|faire|consignment|bank|sumup|zettle|afterpay|booth|stall|(?:offsite)?ads?|regulatory|selling|sales?|transaction|service|processing|payment|platform|marketplace|commission|order|total|listing|etsy|square|shopify|paypal|stripe|merchant|seller|online|site|item|finalvalue|other)*fees?(?:amount|total|paid|charged)?|commission)$/,
 };
+// These amounts can instead be taxes, counts, payment methods or codes.
+const possibleAmounts = new Map<string, SaleRole>([['promo','discount'], ['voucher','discount'], ['returns','refund'], ['feestaxes','fee']]);
 const keys = Object.keys(roles) as SaleRole[];
 const plainValue = (s: string) => /^(?:\d{4}[-/.]\d\d?[-/.]\d\d?|\d\d?[-/.]\d\d?[-/.]\d{2,4}|-?[$£€]?\d+(?:[.,]\d+)*|(?=.{1,18}$)(?=.*\d)#?[a-zA-Z\d]+(?:[-_/][a-zA-Z\d]+)*|[A-Z]{1,5})$/.test(s);
 
@@ -69,7 +72,7 @@ export function resolveColumns(grid: Grid) {
     if (percent.test(heading) || values.some(v => /[%％٪﹪]/.test(v))) rates.add(i);
     if (values.some(v => /^[(+\-\s$£€]*\d[\d.,\s]*[)$£€]?$/.test(v))) amounts.add(i);
     if (isPrivate(heading) || (plain(heading) === 'name' && (!shopify || word !== 'name'))) { hidden.add(i); return; }
-    const role = word === 'name' ? 'order' : keys.find(k => roles[k].test(word));
+    const role = word === 'name' ? 'order' : sellingFee.test(word) ? 'fee' : keys.find(k => roles[k].test(word));
     if (role === 'canceled' && /cancel|void/.test(word)) flags.add(i);
     if (role && isMoney(role) && rates.has(i)) { amounts.add(i); return; }
     if (!role) { if (!values.length || !values.every(plainValue)) hidden.add(i); return; }
@@ -92,6 +95,15 @@ export function resolveColumns(grid: Grid) {
     if (role === 'order' && !fixed.order && !/^(?:order(?: ?(?:id|no\.?|number|#|name))?|(?:receipt|sale|transaction|txn|trans) ?(?:id|no\.?|number|#)|txn|trans)$/i.test(head[i]!.normalize('NFKC').trim()) && columns.length === 1) continue;
     cols[role] = role === 'total' ? columns.find(j => /^(line|item)/.test(h[j]!)) ?? i : i;
   }
+  for (const [i, word] of h.entries()) {
+    const role = possibleAmounts.get(word);
+    if (!role || candidates.has(role) || !amounts.has(i) || !allowed(i, role)) continue;
+    const row = rows.findIndex(r => /[1-9]/.test(r[i] ?? ''));
+    if (row < 0) continue;
+    const question = questions.find(q => q.role === role);
+    if (question) question.columns.push(i);
+    else questions.push({ role, columns: [i], row: row + 1 });
+  }
   const shipping = (i: number) => /ship|postage|delivery|freight/.test(h[i]!);
   const ambiguousAmount = (i: number) => fixed.total !== h[i] && !roles.price.test(h[i]!) && !/^(?:line|item)/.test(h[i]!);
   const statuses = candidates.get('canceled') ?? [];
@@ -99,7 +111,7 @@ export function resolveColumns(grid: Grid) {
     const used = new Set([...Object.values(selected), ...statuses]);
     return head.map((_, i) => i).filter(i => !used.has(i)).sort((a,b) => Number(amounts.has(b)) - Number(amounts.has(a)));
   };
-  return { cols, questions, hidden, answers, allowed, shopify, fixed, flags, shipping, orderTotal, unused, rates, ambiguousAmount,
+  return { cols, questions, amounts, hidden, answers, allowed, shopify, fixed, flags, shipping, orderTotal, unused, rates, ambiguousAmount,
     statuses, numbers: candidates.get('order') ?? [], joins: choices('order') };
 }
 export const guessColumns = (head: string[]) => resolveColumns([head]).cols;
