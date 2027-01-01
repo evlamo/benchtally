@@ -105,10 +105,17 @@ export function perOne(unitId: string): string {
   return x.id === "each" ? "each" : `${/^[aeio]/.test(x.label) ? "an" : "a"} ${x.label}`;
 }
 
+/** Use a smaller unit instead of printing a real quantity as zero. */
+export function displayUnit(qty: number, unitId: string): string {
+  if (!qty || Math.abs(fromBase(qty, unitId)) >= 50) return unitId;
+  return { weight: 'mg', volume: 'ml', length: 'mm', count: 'each' }[unit(unitId).dim];
+}
+
 /** "12 oz", "3 pieces", "1.5 lb" */
 export function amountText(qty: number, unitId: string, decimals = 2): string {
+  unitId = displayUnit(qty, unitId);
   const n = fromBase(qty, unitId);
   const small = n !== 0 && Math.abs(n) < 10 ** (6 - decimals) * 5;
-  const shown = plain(n, small ? 4 : decimals);
+  const shown = plain(n, small ? 6 : decimals);
   return `${shown} ${unitName(unitId, n)}`;
 }

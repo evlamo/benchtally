@@ -47,7 +47,7 @@ test('so do those of small, quick pieces: lip balm, 120 a batch', async () => {
   await x.recipe('Lip balm 120', 120, 4, [[base, 2, 'lb']], { minutes: c(50), feeId });
   const s = await x.state(); expect(all(s)).toEqual([]);
   const v = viewRecipe(s.recipes.at(-1)!, s, new Map(s.items.map((i) => [i.id, i]))); expect(money(v.pay!.perHour!, 'USD')).toBe('$464.58');
-  expect(paySteps(v, (n) => money(n, 'USD'), 0).find((l) => l.label === 'Pay per hour')!.work).toBe('$3.22625 x 60 / 0.416667 minutes');
+  expect(paySteps(v, (n) => money(n, 'USD'), 0).find((l) => l.label === 'Pay per hour')!.work).toBe('$3.22625 x 120 x 60 / 50 minutes');
 });
 
 test('and those of 300 made-up recipes', async () => {

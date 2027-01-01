@@ -135,7 +135,7 @@ function Sheet({ craft }: { craft: string }) {
     ...out.costing.lines.map((l) => { const m = c.lines[l.line.itemId]!; return { label: m.name || 'Material', work: `${m.amount} ${unitName(m.unit)} x $${m.cost || 0} / ${m.size || 0} ${unitName(m.per)}`, value: l.problem ? '?' : full(l.cost) }; }),
     { label: 'One batch', value: batch, strong: true }, { label: 'Materials for each', work: `${part ? batch : full(out.costing.batch)} / ${out.recipe.makes || '?'}`, value: each, strong: true },
     ...(out.pay ? [{ label: 'Selling fees', work: `${c.pct || 0}% of ${money(out.recipe.price!)} + $${c.order || 0} + $${c.item || 0}`, value: money(out.pay.fees) }, { label: `${keptWord(out.pay.kept)}, before your time`, work: `${[out.recipe.price!, out.pay.materials, out.pay.fees].map((n) => money(n)).join(' - ')}${out.pay.postage ? ` - ${money(out.pay.postage)} postage` : ''}`, value: money(Math.abs(out.pay.kept)), strong: true }] : []),
-    ...(out.pay?.perHour != null ? [{ label: 'Pay per hour', work: `${payWork(out.pay, 'USD')} each`, value: money(out.pay.perHour), strong: true }] : []),
+    ...(out.pay?.perHour != null ? [{ label: 'Pay per hour', work: payWork(out.pay, 'USD'), value: money(out.pay.perHour), strong: true }] : []),
   ];
   const fees = [out.fee.pct && `${plain(out.fee.pct * 100, 4)}% of the price`, out.fee.perOrder && `${money(out.fee.perOrder)} an order`, out.fee.perItem && `${money(out.fee.perItem)} an item`].filter((x) => typeof x === 'string');
   const share = async () => {

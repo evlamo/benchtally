@@ -96,8 +96,8 @@ test('the steps of what the shelf is worth add up to its total when something is
 
 test('a calculator confirms the pay per hour that "Show the math" prints, in a recipe and in the calculator', async ({ page }) => {
   const confirmed = async () => {
-    const row = dialog(page).getByRole('row', { name: /^Pay per hour/ }); const [, kept, minutes, pay] = /\$([\d.,]+) x 60 \/ ([\d.]+) minutes[^$]*\$([\d.,]+)/.exec((await row.innerText()).replace(/\s+/g, ' '))!;
-    expect((Number(kept) * 60 / Number(minutes)).toFixed(2)).toBe(pay!.replace(',', '')); await expect(dialog(page)).toContainText('The steps are shown rounded. The results are worked out from the full numbers.');
+    const row = dialog(page).getByRole('row', { name: /^Pay per hour/ }); const [, kept, makes, minutes, pay] = /\$([\d.,]+) x (\d+) x 60 \/ ([\d.]+) minutes[^$]*\$([\d.,]+)/.exec((await row.innerText()).replace(/\s+/g, ' '))!;
+    expect((Number(kept) * Number(makes) * 60 / Number(minutes)).toFixed(2)).toBe(pay!.replace(',', '')); await expect(dialog(page)).toContainText('The steps are shown rounded. The results are worked out from the full numbers.');
   };
   await guest(page); const tube = (await ok(page, 'POST', '/materials', { name: 'Tube', unit: 'each' })).id; await buy(page, '2026-05-01', tube, 100, 23.99);
   const { id } = await ok(page, 'POST', '/recipes', { name: 'Lip balm', makes: 120, minutes: 50 * M, price: 4 * M, waste: 0, postage: 0, feeId: null, note: '', lines: [{ itemId: tube, amount: 120 * M, unit: 'each' }] });

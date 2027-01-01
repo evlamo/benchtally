@@ -13,7 +13,7 @@ export const costsNow = (s: Shop): Map<number, View> => new Map(s.recipes.map((r
 export const newCosts = (before: Map<number, View>, next: State, s: Shop): NewCost[] => next.recipes.flatMap((r) => {
   const b = before.get(r.id); const a = viewRecipe(r, next);
   // A higher cost can be earned back. This is the price that pays the same an hour as before.
-  const same = b?.pay?.perHour != null && a.pay?.minutesEach && a.pay.perHour! < b.pay.perHour && b.pay.perHour > 0 ? priceFor(a.costing.each, a.fee, r.postage, a.pay.minutesEach, b.pay.perHour)?.price ?? null : null;
+  const same = b?.pay?.perHour != null && a.pay?.batchMinutes && a.pay.perHour! < b.pay.perHour && b.pay.perHour > 0 ? priceFor(a.costing.each, a.fee, r.postage, a.pay.batchMinutes, b.pay.perHour, r.makes)?.price ?? null : null;
   return b && b.costing.complete && a.costing.complete && s.$(b.costing.each, true) !== s.$(a.costing.each, true)
     ? [{ name: r.name, before: s.$(b.costing.each, true), after: s.$(a.costing.each, true), payBefore: b.pay ? perHourText(b.pay.perHour, s.shop.currency) : '', payAfter: a.pay ? perHourText(a.pay.perHour, s.shop.currency) : '', charge: same !== null && same > r.price! ? `Sells for ${s.$(r.price!)}. Charge ${s.$(same)} to earn what you did before.` : null }] : [];
 });

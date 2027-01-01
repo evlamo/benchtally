@@ -53,7 +53,7 @@ export function Bench() {
           <div className="sheet-head"><h2 id="best-h">What pays best</h2><Link to="/recipes">All recipes</Link></div>
           {best && (
             <div style={{ padding: '20px 16px 12px' }}>
-              <p className="hero-figure" data-testid="best-pay">{s.$(best.pay!.perHour!)}</p>
+              <p className="hero-figure" data-testid="best-pay">{s.$(best.pay!.perHour!)}<span className="small">/hr</span></p>
               <p className="quiet" style={{ marginTop: 6 }}>an hour for the time spent making {best.recipe.name}, {best.recipe.feeId === null ? <>after materials{best.recipe.postage ? ' and postage' : ''}. No selling fees are counted for it</> : 'after materials, fees and postage'}. Time spent selling is not counted.</p>
             </div>)}
           <ul className="rows">
@@ -90,7 +90,7 @@ function PayRow({ v, max, text, quiet }: { v: View; max: number; text: string; q
     <li><Link className="rowlink payrow" to={`/recipes/${v.recipe.id}`}>
       <span className="name">{v.recipe.name}</span>
       {!quiet && <Bar value={v.pay!.perHour!} max={max} />}
-      <span className={quiet ? 'todo' : 'pay right num strong'}>{text.replace(' an hour', '')}{!quiet && <span className="sr"> an hour</span>}</span>
+      <span className={quiet ? 'todo' : 'pay right num strong'}>{text.replace(' an hour', '/hr')}</span>
     </Link></li>
   );
 }

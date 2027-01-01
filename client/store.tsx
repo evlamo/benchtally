@@ -4,7 +4,7 @@ import { SAMPLE } from '../backend/tab.ts';
 import { cents, full, M, money, mulDiv, plain, type Currency } from '../shared/money.ts';
 import { belowZero } from '../shared/engine.ts';
 import { costRecipe, NO_FEES, payFor, type Costing, type FeeRule, type Pay } from '../shared/recipe.ts';
-import { amountText, perOne, toBase, unitName } from '../shared/units.ts';
+import { displayUnit, amountText, perOne, toBase, unitName } from '../shared/units.ts';
 import type { FeeSet, Item, Recipe, State } from '../shared/types.ts';
 import { api, ApiFail, isGone, onGone } from './api.ts';
 import { onSaved, show, showing } from './desk.ts';
@@ -184,7 +184,8 @@ export function batchSteps(v: View, byId: Map<number, Item>, $: Shop['$']): Step
     ...costing.lines.map((l): Step => {
       const item = byId.get(l.line.itemId);
       if (l.problem || !item?.price) return { label: item?.name ?? 'Material', work: 'Not worked out yet', value: '?' };
-      return { label: item.name, work: `${amountText(l.qty, item.unit, 4)}${recipe.waste && item.dim !== 'count' ? ' with waste' : ''} x ${$$(item.price.cost)} / ${amountText(item.price.qty, item.unit, 4)}`, value: $$(l.cost) };
+      const unit = displayUnit(l.qty, item.unit);
+      return { label: item.name, work: `${amountText(l.qty, unit, 4)}${recipe.waste && item.dim !== 'count' ? ' with waste' : ''} x ${$$(item.price.cost)} / ${amountText(item.price.qty, unit, 4)}`, value: $$(l.cost) };
     }),
     { label: 'One batch', value: batch, strong: true, ...(costing.complete ? {} : { work: `${$(costing.batch)} so far` }) },
     { label: 'Materials for each', value: eachText(v, $), strong: true, ...(costing.complete ? { work: `${$$(costing.batch)} / ${recipe.makes} made` } : {}) },
@@ -192,7 +193,7 @@ export function batchSteps(v: View, byId: Map<number, Item>, $: Shop['$']): Step
 }
 
 /** What is kept before the cost of one is rounded, as the pay an hour is worked out from that. */
-export const payWork = (p: Pay, currency: Currency): string => `${full(p.kept + cents(p.materials) - p.materials, currency, 6)} x 60 / ${plain(p.minutesEach!)} minutes`;
+export const payWork = (p: Pay, currency: Currency): string => `${full(p.kept + cents(p.materials) - p.materials, currency, 6)} x ${p.makes} x 60 / ${plain(p.batchMinutes!)} minutes`;
 
 export function paySteps(v: View, $: Shop['$'], hourly: number): Step[] {
   const { recipe, pay, fee } = v;
@@ -206,7 +207,7 @@ export function paySteps(v: View, $: Shop['$'], hourly: number): Step[] {
     ...(pay.minutesEach !== null && pay.perHour !== null ? [
       { label: 'Minutes for each one', work: `${plain(recipe.minutes!, 2)} minutes / ${recipe.makes} made`, value: plain(pay.minutesEach) },
       { label: 'Pay per hour', work: payWork(pay, v.tape.currency), value: $(pay.perHour), strong: true },
-      { label: 'Your time on the tape', work: `${plain(pay.minutesEach)} minutes at ${$(hourly)} an hour`, value: $(pay.time!) },
+      { label: 'Your time on the tape', work: `${plain(recipe.minutes!)} minutes x ${$(hourly)} / 60 / ${recipe.makes} made`, value: $(pay.time!) },
       { label: `${keptWord(pay.keptAfterTime ?? 0)}, after your time`, value: $(Math.abs(pay.keptAfterTime ?? 0)) },
     ] : []),
   ];

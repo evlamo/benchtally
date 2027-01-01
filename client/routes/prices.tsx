@@ -13,7 +13,7 @@ interface Change { id: number; name: string; from: number | null; to: number }
 const enough = (v: View, target: number): number | null => {
   const { recipe, costing, fee } = v;
   if (!costing.complete || !recipe.minutes) return null;
-  return priceFor(costing.each, fee, recipe.postage, Math.round(recipe.minutes / recipe.makes), target)?.price ?? null;
+  return priceFor(costing.each, fee, recipe.postage, recipe.minutes, target, recipe.makes)?.price ?? null;
 };
 const pays = (v: View, s: Shop) => (v.pay?.perHour == null ? 'No price yet' : `Pays ${s.$(v.pay.perHour)} an hour`);
 

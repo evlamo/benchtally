@@ -156,6 +156,8 @@ export interface Pay {
   postage: number;
   /** Kept before the maker's own time. Whole cents, so the parts shown add up. */
   kept: number;
+  batchMinutes: number | null;
+  makes: number;
   minutesEach: number | null;
   time: number | null;
   keptAfterTime: number;
@@ -168,19 +170,19 @@ export function payFor(each: number, price: number, fee: FeeRule, postage: numbe
   const exact = price - fees - postage - each;
   const kept = price - fees - postage - cents(each);
   const minutesEach = minutes !== null && minutes > 0 && makes > 0 ? mulDiv(minutes, 1, makes) : null;
-  const time = minutesEach === null ? null : cents(mulDiv(minutesEach, hourly, 60 * M));
+  const time = minutesEach === null ? null : cents(mulDiv(minutes!, hourly, 60 * M * makes));
   return {
-    materials: each, fees, postage, kept, minutesEach, time,
+    materials: each, fees, postage, kept, batchMinutes: minutes, makes, minutesEach, time,
     keptAfterTime: kept - (time ?? 0),
-    perHour: minutesEach === null || minutesEach === 0 ? null : mulDiv(exact, 60 * M, minutesEach),
+    perHour: minutesEach === null ? null : mulDiv(exact, 60 * M * makes, minutes!),
   };
 }
 
 /** The exact price that pays `target` an hour, and the lowest whole-cent price that still does once the fee is rounded. */
-export function priceFor(each: number, fee: FeeRule, postage: number, minutesEach: number, target: number): { exact: number; price: number } | null {
+export function priceFor(each: number, fee: FeeRule, postage: number, batchMinutes: number, target: number, makes = 1): { exact: number; price: number } | null {
   const rest = M - fee.pct;
   if (rest <= 0) return null;
-  const need = each + postage + fee.perOrder + fee.perItem + mulDiv(minutesEach, target, 60 * M);
+  const need = each + postage + fee.perOrder + fee.perItem + mulDiv(batchMinutes, target, 60 * M * makes);
   const exact = mulDiv(need, M, rest);
   // What is left after fees never falls as the price rises, so the lowest price that reaches it can be searched for.
   const enough = (price: number): boolean => price - orderFees(price, 1, fee) - postage - each >= need - each - postage - fee.perOrder - fee.perItem;

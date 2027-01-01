@@ -154,12 +154,12 @@ function PriceFinder({ v }: { v: View }) {
   const toast = useToast();
   const [want, setWant] = useState(plain(s.shop.hourly, 2));
   const [price, setPrice] = useState(v.recipe.price === null ? '' : plain(v.recipe.price, 2));
-  const minutesEach = v.recipe.minutes ? Math.round(v.recipe.minutes / v.recipe.makes) : null;
+  const batchMinutes = v.recipe.minutes;
   const { value: target, error: wrongPay } = readNumber(want, 'an amount', { blank: null, money: true });
-  const found = minutesEach && target !== null ? priceFor(v.costing.each, v.fee, v.recipe.postage, minutesEach, target) : null;
+  const found = batchMinutes && target !== null ? priceFor(v.costing.each, v.fee, v.recipe.postage, batchMinutes, target, v.recipe.makes) : null;
   // The same pay wanted everywhere this could be sold: one price for each set of fees, this recipe's own first.
   const places = [{ id: null as number | null, name: 'No fees' }, ...s.fees].sort((a, b) => Number(b.id === v.recipe.feeId) - Number(a.id === v.recipe.feeId))
-    .map((f) => ({ ...f, found: minutesEach && target !== null ? priceFor(v.costing.each, feeRule(s.fees, f.id), v.recipe.postage, minutesEach, target) : null }));
+    .map((f) => ({ ...f, found: batchMinutes && target !== null ? priceFor(v.costing.each, feeRule(s.fees, f.id), v.recipe.postage, batchMinutes, target, v.recipe.makes) : null }));
   const { value: tried, error: wrongPrice } = readNumber(price, 'a price', { blank: null, money: true });
   const test = tried !== null ? viewRecipe({ ...v.recipe, price: tried }, s, s.byId) : null;
   // A shop that sells it on commonly pays half. There are no marketplace fees then, and one parcel holds many.
@@ -169,7 +169,7 @@ function PriceFinder({ v }: { v: View }) {
   return (
     <section className="sheet stack" aria-labelledby="find-h">
       <h2 id="find-h">Find a price</h2>
-      {!minutesEach ? <p>Add how many minutes a batch takes, and this works out what to charge for the pay you want.</p> : (
+      {!batchMinutes ? <p>Add how many minutes a batch takes, and this works out what to charge for the pay you want.</p> : (
         <>
           <MoneyField currency={s.shop.currency} label="Pay I want per hour" value={want} onChange={setWant} error={wrongPay} />
           {target !== null && places.length > 1 && <ul className="rows" aria-label="What to charge with each set of fees" data-testid="price-by-fee">{places.map((f) => (
