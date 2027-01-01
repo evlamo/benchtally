@@ -39,7 +39,7 @@ On a phone, History, Year-end records and Settings are under **Menu**.
 | **Counted the shelf** | Sets one item to what you found. Use **Count the shelf** to do many at once. |
 | **Threw away or took home** | Thrown away, given away, or kept for yourself. Each has its own line in the year. |
 
-An entry with an earlier date changes what came after it. When that moves numbers you have already seen, Benchtally says so before it saves. A file of sales asks when it changes the cost of past sales, or the cost of goods an earlier year already had.
+Before saving a file, check any changes to earlier orders. Each shows its cost and what you kept, before and after, with the same rounding as **Sales**. **Year end** works from purchases and stock for the whole year, including new sales, before rounding. It can differ from the sum of the lines.
 
 An entry from before the day your records start would leave your starting stock out of its cost. So Benchtally asks whether to start your records earlier, and saves nothing until you answer. A file of sales asks once, for its oldest row. The day never moves into a locked year.
 
@@ -93,18 +93,24 @@ You say which column is which. Include a date, product and either price each or 
 | Product name | Needed |
 | How many | Counts as 1 |
 | Price each, or total for the line | One of the two is needed to know what was paid |
-| Order number | Each row is its own order, and repeats are spotted by date, item, number and price |
+| Order number | Each row is its own order |
 | Where these sold (typed, not a column) | Within a file, one number identifies one order |
 | Postage charged, discount, refund | Counts as 0 |
 | Selling fee | The fee set you choose is used |
 | Canceled or status | No cancellation is detected |
 
-Remove buyer details first. Recognized buyer columns are skipped. **Name** is ignored outside Shopify's order layout. If a column headed like an order number, such as **Order_ID**, **Invoice** or **Receipt**, is not used and a value repeats, the page asks before saving. It goes by the heading. If yours is called something else, pick it yourself. Pick the right order column, or rename it **Order number** and read the file again. Confirm separate orders only if each row really is one. Import one shop at a time. Name both places if order numbers overlap. Repeating the same import in the same shop, with the same columns, skips orders already here. To read a file another way, undo its import first. If you change only the order number column, the page warns when its sales look already saved.
+Remove buyer details first. The page names hidden columns. It skips recognized personal headings and, outside Shopify, **Name**. Other unfamiliar columns need values that look like dates, numbers, amounts or short codes. A misleading heading or a code can still hide personal details. Rename missing sale columns and read again.
+
+Use one shop per file. Outside fixed layouts, pick between competing columns if their values differ. Check repeated codes before treating rows as separate orders. A column of answers like **sent** and **paid** is not an order number. All recognized status columns count. Shipping is not picked as a selling fee.
+
+Exact repeats are skipped. Check possible matches by order number (including other recognized numbers), or by date, item, quantity and price. A partial file can match just one line. Add only the other orders if those items are already recorded. Use **These are different sales** only for new sales. A failed check needs **Try again**.
+
+Version 1.0 did not keep alternate numbers. Changing both the number and line details can hide a repeat. Unrecognized headings, edited sales and identical purchases can fool the check. Compare with **Sales**. Undo removes a whole import, including orders missing from this file.
 
 - One bad row leaves out the entire order. Without an order number each row stands alone. Quantity must be a whole number from 1 to 100,000.
 - A file can write every discount with a minus, as Square does. If no sale in the file has one without, each is read as money off and the page says so. Selling fees work the same way when every sale has one. With mixed signs, the orders with a minus are left out.
 - Other negative or unreadable amounts, conflicting dates or totals, and discounts or refunds above the available amount are not saved. Leave out plus signs and spaces between digits. Use up to six decimals for prices and whole cents for charges, discounts and refunds.
-- A cancellation on a normal line cancels the order. One only on a reversal is unclear, so the order is left out.
+- Canceled and voided orders are left out. Check reversals and refunds without amounts under **Left out**.
 - No item and no price means a summary, even with a quantity. It supplies missing charges or confirms them, never adds them twice. Equal amounts on every item line count once unless you tick the box to add them. Otherwise item charges add up.
 - **Show all** expands the first six. **Left out** lists orders and rows. Check the counts on **Save**. Enter a missing sale by hand on **Sales**. For a sale already there use **Edit or refund**, with a positive refund.
 

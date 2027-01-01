@@ -94,7 +94,7 @@ Forgot something? Record it with its real date. Everything after it is worked ou
 4. Match each listing to a recipe. It is remembered for next time.
 5. Check the first six orders and press **Show all** for the rest. Compare the save and omission counts.
 
-Remove personal details before importing. Recognized buyer columns are ignored. Repeating the same import with the same columns skips existing orders. To read a file another way, undo its import first.
+Remove personal details first. When columns disagree, compare the examples and pick the right one. Check possible repeats against **Sales**. If every match is already there, add only the other orders. Undo removes the whole import, not just the matches.
 
 Read **Left out** before saving. A bad row leaves out its whole order. Type the missing sale by hand on **Sales**, or use **Edit or refund** on an existing sale. Type refunds as positive amounts.
 
