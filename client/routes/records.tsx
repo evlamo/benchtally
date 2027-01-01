@@ -24,8 +24,17 @@ export function Records() {
   const year = Number(params.get('year')) || (Number(today().slice(5, 7)) <= 4 ? now - 1 : now);
   const [data, setData] = useState<RecordsOut | null>(null);
   const [fail, setFail] = useState('');
-  const fetchYear = useCallback(() => { setFail(''); api.get<RecordsOut>(`/records/${year}`).then(setData, (e) => setFail(e.message)); }, [year]);
-  useEffect(fetchYear, [fetchYear, s.items, s.shop]);
+  const [attempt, retry] = useState(0);
+  const fetchYear = useCallback(() => retry(n => n + 1), []);
+  useEffect(() => {
+    let live = true;
+    setFail('');
+    api.get<RecordsOut>(`/records/${year}`).then(
+      next => { if (live) setData(next); },
+      e => { if (live) setFail(e.message); },
+    );
+    return () => { live = false; };
+  }, [year, attempt, s.items, s.shop]);
   const { hash } = useLocation();
   const loaded = data?.year === year;
   useEffect(() => { if (loaded && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }); }, [loaded, hash]);
