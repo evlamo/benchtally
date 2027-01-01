@@ -49,7 +49,7 @@ If a layout keeps failing, [open an issue](https://github.com/evlamo/benchtally/
 
 **Something is below zero.** More left the shelf than arrived. Record the missing purchase or batch with its real date, or count it.
 
-**A sale has no cost.** It isn't matched to a recipe, that recipe isn't finished, or it came from a batch made while the recipe wasn't finished. Open **Sales** and choose **Not matched to a recipe** or **Cost missing**. Once you give the missing price, weight or unit, the sales and batches that waited for it get their cost by themselves. A locked year stays as it is until you unlock it.
+**A sale has no cost.** It isn't matched to a recipe, that recipe isn't finished, or it came from a batch made while the recipe wasn't finished. Open **Sales** and choose **Not matched to a recipe** or **Cost missing**. Once you give the missing price, weight or unit, the sales and batches that waited for it get their cost by themselves. The cost of goods of a locked year stays as it is until you unlock it.
 
 **"Entries are from before the first day of your records."** An earlier version saved them without asking, and your starting stock is left out of what they cost. Open **Settings** and set **Records start on** to the day of the oldest one, or earlier. Bench names that day.
 
@@ -57,7 +57,7 @@ If a layout keeps failing, [open an issue](https://github.com/evlamo/benchtally/
 
 ## I can't save or change something
 
-- **"Your records are locked."** Unlock the year on the **Year-end records** page, make the change, and lock it again.
+- **"Your 2025 records are locked", or another year.** Unlock the year on the **Year-end records** page, make the change, and lock it again.
 - **Something changed in another tab.** Choose which version to keep. Nothing was overwritten.
 - **"This shop was replaced in another tab."** Nothing was saved. The page still shows the old shop, so copy anything you typed that you need. Then press **Show my shop**.
 - **"This shop was deleted in another tab."** Nothing was saved. If that was a mistake, open your last backup.

@@ -11,7 +11,7 @@ Benchtally works out what a handmade product really costs to make, and what an h
 - **A real database, inside the page.** Your shop is one SQLite file, run in the browser with WebAssembly and kept in the browser's own storage. No server ever receives it.
 - **A backend without a server.** The screens ask a small web app, written with Hono, that answers inside the same page. A change is written to the browser's storage before the screen says it is saved.
 - **Exact sums.** Money and amounts are whole numbers, in millionths. The tests check thousands of made-up cases against exact fractions.
-- **Nothing stored that can drift.** Every balance, cost and year is worked out again from the list of what you recorded. The year is added up in two different ways, and the two are compared.
+- **Nothing stored that can drift.** Every balance, cost and year is worked out again from the list of what you recorded, except a year you locked. The year is added up in two different ways, and the two are compared.
 - **It asks before it guesses.** Paste a messy recipe sheet and it works out the layout. Where it sees two ways to read a sheet, it asks before anything is saved.
 - **Privacy the browser enforces.** The page tells the browser to refuse every address but its own.
 

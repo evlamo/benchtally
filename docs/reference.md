@@ -43,7 +43,7 @@ An entry with an earlier date changes what came after it. When that moves number
 
 An entry from before the day your records start would leave your starting stock out of its cost. So Benchtally asks whether to start your records earlier, and saves nothing until you answer. A file of sales asks once, for its oldest row. The day never moves into a locked year.
 
-A batch or sale whose cost can't be worked out yet says **Cost missing**, on the entry, in the lists, in the files and in the year. It fills in by itself once you give the missing price, weight or unit, except in a locked year.
+A batch or sale whose cost can't be worked out yet says **Cost missing**, on the entry, in the lists, in the files and in the year. It fills in by itself once you give the missing price, weight or unit. The cost of goods of a locked year stays as it was locked.
 
 Closing a form after you typed something asks first.
 
@@ -138,23 +138,23 @@ Units of the same kind mix freely. To go between weight and volume, Benchtally n
 
 **Pay per hour** is the price less materials, fees and postage, divided by your minutes for one.
 
-**Rounding.** Unit prices are kept to a millionth, because a gram can cost less than a cent. Everything you pay or are paid is in whole cents. Halves round away from zero. In tables that add up, each line is rounded first and the total is the sum of the lines. Year-end records add up the exact values of the stock and round once, so the stock there can be a few cents off the total on the Shelf. The file with the stock shows that difference on a line of its own. The cost of what you sold works the same way: each product on the page and each line in the sales file is rounded, so added by hand they can be a few cents off **Used in goods sold**. The more lines, the more it can be. The page says so.
+**Rounding.** Unit prices are kept to a millionth, because a gram can cost less than a cent. Everything on a sale is in whole cents. Halves round away from zero. In tables that add up, each line is rounded first and the total is the sum of the lines. Year-end records add up the exact values of the stock and round once, so the stock there can be a few cents off the total on the Shelf. The file with the stock shows that difference on a line of its own. The cost of what you sold works the same way: each product on the page and each line in the sales file is rounded, so added by hand they can be a few cents off **Used in goods sold**. The more lines, the more it can be. The page says so.
 
 ## Year-end records
 
 Cost of goods is:
 
-> stock at the start, plus purchases, less what you took for yourself, less stock at the end
+> stock at the start, plus purchases, plus what was used but not recorded as bought, less what you took for yourself, less stock at the end
 
 The page works it out a second way, from what was sold, thrown away, given away and found missing. The two totals should match.
 
 **Not included:** selling fees, postage you pay, tools, equipment, sales tax, paid staff and your own time.
 
-**Four totals.** For a year you didn't track, type the four numbers above. A typed end value becomes the next year's start, unless that year has its own.
+**Four totals.** For a year you didn't track, type stock at the start, everything bought, what you took for yourself, and stock at the end. A typed end value becomes the next year's start, unless that year has its own.
 
-**Lock.** Nothing dated in a locked year, or before it, can be added, changed or deleted. Locking also stores the figures of that year as they are at that moment, and the page and the files keep showing those. A cost that is still missing stays out of them, so a year that isn't finished asks before it is locked. Backups and the JSON file carry the stored figures along. A JSON file made before version 1.1.0 doesn't have them, so there they are worked out again when it is opened, and can differ from what you locked. Use a `.db` backup from that time if you have one: it does hold them.
+**Lock.** Nothing dated in a locked year, or before it, can be added, changed or deleted. Locking also stores the figures of that year as they are at that moment, and the page, the summary file and the stock file keep showing those. The other files are made from your entries as they are now. A cost that is still missing stays out of them, so a year that isn't finished asks before it is locked. Backups and the JSON file carry the stored figures along. A JSON file made before version 1.1.0 doesn't have them, so there they are worked out again when it is opened, and can differ from what you locked. The page says so beside the year. Use a `.db` backup from that time if you have one: it does hold them.
 
-**Unlock.** A year can only move when every later one can too. So unlocking a year also unlocks the locked years after it. The page names them first.
+**Unlock.** A year can only move when every later one can too. So unlocking a year also unlocks the locked years after it. The page asks first. It names each year, its locked cost of goods, and what that becomes.
 
 **First count.** The first time you count a material, what can't be explained by your records is treated as stock you had at the start.
 
@@ -165,12 +165,12 @@ Stock is valued at the average price paid. Whether that suits you is a question 
 | File | What it is |
 |---|---|
 | **Save a backup** | Everything in your shop, as one SQLite database ending in `.db` |
-| **Everything (JSON)** | The same records in a form other programs can read, without what you deleted |
+| **Everything (JSON)** | The same records in a form other programs can read |
 | **Recipes, Materials, Shelf, Purchases, Batches, Sales** | One CSV file each, for a spreadsheet |
 
 **Open a backup** takes the first two, including files from the older versions. It replaces the shop in this browser. It asks first, and names what is in the shop at that moment. If that shop changes before you answer, it asks again. If an old database holds several shops, you choose one.
 
-Benchtally can tell that it made a file, not that your browser kept it. Look for it after you save. A `.db` backup still holds entries you deleted, with their notes. The JSON file does not.
+Benchtally can tell that it made a file, not that your browser kept it. Look for it after you save. A `.db` backup still holds entries you deleted, with their notes. The JSON file leaves out the notes, but still holds names of deleted materials and recipes, and amounts of deleted purchases.
 
 ## Limits
 

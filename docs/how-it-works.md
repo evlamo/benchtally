@@ -58,7 +58,7 @@ Every amount is a whole number.
 
 `mulDiv(a, b, d)` in `shared/money.ts` works out `a * b / d` and rounds halves away from zero. It switches to `BigInt` when the product is too big to be exact.
 
-Unit prices keep their millionths. Money that changes hands is rounded to the cent by `cents()`. In a table that adds up, each line is rounded first, and the total is the sum of the lines. The year-end page adds up exact values and rounds once. It shows any cent left over on its own line, and says so where the products sold or the lines of a file can come to a few cents more or less.
+Unit prices keep their millionths. Money on a sale is rounded to the cent by `cents()`. In a table that adds up, each line is rounded first, and the total is the sum of the lines. The year-end page adds up exact values and rounds once. It shows any cent left over on its own line, and says so where the products sold or the lines of a file can come to a few cents more or less.
 
 ## The shelf
 
