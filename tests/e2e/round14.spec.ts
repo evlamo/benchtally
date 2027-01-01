@@ -12,6 +12,23 @@ const sell = (page: Page, date: string, itemId: number) => ok(page, 'POST', '/sa
 const openFile = async (page: Page, name: string) => { await page.goto('/start'); await page.getByLabel('Backup file').setInputFiles(`tests/fixtures/${name}.json`); await expect(dialog(page)).toBeVisible(); };
 const sum = (page: Page, row: string) => page.getByTestId('sum').getByRole('row', { name: row }).getByRole('cell');
 
+test('a file shaped like Square\'s, with a minus on each discount, reads them as money off and says so', async ({ page }) => {
+  await guest(page); await page.goto('/sales/import');
+  await page.getByLabel('Paste your sales').fill(`Date,Time,Category,Item,Qty,Gross Sales,Discounts,Net Sales,Tax,Transaction ID,Event Type
+2026-06-02,10:05:00,Candles,Fig candle,1,$100.00,-$10.00,$90.00,$7.43,SQ1,Payment
+2026-06-03,14:10:00,Candles,Fig candle,1,$80.00,$0.00,$80.00,$6.60,SQ2,Payment
+2026-06-08,09:35:00,Candles,Fig candle,-1,-$20.00,$2.00,-$18.00,-$1.49,SQ3,Refund`);
+  await page.getByRole('button', { name: 'Read my sales' }).click();
+  await expect(page.getByTestId('sales-totals')).toContainText('Buyers paid $170.00.');
+  await expect(page.getByTestId('how-counted')).toContainText('Discounts: taken off. Every discount on a sale in this file has a minus sign, so it lowers what the buyer paid, such as $10.00 on order SQ1.');
+  await expect(page.locator('details').filter({ hasText: 'Left out' })).toContainText('Order SQ3. Rows: 4');
+  await axe(page, 'minus discounts'); await noSideScroll(page, 'minus discounts');
+  await page.getByRole('button', { name: 'Save 2 orders, 1 left out' }).click();
+  await expect(page.getByRole('heading', { name: '2 sales added' }).locator('visible=true')).toBeVisible();
+  const { sales } = (await call(page, 'GET', '/sales')).body;
+  expect(sales.map((x: { total: number }) => x.total).sort((a: number, b: number) => a - b)).toEqual([80e6, 90e6]);
+});
+
 test('a refund row leaves its whole order out; clean orders still save exactly', async ({ page }) => {
   await guest(page); const jar = (await ok(page, 'POST', '/materials', { name: 'Jar', unit: 'each' })).id; await buy(page, '2026-05-01', jar, 10, 25); await recipe(page, 'Fig candle', jar);
   await page.goto('/sales/import');

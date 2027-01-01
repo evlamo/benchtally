@@ -168,6 +168,8 @@ export interface SalesRead {
   repeated: Partial<Record<OrderAmount, Counted>>;
   /** Different amounts on the lines of one order, which were added. */
   added: Partial<Record<OrderAmount, Counted>>;
+  /** The file writes every one of these with a minus, so they were read as money taken off. */
+  minus: Partial<Record<OrderAmount, Counted>>;
   orders: SaleOrder[];
   canceled: string[];
   rows: Map<string, number[]>;
@@ -176,14 +178,23 @@ export interface SalesRead {
 const ON_ORDER: Record<OrderAmount, string> = { postage: 'postage charged', discount: 'discount', fee: 'selling fee', refund: 'refund' };
 const kinds = Object.keys(ON_ORDER) as OrderAmount[];
 
+/** "-$2.00", "$-2.00" and "($2.00)" without the sign. Only one is taken off, so "--2" stays unreadable. */
+const unsigned = (text: string) => text.replace(/^\((.*)\)$|^([^\d-]*)-\s*/, '$1$2');
+
 /** Group first. Only complete, consistent orders reach the preview. */
 export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mark: DecimalMark, addUp: OrderAmount[] = []): SalesRead {
-  const out: SalesRead = { orders: [], canceled: [], problems: [], repeated: {}, added: {}, rows: new Map() };
+  const out: SalesRead = { orders: [], canceled: [], problems: [], repeated: {}, added: {}, minus: {}, rows: new Map() };
   const cols = safeColumns(grid, chosen);
-  const get = (r: number, role: SaleRole) => grid[r]?.[cols[role] ?? -1]?.trim() ?? '';
-  const flag = /cancel/i.test(get(0, 'canceled'));
+  const cell = (r: number, role: SaleRole) => grid[r]?.[cols[role] ?? -1]?.trim() ?? '';
+  const flag = /cancel/i.test(cell(0, 'canceled'));
   const seen = new Map<string, number>();
   const data = grid.map((_, i) => i).filter(i => i && grid[i]!.some(Boolean));
+  const priced: SaleRole = cols.price === undefined ? 'total' : 'price';
+  // Square writes what comes off a sale with a minus. That is only clear when no ordinary sale in the file has one without.
+  // A minus on a fee could also be money given back, so there every sale has to carry a fee.
+  const sold = data.filter(r => !/[-(]/.test(cell(r, priced) + cell(r, 'qty')));
+  const signed = (['discount', 'fee'] as const).filter(k => sold.every(r => (/[1-9]/.test(cell(r, k)) ? /[-(]/.test(cell(r, k)) : k === 'discount' || cell(r, k) !== '')));
+  const get = (r: number, role: SaleRole) => signed.some(k => k === role) || (/^(discount|fee)$/.test(role) && !/[1-9]/.test(cell(r, role))) ? unsigned(cell(r, role)) : cell(r, role);
   for (const [id, rows] of Map.groupBy(data, r => get(r, 'order') || r)) {
     const number = typeof id === 'string' ? id : ''; const row = rows[0]!;
     const name = number || `row ${row + 1}`;
@@ -191,7 +202,7 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
     const items: number[] = []; const summaries: number[] = [];
     let date = ''; let canceled = false;
     for (const r of rows) {
-      const label = get(r, 'product'); const raw = get(r, cols.price === undefined ? 'total' : 'price');
+      const label = get(r, 'product'); const raw = get(r, priced);
       const summary = !label && !raw; (summary ? summaries : items).push(r);
       const count = get(r, 'qty');
       const qty = summary || cols.qty === undefined ? M : /^[\d.,]+$/.test(count) && !/[.,]\d{6}\d*[1-9]/.test(count) ? parseNumber(count, mark) : null;
@@ -251,6 +262,10 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
     let key = number ? `o:${number}` : `r:${hash(`${date}|${lines.map(l => `${l.label}|${l.qty}|${l.price}`).join('|')}`)}`;
     if (!number) { const n = seen.get(key) ?? 0; seen.set(key, n + 1); key += `#${n}`; }
     out.rows.set(key, rows);
+    for (const k of signed) {
+      const n = k === 'fee' ? fee : discount;
+      if (n && rows.some(r => cell(r, k) !== get(r, k))) (out.minus[k] ??= { orders: 0, example: { order: number, amounts: [n] } }).orders++;
+    }
     out.orders.push({ key, order: number, date, lines, postage, discount, refund, fee });
   }
   return out;

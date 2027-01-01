@@ -47,9 +47,45 @@ describe('a row with an amount below zero in a sales file', () => {
     expect(r.orders).toEqual([]); expect(r.problems[0]?.reason).toContain('postage charged -5.00 is below zero');
     expect(r.problems).toHaveLength(1);
   });
-  it('rejects a discount written below zero but keeps a free item', () => {
-    const r = sales('Date,Order,Item,Qty,Price,Discount\n2026-03-04,1,Fig candle,1,18.00,-2.00\n2026-03-05,2,Sample,1,0.00,0');
-    expect(r.orders.map((o) => o.discount)).toEqual([0]); expect(r.problems[0]?.reason).toContain('discount -2.00 is below zero');
+  it('rejects a discount below zero when the file also has one above it, and keeps a free item', () => {
+    const r = sales('Date,Order,Item,Qty,Price,Discount\n2026-03-04,1,Fig candle,1,18.00,-2.00\n2026-03-05,2,Sample,1,0.00,0\n2026-03-06,3,Fig candle,1,18.00,3.00');
+    expect(r.orders.map((o) => o.discount)).toEqual([0, c(3)]); expect(r.problems[0]?.reason).toContain('discount -2.00 is below zero'); expect(r.minus).toEqual({});
+  });
+});
+
+describe('a file that writes every discount or fee with a minus, as Square does', () => {
+  const HEAD = 'Date,Transaction ID,Item,Qty,Gross Sales,Discounts,Net Sales,Event Type';
+  it.each(['-10.00', '-$10.00', '$-10.00', '($10.00)', '(10.00)', '- 10.00'])('reads %s as 10.00 off', (off) => {
+    const r = sales(`${HEAD}\n10/02/2026,A1,Fig candle,1,100.00,${off},90.00,Payment\n10/13/2026,A2,Fig candle,1,80.00,0.00,80.00,Payment`);
+    expect(r.orders.map((o) => o.discount)).toEqual([c(10), 0]); expect(r.problems).toEqual([]);
+    expect(r.minus).toEqual({ discount: { orders: 1, example: { order: 'A1', amounts: [c(10)] } } });
+  });
+  it('still leaves out a return, whatever the sign of its discount', () => {
+    for (const back of ['10.00', '-10.00', '0.00']) for (const [n, gross] of [['1', '-100.00'], ['-1', '-100.00'], ['-1', '100.00']]) {
+      const r = sales(`${HEAD}\n10/02/2026,A1,Fig candle,1,100.00,-10.00,90.00,Payment\n10/13/2026,A2,Fig candle,${n},${gross},${back},-90.00,Refund`);
+      expect(r.orders.map((o) => [o.order, o.discount])).toEqual([['A1', c(10)]]); expect(r.problems).toHaveLength(1);
+    }
+  });
+  it('adds the discounts of one order up, and refuses one larger than the sale', () => {
+    const r = sales(`${HEAD}\n10/02/2026,A1,Fig candle,1,18.00,-2.00,,\n10/02/2026,A1,Tin,1,10.00,-1.00,,\n10/13/2026,A2,Tin,1,10.00,-11.00,,`);
+    expect(r.orders.map((o) => o.discount)).toEqual([c(3)]); expect(r.problems[0]!.reason).toContain('Discount is more than the sale');
+  });
+  it('reads fees the same way, apart from discounts', () => {
+    const r = sales('Date,Order,Item,Qty,Price,Discount,Fee\n2026-03-14,1,Tin,1,18.00,2.00,-0.82\n2026-03-15,2,Tin,1,18.00,0,-0.80');
+    expect(r.orders.map((o) => [o.discount, o.fee])).toEqual([[c(2), c(0.82)], [0, c(0.8)]]); expect(Object.keys(r.minus)).toEqual(['fee']);
+    const mixed = sales('Date,Order,Item,Qty,Price,Fee\n2026-03-14,1,Tin,1,18.00,0.82\n2026-03-15,2,Tin,1,18.00,-0.80');
+    const lone = sales('Date,Order,Item,Qty,Price,Fee\n2026-03-14,1,Tin,1,18.00,\n2026-03-15,2,Tin,1,18.00,-0.80');
+    expect(lone.orders.map((o) => o.order)).toEqual(['1']); expect(lone.problems[0]!.reason).toContain('selling fee -0.80 is below zero');
+    expect(mixed.orders.map((o) => o.order)).toEqual(['1']); expect(mixed.problems[0]!.reason).toContain('selling fee -0.80 is below zero');
+  });
+  it('takes -0.00 as nothing, and never turns postage or a refund around', () => {
+    expect(sales('Date,Order,Item,Qty,Price,Discount\n2026-03-14,1,Tin,1,18.00,-0.00\n2026-03-15,2,Tin,1,18.00,1.00').orders.map((o) => o.discount)).toEqual([0, c(1)]);
+    for (const k of ['Shipping', 'Refund']) expect(sales(`Date,Order,Item,Qty,Price,${k}\n2026-03-14,1,Tin,1,18.00,-2.00`).orders).toEqual([]);
+    expect(sales('Date,Order,Item,Qty,Price,Discount\n2026-03-14,1,Tin,1,18.00,--2.00').orders).toEqual([]);
+  });
+  it('a cancellation still cancels an order with such a discount', () => {
+    const r = sales('Date,Order,Item,Qty,Price,Discount,Status\n2026-03-14,1,Tin,1,18.00,-2.00,Canceled');
+    expect(r.canceled).toEqual(['1']); expect(r.problems).toEqual([]);
   });
 });
 

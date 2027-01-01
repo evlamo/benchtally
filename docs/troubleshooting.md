@@ -37,7 +37,7 @@ If a layout keeps failing, [open an issue](https://github.com/evlamo/benchtally/
 
 ## A number looks off
 
-**A sale is missing from an import.** Check **Left out** for the order and all its rows. A negative fee or refund can leave out an entire order. Check the original and enter the sale by hand if needed. Do not turn a negative charge into a positive one.
+**A sale is missing from an import.** Check **Left out** for the order and all its rows. A negative refund, or a minus on only some of the discounts or fees, can leave out an entire order. Check the original and enter the sale by hand if needed. Do not turn a negative charge into a positive one.
 
 **A locked year looks different after opening a backup.** A missing or inconsistent total is worked out again. Compare with the original .db backup before using it.
 

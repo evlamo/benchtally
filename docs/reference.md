@@ -102,7 +102,8 @@ You say which column is which. Include a date, product and either price each or 
 Remove buyer details first. Recognized buyer columns are skipped. **Name** is ignored unless the file has Shopify order headings and numeric order numbers, with or without #. Import one shop at a time. Name both places if order numbers overlap. Repeating the same import in the same shop skips orders already here.
 
 - One bad row leaves out the entire order. Without an order number each row stands alone. Quantity must be a whole number from 1 to 100,000.
-- Negative or unreadable amounts, conflicting dates or totals, and discounts or refunds above the available amount are not saved. Leave out plus signs and spaces between digits. Use up to six decimals for prices and whole cents for charges, discounts and refunds.
+- A file can write every discount with a minus, as Square does. If no sale in the file has one without, each is read as money off and the page says so. Selling fees work the same way when every sale has one. With mixed signs, the orders with a minus are left out.
+- Other negative or unreadable amounts, conflicting dates or totals, and discounts or refunds above the available amount are not saved. Leave out plus signs and spaces between digits. Use up to six decimals for prices and whole cents for charges, discounts and refunds.
 - A cancellation on a normal line cancels the order. One only on a reversal is unclear, so the order is left out.
 - No item and no price means a summary, even with a quantity. It supplies missing charges or confirms them, never adds them twice. Equal amounts on every item line count once unless you tick the box to add them. Otherwise item charges add up.
 - **Show all** expands the first six. **Left out** lists orders and rows. Check the counts on **Save**. Enter a missing sale by hand on **Sales**. For a sale already there use **Edit or refund**, with a positive refund.
@@ -112,6 +113,8 @@ The last import can be undone on the import page until you make the next one. Un
 **Shopify.** The columns in [Shopify's published list](https://help.shopify.com/en/manual/fulfillment/managing-orders/exporting-orders), checked December 29, 2026, are matched for you. This was tested with a made-up file that has every column in that list. The list says what each column means, not exactly how each cell is written, and no real export has been tried. "Checkout fees" in that file are charges the buyer paid, so they are not taken for selling fees.
 
 **Etsy.** Etsy's help pages say how to download a file, but we found no official list of its columns. We make no claim about it. You can match the columns yourself.
+
+**Square.** Use the **Items Detail CSV**, which has one row per item. People who use it describe discounts and returns written with a minus, checked December 31, 2026. We tried made-up rows in that shape, not a real export. Its returns are left out, so type each one on the original sale with **Edit or refund**.
 
 ## Units
 

@@ -172,12 +172,13 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
         </div>
         {anyPostage && <label className="check"><input type="checkbox" checked={ownPostage} onChange={(e) => setOwnPostage(e.target.checked)} /><span>Take off the postage you pay, as set on each recipe<br /><span className="small quiet">Once for each order. An order with several products uses the highest.</span></span></label>}
       </section>
-      {read && (Object.keys(read.repeated).length > 0 || Object.keys(read.added).length > 0) && (
+      {read && [read.repeated, read.added, read.minus].some((x) => Object.keys(x).length > 0) && (
         <section className="sheet stack" aria-labelledby="count-h" data-testid="how-counted"><h2 id="count-h">How order amounts were counted</h2>
           {(Object.entries(read.repeated) as [OrderAmount, Counted][]).map(([k, x]) => (
             <label className="check" key={k}><input type="checkbox" checked={addUp.includes(k)} onChange={(e) => setAddUp(e.target.checked ? [...addUp, k] : addUp.filter((o) => o !== k))} />
               <span><span className="strong">{AMOUNT_NAMES[k]}: {addUp.includes(k) ? 'every line added up' : 'counted once for each order'}.</span> {x.orders === 1 ? 'One order repeats' : `${x.orders} orders repeat`} the same amount on every line{x.example.order ? `, such as ${s.$(x.example.amounts[0]!)} on all ${x.example.amounts.length} lines of order ${x.example.order}` : ''}. Tick this if each line has its own.</span></label>))}
           {(Object.entries(read.added) as [OrderAmount, Counted][]).map(([k, x]) => <p key={k}><span className="strong">{AMOUNT_NAMES[k]}: added up.</span> {x.orders === 1 ? 'One order has' : `${x.orders} orders have`} amounts on some or all lines{x.example.order ? `, such as ${x.example.amounts.slice(0, 3).map((n) => s.$(n)).join(' and ')} on order ${x.example.order}` : ''}.</p>)}
+          {(Object.entries(read.minus) as [OrderAmount, Counted][]).map(([k, x]) => <p key={k}><span className="strong">{AMOUNT_NAMES[k]}: taken off.</span> Every {k === 'fee' ? 'selling fee' : 'discount'} on a sale in this file has a minus sign, so {k === 'fee' ? 'it counts as a cost to you' : 'it lowers what the buyer paid'}, such as {s.$(x.example.amounts[0]!)}{x.example.order ? ` on order ${x.example.order}` : ''}. If that is not what the minus means, change the column above to Not in this file.</p>)}
         </section>)}
       {read && labels.length > 0 && (
         <section className="sheet stack" aria-labelledby="lab-h"><div><h2 id="lab-h">Which recipe is each listing?</h2><p className="quiet">Matched once and remembered. Anything left unmatched counts as a sale with its cost marked missing.</p></div>
