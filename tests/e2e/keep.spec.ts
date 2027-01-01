@@ -89,6 +89,7 @@ test("even code that tried to send something would be stopped by the page's own 
   const index = readFileSync('dist/index.html', 'utf8'); const bare = index.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, ''); expect(bare).not.toBe(index);
   const server = createServer((_, res) => { res.setHeader('content-type', 'text/html'); res.end(bare); }); await new Promise<void>((go) => server.listen(4402, '127.0.0.1', go));
   // Free this port before the receiver starts. The different host names keep the origins distinct.
-  try { await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`); } finally { await new Promise<void>((done) => server.close(() => done())); }
+  try { await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`); }
+  finally { server.close(); server.closeAllConnections(); }
   expect(await send(page)).toEqual({ arrived: 1, stopped: false });
 });
