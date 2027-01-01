@@ -29,9 +29,10 @@ test('S28, S29: four totals give the year, it can be printed, downloaded and loc
 
   await page.getByRole('button', { name: `Lock ${YEAR}` }).click();
   await expect(page.getByTestId('year-status')).toContainText('Locked.');
-  await page.locator('#catch-up').getByLabel('Stock at the end').fill('1');
-  await page.locator('#catch-up').getByRole('button', { name: 'Save these totals' }).click();
-  await expect(page.locator('#catch-up').getByRole('alert')).toContainText(/lock/i);
+  await expect(page.locator('#catch-up')).toHaveCount(0);
+  const refused = await call(page, 'POST', `/records/${YEAR}/lump`, { kind: 'closing', value: 1_000_000 });
+  expect(refused.status).toBe(409); expect(refused.body.error.message).toMatch(/locked/i);
+  await page.reload(); await expect(page.getByTestId('cogs')).toHaveText('$1,632.55');
   await page.getByRole('button', { name: `Unlock ${YEAR}` }).click(); await page.getByRole('dialog').getByRole('button', { name: `Unlock ${YEAR}` }).click();
   await expect(page.getByTestId('year-status')).not.toContainText('Locked.');
 });

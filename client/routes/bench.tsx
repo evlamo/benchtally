@@ -90,7 +90,7 @@ function PayRow({ v, max, text, quiet }: { v: View; max: number; text: string; q
     <li><Link className="rowlink payrow" to={`/recipes/${v.recipe.id}`}>
       <span className="name">{v.recipe.name}</span>
       {!quiet && <Bar value={v.pay!.perHour!} max={max} />}
-      <span className={quiet ? 'todo' : 'pay right num strong'}>{text.replace(' an hour', '/hr')}</span>
+      <span className={quiet ? 'todo' : 'pay right num strong'}>{quiet ? text : <>{text.replace(' an hour', '')}<span className="small nowrap"> an hour</span></>}</span>
     </Link></li>
   );
 }
