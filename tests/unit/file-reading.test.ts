@@ -34,6 +34,20 @@ test('a heading about a buyer always wins over the value or a remembered pick', 
   expect(sales.safeColumns([['Other'], ['A1'], ['B2']], { order: 0 })).toEqual({ order: 0 });
 });
 
+test('a code cannot make a person column safe', () => {
+  for (const h of ['Purchased_by', 'Ordered By2', 'Send to', 'Attention', 'Shopper ID', 'Addressee', 'Payer no', 'Account holder']) {
+    expect(sales.safeColumns([[h], ['P12']], { order: 0 }), h).toEqual({});
+  }
+});
+
+test('a shop prefix or a mark does not hide a status or a second reference', () => {
+  expect(read(['Payment Status', 'Online Order Status'], ['paid', 'voided']).canceled).toEqual(['A1']);
+  expect(read(['Void_ed at'], ['2026-02-04']).canceled).toEqual(['A1']);
+  const grid = [['Till Ref', 'Portal Order Number'], ['M1', 'U1']];
+  expect(sales.resolveColumns(grid).numbers).toEqual([0, 1]);
+  expect(sales.resolveColumns(grid).questions).toHaveLength(1);
+});
+
 test('the column, not an isolated Y, decides whether these are answers', () => {
   const ids = [['Order_ID'], ['Y'], ['Y'], ['BEE']];
   expect(sales.splitRisk(ids, {})).toBe('Order_ID');

@@ -33,9 +33,9 @@ export function withNumbers(grid: Grid, read: SalesRead, reading = resolveColumn
 }
 
 /** The row that shows whether an "Amount" or "Total" is for one item or for the line, or null when the heading is clear or it makes no difference. */
-export function unclearPrice(grid: Grid, cols: SaleColumns, mark: DecimalMark): { row: number; qty: number; amount: number } | null {
+export function unclearPrice(grid: Grid, cols: SaleColumns, mark: DecimalMark, reading = resolveColumns(grid)): { row: number; qty: number; amount: number } | null {
   const col = cols.price ?? cols.total;
-  if (col === undefined || cols.qty === undefined || !/^(?:(?:sale|sales|order|gross|net)?(?:amount|total|subtotal)|gross|net|revenue|(?:net|gross)?sales?)$/i.test((grid[0]?.[col] ?? '').replace(/[^a-z]/gi, ''))) return null;
+  if (col === undefined || cols.qty === undefined || !reading.ambiguousAmount(col)) return null;
   for (let row = 1; row < grid.length; row++) {
     const qty = parseNumber(grid[row]![cols.qty] ?? '', mark); const amount = money(grid[row]![col] ?? '', mark);
     if (qty && qty > M && qty % M === 0 && amount) return { row, qty: qty / M, amount };
@@ -181,7 +181,7 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
         const value = grid[r]![i]?.trim();
         if (!value || /^(no|false|0|n|not[ _-]?(cancell?ed|refunded|voided))$/i.test(value)) continue;
         if (/refund/i.test(value)) refunded = true;
-        if (!/cancel|void/i.test(value) && !/cancel|void/i.test(grid[0]![i]!)) continue;
+        if (!/cancel|void/i.test(value) && !reading.flags.has(i)) continue;
         if (back) reasons.push(`Row ${r + 1}: cancellation only on a row taking something back. It may be partial`);
         else canceled = true;
       }

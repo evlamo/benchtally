@@ -83,7 +83,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
       const { dayFirst, priceKnown, ...rest } = map.columns;
       const previous = safeColumns(grid, rest, reading);
       // A remembered guess must never answer today's question or turn shipping into a selling fee.
-      if (previous.fee !== undefined && /ship|postage|delivery/i.test(heading[previous.fee]!.replace(/[^a-z]/gi, ''))) delete previous.fee;
+      if (previous.fee !== undefined && reading.shipping(previous.fee)) delete previous.fee;
       const next = { ...reading.cols, ...previous };
       for (const role of Object.keys(reading.cols) as SaleRole[]) {
         if (previous[role] === undefined && Object.values(previous).includes(next[role]!)) delete next[role];
@@ -98,7 +98,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   }, [print, grid, reading, heading]);
   const use = settled ?? order;
   const priced = cols.price ?? cols.total;
-  const unclear = useMemo(() => unclearPrice(grid, cols, mark), [grid, cols, mark]);
+  const unclear = useMemo(() => unclearPrice(grid, cols, mark, reading), [grid, cols, mark, reading]);
   const ask = !priceKnown && unclear !== null;
   const ready = cols.date !== undefined && cols.product !== undefined && priced !== undefined && use !== null && !ask;
   const read = useMemo(() => (ready ? readSales(grid, cols, use!, mark, addUp) : null), [ready, grid, cols, use, mark, addUp]);
