@@ -76,7 +76,9 @@ test('a file with earlier sales says what it does to later ones before it saves'
   const save = page.getByRole('button', { name: /^Save \d+ order/ }); const done = page.getByRole('heading', { name: '1 sale added' });
   await open('2026-12-01'); await save.click(); await expect(done).toBeVisible();
   await open('2026-02-01'); await save.click();
-  await expect(page.locator('main')).toContainText('1 past sale will show a different cost. All sales together go from $4.00 to $8.00.'); await expect(done).toHaveCount(0); await noSideScroll(page, 'earlier sales');
+  await expect(page.locator('main')).toContainText('1 past sale will show a different cost.');
+  await expect(page.locator('main')).toContainText('cost $4.00 to $6.00, kept $6.00 to $4.00');
+  await expect(page.locator('main')).toContainText('Cost of goods for 2026 goes from $4.00 to $8.00.'); await expect(done).toHaveCount(0); await noSideScroll(page, 'earlier sales');
   await page.getByRole('button', { name: /^Save anyway: 1 order/ }).click(); await expect(done).toBeVisible();
 });
 

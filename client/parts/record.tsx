@@ -67,8 +67,10 @@ export function EffectNote({ effect, s, arrive = false }: { effect: Effect; s: S
     <div className="note stack-s" ref={ref} {...(arrive ? { role: 'group', tabIndex: -1, 'aria-labelledby': `${id}-h`, 'aria-describedby': `${id}-l` } : { role: 'status' })}>
       <p className="strong" id={`${id}-h`}>This changes numbers from before.</p>
       <ul id={`${id}-l`}>
-        {effect.salesChanged > 0 && <li>{count(effect.salesChanged, 'past sale')} will show a different cost. All sales together go from {s.$(effect.costBefore)} to {s.$(effect.costAfter)}.</li>}
+        {effect.salesChanged > 0 && <li>{count(effect.salesChanged, 'past sale')} will show a different cost.</li>}
+        {effect.changes?.map(x => <li key={x.id} className="wrap-any">{x.date}, {x.order ? `order ${x.order}` : `sale ${x.id}`}: cost {s.$(x.before)} to {s.$(x.after)}, kept {s.$(x.keptBefore)} to {s.$(x.keptAfter)}.{x.missing && ' Some costs are missing.'}</li>)}
         {effect.years.map((y) => <li key={y.year}>Cost of goods for {y.year} goes from {s.$(y.before)} to {s.$(y.after)}.</li>)}
+        {effect.salesChanged > 0 && <li>Sales rounds each line to cents. Year end uses stock and purchases for the whole year, including new sales, before rounding.</li>}
         {effect.below.length > 0 && <li>{effect.below.join(', ')} will drop below zero.</li>}
       </ul>
     </div>

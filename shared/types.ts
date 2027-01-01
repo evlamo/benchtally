@@ -132,6 +132,7 @@ export interface RecordsOut {
 
 export interface Effect {
   salesChanged: number;
+  changes?: { id: number; date: string; order: string; before: number; after: number; keptBefore: number; keptAfter: number; missing: boolean }[];
   costBefore: number;
   costAfter: number;
   years: { year: number; before: number; after: number }[];
