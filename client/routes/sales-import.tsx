@@ -72,6 +72,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const ask = !priceKnown && unclear !== null;
   const ready = cols.date !== undefined && cols.product !== undefined && priced !== undefined && use !== null && !ask;
   const read = useMemo(() => (ready ? readSales(grid, cols, use!, mark, addUp) : null), [ready, grid, cols, use, mark, addUp]);
+  // A row with an amount to type in yourself is shown however many there are.
+  const shown = read ? read.problems.filter((p, i) => i < 20 || p.amounts) : [];
   const future = read ? read.orders.filter((o) => o.date > today()) : [];
   const dated = read ? read.orders.filter((o) => o.date <= today()) : [];
   // Which of them are here from an earlier import. Null until that has been looked up.
@@ -192,8 +194,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
         <details className="sheet" open><summary className="strong">Left out</summary><ul className="ticks">
           {read.canceled.length > 0 && <li>{count(read.canceled.length, 'canceled order')}: {read.canceled.slice(0, 12).join(', ')}{read.canceled.length > 12 ? ' and more' : ''}</li>}
           {future.length > 0 && <li>{count(future.length, 'order')} dated in the future: {future.slice(0, 5).map((o) => o.date).join(', ')}</li>}
-          {read.problems.slice(0, 20).map((p, i) => <li key={i}>Row {p.row + 1}: {p.reason}</li>)}
-          {read.problems.length > 20 && <li>{read.problems.length - 20} more rows like these</li>}
+          {shown.map((p, i) => <li key={i}>Row {p.row + 1}: {p.reason}</li>)}
+          {read.problems.length > shown.length && <li>{read.problems.length - shown.length} more rows like these</li>}
         </ul></details>)}
       {inLocked > 0 && <p className="note bad">{count(inLocked, 'order is', 'orders are')} in {locked} or earlier, which you have locked. <Link to={`/records?year=${locked}`}>Unlock the year</Link> before importing them.</p>}
       {early && <EarlyNote early={early} />}

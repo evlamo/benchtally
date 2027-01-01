@@ -101,7 +101,7 @@ You say which column is which. Only the date and the product name are needed.
 
 Columns that look like they are about the buyer are never offered or saved. Importing the same file twice adds nothing twice. The same order number from two places is two orders, when both places are named.
 
-A row with an amount or a number below zero is not saved. It is listed under **Left out** with the reason, and the order it belongs to keeps its amount. Take a refund off that sale yourself.
+A row with an amount or a number below zero is not saved. It is listed under **Left out** with the reason, and the order it belongs to keeps its amounts. If the row has postage, a discount, a fee or a refund that no saved row of that order has, the list names it. Take a refund off that sale yourself.
 
 The last import can be undone on the import page until you make the next one. Undo also forgets the columns and matches that import taught.
 
