@@ -144,22 +144,22 @@ test('F7: a repeated file says so before saving, and the bar names what is still
   await open(file); await expect(bar).toContainText('2 orders'); await save.click(); await expect(page.getByText('Finished goods and materials')).toBeVisible();
 
   await open(file);
-  await expect(bar).toContainText('Nothing new in this file'); await expect(save).toBeDisabled(); await expect(save).toHaveText('Save 0 orders');
+  await expect(bar).toContainText('Nothing new in this file'); await expect(save).toBeDisabled(); await expect(save).toHaveText('Save 0 orders, 2 left out');
   await expect(page.getByTestId('repeats')).toContainText('2 orders are already here from an earlier import'); await expect(page.getByTestId('sales-totals')).toContainText('Buyers paid $0.00'); await expect(page.getByText('Already here', { exact: true })).toHaveCount(2);
   await axe(page, 'repeated file'); await noSideScroll(page, 'repeated file');
 
   await open(`${file}\n2026-03-16,3,Fig candle,1,18.00`);
-  await expect(save).toHaveText('Save 1 order'); await expect(page.getByTestId('sales-totals')).toContainText('Buyers paid $18.00'); await save.click();
+  await expect(save).toHaveText('Save 1 order, 2 left out'); await expect(page.getByTestId('sales-totals')).toContainText('Buyers paid $18.00'); await save.click();
   await expect(page.getByRole('heading', { name: '1 sale added' }).locator('visible=true')).toBeVisible();
   // One that was deleted can be brought in again.
   const { sales } = (await call(page, 'GET', '/sales')).body; await call(page, 'DELETE', `/entries/sale/${sales[0].id}`);
-  await open(`${file}\n2026-03-16,3,Fig candle,1,18.00`); await expect(save).toHaveText('Save 1 order');
+  await open(`${file}\n2026-03-16,3,Fig candle,1,18.00`); await expect(save).toHaveText('Save 1 order, 2 left out');
 
   await open('Date,Order,Item,Qty,Price\n03/04/2026,8,Fig candle,1,18.00');
   await expect(bar).toContainText('One question about the dates'); await expect(page.getByText('Is 03/04/2026 month first or day first?')).toBeVisible();
   // There is nothing to save yet, and one press goes to the question.
   await expect(save).toBeDisabled(); await show.click(); await expect(page.getByLabel('Month first')).toBeFocused(); await expect(page.getByLabel('Month first')).toBeInViewport();
-  await page.getByLabel('Month first').check(); await expect(save).toHaveText('Save 1 order'); await expect(show).toHaveCount(0);
+  await page.getByLabel('Month first').check(); await expect(save).toHaveText('Save 1 order, 0 left out'); await expect(show).toHaveCount(0);
   await open('When,Order,Thing,Qty,Price\n2026-03-04,8,Fig candle,1,18.00'); await expect(bar).toContainText('Pick the date and product columns'); await show.click(); await expect(page.getByLabel('Date', { exact: true })).toBeFocused();
 });
 
