@@ -102,7 +102,7 @@ You say which column is which. Include a date, product and either price each or 
 Remove buyer details first. Recognized buyer columns are skipped. **Name** is ignored unless the file has Shopify order headings and numeric order numbers, with or without #. Import one shop at a time. Name both places if order numbers overlap. Repeating the same import in the same shop skips orders already here.
 
 - One bad row leaves out the entire order. Without an order number each row stands alone. Quantity must be a whole number from 1 to 100,000.
-- Negative or unreadable amounts, conflicting dates or totals, and discounts or refunds above the available amount are not saved. Use whole cents for charges, discounts and refunds.
+- Negative or unreadable amounts, conflicting dates or totals, and discounts or refunds above the available amount are not saved. Leave out plus signs and spaces between digits. Use up to six decimals for prices and whole cents for charges, discounts and refunds.
 - A cancellation on a normal line cancels the order. One only on a reversal is unclear, so the order is left out.
 - No item and no price means a summary, even with a quantity. It supplies missing charges or confirms them, never adds them twice. Equal amounts on every item line count once unless you tick the box to add them. Otherwise item charges add up.
 - **Show all** expands the first six. **Left out** lists orders and rows. Check the counts on **Save**. Enter a missing sale by hand on **Sales**. For a sale already there use **Edit or refund**, with a positive refund.

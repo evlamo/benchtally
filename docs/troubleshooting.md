@@ -31,7 +31,7 @@ Nothing is saved until you say it is right, so you can try things.
 | Over 5,000 rows, 2 MB or 15 MB | Copy only the cells you need. |
 | "Only the first 60 are read" | The workbook has more tabs. Copy the cells of the ones it names. |
 
-Still stuck? The import page has an empty sheet you can download and fill in.
+On the import page, press **Download our template**. Replace the example candle with your own recipe.
 
 If a layout keeps failing, [open an issue](https://github.com/evlamo/benchtally/issues) with a few made-up rows in the same shape. Don't post your own recipes.
 
@@ -55,7 +55,7 @@ If a layout keeps failing, [open an issue](https://github.com/evlamo/benchtally/
 
 **A sale has no cost.** It isn't matched to a recipe, that recipe isn't finished, or it came from a batch made while the recipe wasn't finished. Open **Sales** and choose **Not matched to a recipe** or **Cost missing**. Once you give the missing price, weight or unit, the sales and batches that waited for it get their cost by themselves. The cost of goods of a locked year stays as it is until you unlock it.
 
-**"Entries are from before the first day of your records."** An earlier version saved them without asking, and your starting stock is left out of what they cost. Open **Settings** and set **Records start on** to the day of the oldest one, or earlier. Bench names that day.
+**Year-end records warns about entries before the first day of your records.** Starting stock is left out of their cost. In **Settings**, set **Records start on** to the day of the oldest entry or earlier.
 
 **The year moved after I added something old.** Late entries change what came after. Lock a year once it is filed.
 
