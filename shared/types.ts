@@ -120,6 +120,7 @@ export interface RecordsOut {
   locked: string | null;
   /** Locked, but opened from a file without the locked figures, so these were worked out again. */
   reworked?: true;
+  inconsistent?: true;
   /** Every year that is locked. Unlocking one opens the ones after it too. */
   locks: number[];
   soldBy: { name: string; qty: number; sales: number; cost: number; missing: number }[];

@@ -235,7 +235,7 @@ export function createApp(db: Db): Hono {
   write('/entries/:kind/:id/restore', 'post', (s, _, c) => s.setDeleted(kindOf(c), num(c), false));
   write('/records/:year/lump', 'post', (s, b, c) => s.setLump(yearIn(c), read(S.lumpIn, b)));
   write('/records/:year/lock', 'post', (s, _, c) => s.lock(yearIn(c), today(c)));
-  write('/records/:year/unlock', 'post', (s, _, c) => s.unlock(yearIn(c)));
+  write('/records/:year/unlock', 'post', (s, shown, c) => s.confirmUnlock(yearIn(c), shown));
   write('/imports/recipes', 'post', (s, b) => s.importRecipes(read(S.importIn, b)));
   write('/imports/sales', 'post', (s, b, c) => s.importSales(read(S.salesImportIn, b), today(c)));
   api.post('/imports/sales/check', async (c) => {

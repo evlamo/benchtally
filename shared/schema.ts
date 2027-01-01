@@ -100,7 +100,7 @@ export const feeGone = z.object({ recipes: z.number().int().min(0).optional() })
 const figure = z.number().finite();
 /** The figures a year was locked with, as a file carries them. Its links stay inside Benchtally. */
 export const storedYear = z.object({
-  year: z.number().int(), locked: z.null(), reworked: z.literal(true).optional(), status: z.enum(['empty', 'missing', 'sofar', 'ready']), extraOk: z.boolean(), detailedPurchases: figure, salesTotal: figure,
+  year: z.number().int(), locked: z.null(), reworked: z.literal(true).optional(), inconsistent: z.literal(true).optional(), status: z.enum(['empty', 'missing', 'sofar', 'ready']), extraOk: z.boolean(), detailedPurchases: figure, salesTotal: figure,
   sum: z.object({
     year: z.number().int(), start: figure, purchases: figure, personal: figure, end: figure, unrecorded: figure, cost: figure, matches: z.boolean(),
     other: z.object({ sold: figure, waste: figure, gift: figure, countDiff: figure, late: figure, lumps: figure, cost: figure, rounding: figure.optional() }),
@@ -110,6 +110,12 @@ export const storedYear = z.object({
   lumps: z.array(z.object({ year: z.number().int(), kind: z.enum(['opening', 'purchases', 'personal', 'closing']), value: figure, extraOk: z.boolean().optional() })),
   soldBy: z.array(z.object({ name: z.string(), qty: figure, sales: figure, cost: figure, missing: figure })),
   stock: z.array(z.object({ name: z.string(), kind: z.string(), amount: z.string(), value: figure })),
+}).refine(({ sum: s, year, salesTotal, soldBy }) => {
+  const o = s.other;
+  return year === s.year && s.matches && s.cost === o.cost
+    && s.cost === s.start + s.purchases + s.unrecorded - s.personal - s.end
+    && o.cost === o.sold + o.waste + o.gift + o.countDiff + o.late + o.lumps + (o.rounding ?? 0)
+    && salesTotal === soldBy.reduce((total, item) => total + item.sales, 0);
 });
 
 export const importIn = z.object({

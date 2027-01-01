@@ -63,5 +63,7 @@ test('both backups give the same shop field by field, including the position of 
     const rows = (db: typeof a) => db.all(`SELECT * FROM ${t} ORDER BY rowid`);
     expect(rows(a), t).not.toHaveLength(0); expect(rows(b), t).toEqual(rows(a));
   }
-  expect(exportAll(b, 1)).toEqual(exportAll(a, 1));
+  const first = exportAll(a, 1); const second = exportAll(b, 1);
+  expect(first).not.toHaveProperty('shop'); // 1.0.1 refuses this format.
+  expect({ ...second, exported: first.exported }).toEqual(first);
 });

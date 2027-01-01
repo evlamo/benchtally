@@ -555,16 +555,27 @@ export class Service {
    */
   relock(year: number, figures: unknown, today: string): boolean {
     const own = storedYear.safeParse(figures); const held = own.success && own.data.year === year;
-    const r = held ? own.data : { ...recordsOut(this.db, this.shopId, year, today, true), reworked: true };
+    if (held) return true;
+    const r = { ...recordsOut(this.db, this.shopId, year, today, true), reworked: true, inconsistent: figures === undefined ? undefined : true };
     this.db.run('UPDATE year_locks SET snapshot = ? WHERE shop_id = ? AND year = ?', JSON.stringify(r), this.shopId, year);
     return held;
   }
-  /** The locked cost of goods of every year that `unlock` opens, and what it becomes. The caller throws the change away afterward. */
+  /** The locked cost of goods of every year that `unlock` opens, and what it becomes. The caller either rolls back the preview or checks it before committing. */
   unlockCosts(year: number): { costs: { year: number; was: number; now: number }[] } {
     const locks = this.db.all('SELECT year, snapshot FROM year_locks WHERE shop_id = ? AND year >= ? ORDER BY year', this.shopId, year);
     this.unlock(year);
     const { years } = load(this.db, this.shopId, true).result; const lumps = lumpsOf(this.db, this.shopId);
     return { costs: locks.map((l) => ({ year: l.year, was: JSON.parse(l.snapshot).sum.cost, now: yearSum(l.year, years, lumps).cost })) };
+  }
+  confirmUnlock(year: number, shown: unknown) {
+    // This is the write transaction itself. A changed amount or set of years rolls back the entire unlock.
+    const { costs } = this.unlockCosts(year);
+    const prior = (shown as { costs?: typeof costs } | null)?.costs;
+    if (!costs.length || !Array.isArray(prior) || prior.length !== costs.length || costs.some(({ year, was, now }, i) =>
+      prior[i]?.year !== year || prior[i]?.was !== was || prior[i]?.now !== now)) {
+      throw new Oops(409, 'changed_lock', 'The years or amounts changed. Nothing was unlocked. Check the new figures before you decide.');
+    }
+    return { opened: costs.map(c => c.year) };
   }
   /** A lock covers every year before it, so the locks after this year have to go too. */
   unlock(year: number): { opened: number[] } {

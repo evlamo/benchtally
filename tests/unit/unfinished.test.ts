@@ -139,7 +139,7 @@ describe('a sale recorded before its recipe was finished', () => {
     await weigh(x, oil);
     expect((await x.sale(old)).missing).toBe(true); expect((await x.sale(now)).missing).toBe(false);
     expect(JSON.stringify((await x.get('/records/2025')).sum)).toBe(kept);
-    await x.post('/records/2025/unlock', {});
+    await x.post('/records/2025/unlock', await x.get('/records/2025/unlock'));
     expect((await x.sale(old)).missing).toBe(false);
   });
   it('from finished goods that are only counted down says the cost is missing too', async () => {
@@ -215,6 +215,9 @@ describe('the file with everything', () => {
     const { x, oil, product } = await balm();
     await x.sell('2026-03-02', product, 4, 10);
     const d = JSON.parse(JSON.stringify(exportAll(x.db, 1)));
+    const { name, currency, units, hourly, auto_make, records_start } = d.settings;
+    d.shop = { name, currency, units, hourly, autoMake: !!auto_make, recordsStart: records_start };
+    delete d.format; delete d.settings; delete d.records;
     for (const s of d.sales) for (const l of s.lines) delete l.unfinished;
     // Its weight was given later, so nothing but the mark says that the cost is too low.
     d.items.find((i: { id: number }) => i.id === oil).density = { weight: toBase(c(0.95), 'oz'), volume: toBase(M, 'floz') };

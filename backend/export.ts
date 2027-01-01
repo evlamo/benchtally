@@ -89,6 +89,7 @@ export function yearCsv(db: Db, shopId: number, year: number, today: string): st
   const s = r.sum;
   return toCsv([
     [`${shop.name}: cost of goods for ${year}`], ...NOTE(shop.currency),
+    ...(r.inconsistent ? [['Locked figures do not add up. Totals recalculated from entries.']] : []),
     ['First way', 'Amount'],
     ['Stock at the start', cash(s.start)], ['Purchases', cash(s.purchases)],
     ...(s.unrecorded ? [['Stock used with no purchase recorded', cash(s.unrecorded)]] : []),
@@ -102,9 +103,12 @@ export function yearCsv(db: Db, shopId: number, year: number, today: string): st
   ]);
 }
 
+// In dependency order. Locked years have their own readable representation below.
+export const SHOP_TABLES = ['items', 'price_notes', 'fee_sets', 'recipes', 'recipe_lines', 'purchases', 'purchase_lines', 'batches', 'imports', 'sales', 'sale_lines', 'moves', 'lumps', 'listing_names', 'column_maps'];
+
 /** Everything held for the shop, as plain readable JSON. */
 export function exportAll(db: Db, shopId: number) {
-  const { currency, name, units, hourly, auto_make, records_start } = db.get('SELECT * FROM shops WHERE id = ?', shopId)!;
+  const { currency, name, units, hourly, auto_make, records_start, seq, created, version } = db.get('SELECT * FROM shops WHERE id = ?', shopId)!;
   const loaded = load(db, shopId);
   const items = itemsOut(db, shopId, loaded.result);
   const byId = new Map(items.map((i) => [i.id, i]));
@@ -114,7 +118,9 @@ export function exportAll(db: Db, shopId: number) {
   const table = (t: string) => db.all(`SELECT * FROM ${t} WHERE shop_id = ?`, shopId).map(({ shop_id: _, ...r }) => r);
   return {
     about: 'Everything Benchtally holds for this shop. Money is in millionths of the currency unit. Quantities are in millionths of a gram, millilitre, metre or piece.',
-    exported: new Date().toISOString(), shop: { name, currency, units, hourly, autoMake: auto_make === 1, recordsStart: records_start },
+    // No top-level shop key: versions that cannot replay the saved rows must refuse the file.
+    exported: new Date().toISOString(), format: 2, settings: { name, currency, units, hourly, auto_make, records_start, seq, created, version },
+    records: Object.fromEntries(SHOP_TABLES.map(t => [t, table(t)])),
     items, recipes: recipesOut(db, shopId),
     sales: db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).map((s) => saleOut(s, lines.get(s.id) ?? [], loaded, byId))
       .map((s) => ({ ...s, lines: s.lines.map((l) => (unfinished.has(l.id) ? { ...l, unfinished: unfinished.get(l.id) } : l)) })),

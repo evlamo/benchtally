@@ -533,7 +533,7 @@ describe('year-end', () => {
     await x.do('PATCH', `/purchases/${id}`, buy, 409);
     await x.do('DELETE', `/entries/purchase/${id}`, undefined, 409);
     await x.post(`/records/${YEAR - 1}/lump`, { kind: 'purchases', value: 5 }, 409);
-    await x.post(`/records/${YEAR - 1}/unlock`);
+    await x.post(`/records/${YEAR - 1}/unlock`, await x.get(`/records/${YEAR - 1}/unlock`));
     await x.post('/purchases', buy);
     expect((await x.get(`/records/${YEAR - 1}`)).sum.cost).not.toBeUndefined();
   });

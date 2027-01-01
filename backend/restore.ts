@@ -2,10 +2,23 @@ import { M } from '../shared/money.ts';
 import { nameKey } from '../shared/import/names.ts';
 import { Db, isDatabase, newMark, NotOurs, type Row, type Value } from './db.ts';
 import { load } from './ledger.ts';
+import { SHOP_TABLES } from './export.ts';
 import { Service } from './service.ts';
 
 export interface Found { id: number; name: string; recipes: number; sales: number; /** The day of the last entry, or null when nothing is recorded. */ newest: string | null }
-export interface Opened { db: Db; shops: Found[]; /** Sales whose cost could not be brought back exactly. */ changed: number; /** Locked years whose figures the file did not hold. */ reworked: number[] }
+export interface Opened { db: Db; shops: Found[]; /** Sales whose cost could not be brought back exactly. */ changed: number; /** Locked years whose figures the file did not hold. */ reworked: number[]; inconsistent: number[]; legacy?: boolean }
+
+function checkLocks(db: Db) {
+  const reworked: number[] = []; const inconsistent: number[] = [];
+  const today = new Date().toISOString().slice(0, 10);
+  db.tx(() => {
+    for (const l of db.all('SELECT * FROM year_locks')) {
+      const figures = l.snapshot === 'null' ? undefined : JSON.parse(l.snapshot);
+      if (!new Service(db, l.shop_id).relock(l.year, figures, today)) (figures === undefined ? reworked : inconsistent).push(l.year);
+    }
+  });
+  return { reworked, inconsistent };
+}
 
 /** The shop a backup would take the place of. */
 export interface Own { mark: string; version: number; name: string; recipes: number; sales: number; newest: string | null }
@@ -32,7 +45,7 @@ function openDatabase(bytes: Uint8Array): Opened {
     const held = all.filter((s) => s.held > 0);
     const shops = (held.length ? held : all.slice(0, 1)).map(({ held: _, ...s }) => s as Found);
     if (!shops.length) throw new NotOurs('That backup only holds the sample shop. Nothing was changed.');
-    return { db, shops, changed: 0, reworked: [] };
+    return { db, shops, changed: 0, ...checkLocks(db) };
   } catch (e) { db.close(); throw e instanceof NotOurs ? e : new NotOurs(BAD); }
 }
 
@@ -48,13 +61,37 @@ export function keepShop(db: Db, id: number): void {
   db.raw.exec('VACUUM');
 }
 
+/** Copy stored entries, not the calculated views. SQL names come only from our own schema. */
+function openRecords(d: Row): Opened {
+  const db = new Db();
+  try {
+    db.tx(() => {
+      const copy = (table: string, rows: Row[], fixed: Row) => {
+        if (!Array.isArray(rows)) throw new NotOurs(BAD);
+        const columns = db.all('PRAGMA table_info(' + table + ')').map(c => String(c.name)).filter(k => !(k in fixed));
+        for (const row of rows) {
+          if (!columns.every(k => Object.hasOwn(row, k))) throw new NotOurs(BAD);
+          db.insert(table, { ...fixed, ...Object.fromEntries(columns.map(k => [k, row[k]])) });
+        }
+      };
+      copy('shops', [d.settings], { id: 1, mark: newMark(), sample: 0 });
+      for (const table of SHOP_TABLES) copy(table, d.records[table], { shop_id: 1 });
+      for (const l of d.lockedYears) db.insert('year_locks', { shop_id: 1, year: l.year, locked: l.locked, snapshot: JSON.stringify(l.figures ?? null) });
+    });
+    const { name, recipes, sales, newest } = ownNow(db)!;
+    return { db, shops: [{ id: 1, name, recipes, sales, newest }], changed: 0, ...checkLocks(db) };
+  } catch { db.close(); throw new NotOurs(BAD); }
+}
+
 /**
- * Reads benchtally-everything.json. It was made for reading, so it leaves out the recipe each sale was made with.
+ * Reads older benchtally-everything.json. It was made for reading, so it leaves out the recipe each sale was made with.
  * What a sale really used is in there, and the same amounts come from that.
  */
 function openJson(bytes: Uint8Array): Opened {
   let d: Record<string, any>;
   try { d = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '')); } catch { throw new NotOurs(BAD); }
+  if (d?.format === 2) return openRecords(d);
+  if (d?.format !== undefined) throw new NotOurs(BAD);
   if (!d || typeof d !== 'object' || !d.shop || !Array.isArray(d.items) || !Array.isArray(d.recipes) || !Array.isArray(d.sales)) throw new NotOurs(BAD);
   const db = new Db();
   const list = (name: string): Row[] => (Array.isArray(d[name]) ? d[name] : []);
@@ -76,7 +113,7 @@ function openJson(bytes: Uint8Array): Opened {
       for (const p of list('prices')) put('price_notes', { id: p.id, item_id: p.item_id, date: p.date, seq: p.seq, cost: p.cost, qty: p.qty });
       for (const l of list('yearTotals')) put('lumps', { year: l.year, kind: l.kind, value: l.value, extra_ok: l.extra_ok });
       for (const l of list('listingNames')) put('listing_names', { label_key: l.label_key, item_id: l.item_id });
-      for (const y of list('lockedYears')) put('year_locks', { year: y.year, locked: y.locked, snapshot: '{}' });
+      for (const y of list('lockedYears')) put('year_locks', { year: y.year, locked: y.locked, snapshot: JSON.stringify(y.figures ?? null) });
 
       const service = new Service(db, 1);
       const recipeOf = new Map(db.all('SELECT * FROM recipes').map((r) => [r.product_id as number, r]));
@@ -111,8 +148,6 @@ function openJson(bytes: Uint8Array): Opened {
       const now = (x.lines as Row[]).reduce((a, _, pos) => a + (costs.get(`s${byPlace.get(`${x.id}:${pos}`)}`)?.cost ?? 0), 0);
       if (Math.abs(now - x.cost) >= 10_000) changed++;
     }
-    const service = new Service(db, 1);
-    const reworked = db.tx(() => list('lockedYears').filter((y) => !service.relock(y.year, y.figures, new Date().toISOString().slice(0, 10))).map((y) => y.year as number));
-    return { db, shops: [{ id: 1, name: String(d.shop.name), recipes: d.recipes.length, sales: d.sales.length, newest: ownNow(db)!.newest }], changed, reworked };
+    return { db, shops: [{ id: 1, name: String(d.shop.name), recipes: d.recipes.length, sales: d.sales.length, newest: ownNow(db)!.newest }], changed, legacy: true, ...checkLocks(db) };
   } catch { db.close(); throw new NotOurs(BAD); }
 }
