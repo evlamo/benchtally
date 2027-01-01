@@ -17,7 +17,7 @@ Compared with the published 1.0.0 (0c9a524). Back up before switching. Existing 
 
 - Benchtally asks before moving the start of your records. An unfinished batch or sale shows a missing cost. Giving a missing price can fill that cost without rewriting a locked year.
 - Locking an unfinished year asks first. Unlocking shows the old and new cost for every year it opens. If another tab changes those figures it asks again.
-- New JSON backups keep locked figures, repeats and how sales used stock. Older pages refuse this JSON. Older JSON can lose those details: prefer the original .db file. If saved figures do not add up, the page warns and uses totals from the entries.
+- New JSON backups keep locked figures, repeats and how sales used stock. A .db backup keeps deleted History entries and their notes. JSON leaves them out. Both keep notes on current entries. Older pages refuse this JSON. When opening old JSON, order numbers now help spot repeats, but sales without numbers can count twice. Prefer the original .db file. If saved figures do not add up, the page warns and uses totals from the entries.
 - A shelf count keeps its date with the amounts. If the browser cannot keep a draft, the page warns you.
 
 ### Other changes

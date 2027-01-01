@@ -45,6 +45,49 @@ test('a restored imported sale is a repeat', async () => {
   expect((await y.get('/sales')).sales).toMatchObject([{ total: c(21) }]);
 });
 
+test('old JSON has no import keys but still identifies numbered orders by shop', async () => {
+  const { x, body } = await shop(); const d = exportAll(x.db, 1);
+  const y = restore({ ...d, format: undefined, records: undefined, shop: { ...d.settings, autoMake: true, recordsStart: '2025-01-01' } });
+  expect(await y.post('/imports/sales', body)).toMatchObject({ added: 0, repeats: 1 });
+  expect(await y.post('/imports/sales', { ...body, channel: 'Other' })).toMatchObject({ added: 1, repeats: 0 });
+});
+
+test('JSON omits deleted entries and their lines, not current notes, locked costs or repeat checks', async () => {
+  const { x, tin, product, id, body } = await shop(); const date = '2026-03-01'; const note = 'removed text';
+  await x.sell(date, product, 1, 5, { note: 'kept text' });
+  const sale = await x.sell(date, null, 1, 9, { note, orderNo: 'removed number', lines: [{ itemId: null, label: 'removed label', qty: 1, price: c(9) }] });
+  const purchase = await x.post('/purchases', { date, supplier: 'removed supplier', delivery: 0, note, lines: [{ itemId: tin, packs: c(1), size: c(1), unit: 'each', cost: c(5) }] });
+  const batch = await x.post('/batches', { date, recipeId: id, made: 1, planned: 1, note });
+  const move = await x.post('/moves', { date, itemId: tin, type: 'gift', qty: c(1), note });
+  for (const path of [`sale/${sale}`, `purchase/${purchase.id}`, `batch/${batch.id}`, `move/${move.id}`]) await x.del(`/entries/${path}`);
+  const extra = await x.recipe('Cup', 1, 2, [[tin, 1, 'each']], { note }); await x.del(`/recipes/${extra.id}`);
+  await x.post('/records/2026/lock');
+  const doc = await x.get('/export/everything.json');
+  expect(JSON.stringify(doc)).not.toContain('removed'); expect(JSON.stringify(doc)).toContain('kept text');
+  expect(doc.purchaseLines).toHaveLength(1); expect(doc.records.purchase_lines).toHaveLength(1);
+  const y = restore(doc); const db = new Maker(today, openBackup(x.db.image()).db);
+  expect(db.db.get('SELECT note FROM sales WHERE id = ?', sale)?.note).toBe(note);
+  for (const z of [db, y]) {
+    expect((await z.state()).items).toEqual((await x.state()).items);
+    expect(await z.get('/records/2026')).toEqual(await x.get('/records/2026'));
+    expect(await z.get('/sales')).toEqual(await x.get('/sales'));
+    expect((await z.post('/imports/sales/check', { keys: [body.orders[0]!.key] })).known).toEqual(['o:91']);
+  }
+});
+
+test('undo after JSON restore cannot take a new count in place of a deleted one', async () => {
+  const x = await maker(today);
+  const { importId } = await x.post('/imports/recipes', {
+    date: today, materials: [{ key: 'wax', name: 'Wax', unit: 'each', price: { cost: c(2), qty: c(1) }, density: null }],
+    recipes: [{ name: 'Bar', makes: 1, minutes: null, price: null, lines: [{ key: 'wax', amount: c(1), unit: 'each' }] }],
+    stock: [{ key: 'wax', qty: c(6) }],
+  });
+  const move = x.db.get('SELECT id, item_id FROM moves')!; await x.del(`/entries/move/${move.id}`);
+  const y = restore(exportAll(x.db, 1));
+  await y.post('/counts', { date: today, lines: [{ itemId: move.item_id, qty: c(4) }] });
+  await y.post(`/imports/${importId}/undo`, {}, 409); expect((await y.state()).counts.moves).toBe(1);
+});
+
 test('making on a past sale is not decided by the current setting', async () => {
   const { x } = await shop(); const y = restore(exportAll(x.db, 1));
   expect((await y.state()).items).toEqual((await x.state()).items);

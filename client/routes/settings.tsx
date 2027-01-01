@@ -120,6 +120,7 @@ function Data() {
       {!s.shop.sample && <p className="small quiet">{last ? `Backup made on ${dayText(last)}. Check that the file is there.` : 'No backup saved yet.'}</p>}
       <h3>Download as files</h3>
       <div className="row">{FILES.map(([f, n]) => <button key={f} type="button" className="link" disabled={save.busy} onClick={() => file(`${f}.csv`)}>{n}</button>)}<button type="button" className="link" disabled={save.busy} onClick={() => file('everything.json')}>Everything (JSON)</button></div>
+      <p className="small quiet">A .db backup keeps deleted History entries and their notes. A new JSON file leaves them out. Both keep notes on current entries. Check before sharing.</p>
       <SaveError error={save.error} />
     </section>
   );

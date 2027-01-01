@@ -116,15 +116,28 @@ export function exportAll(db: Db, shopId: number) {
   // What a sale was made with, for the ones that were recorded before their recipe was finished.
   const unfinished = new Map(db.all(`SELECT id, snap FROM sale_lines WHERE shop_id = ? AND snap LIKE '%"incomplete":true%'`, shopId).map((l) => [l.id as number, JSON.parse(l.snap)]));
   const table = (t: string) => db.all(`SELECT * FROM ${t} WHERE shop_id = ?`, shopId).map(({ shop_id: _, ...r }) => r);
+  const records = Object.fromEntries(SHOP_TABLES.map(t => [t, table(t)]));
+  // Keep the recipe links that old batches need, but not a deleted recipe's note.
+  for (const r of records.recipes!) if (r.deleted) r.note = '';
+  for (const t of ['purchases', 'batches', 'sales', 'moves']) records[t] = records[t]!.filter(r => !r.deleted);
+  const bought = new Set(records.purchases!.map(r => r.id)); const sold = new Set(records.sales!.map(r => r.id));
+  records.purchase_lines = records.purchase_lines!.filter(l => bought.has(l.purchase_id));
+  records.sale_lines = records.sale_lines!.filter(l => sold.has(l.sale_id));
+  // Undo must not mistake a new count after restore for a deleted one with the same id.
+  const moves = new Set(records.moves!.map(r => r.id));
+  for (const imp of records.imports!) if (imp.kind === 'recipes') {
+    const detail = JSON.parse(imp.detail);
+    if (detail.moves) imp.detail = JSON.stringify({ ...detail, moves: detail.moves.filter((id: number) => moves.has(id)) });
+  }
   return {
-    about: 'Everything Benchtally holds for this shop. Money is in millionths of the currency unit. Quantities are in millionths of a gram, millilitre, metre or piece.',
+    about: 'Shop records without deleted history entries. Money is in millionths of the currency unit. Quantities are in millionths of a gram, millilitre, metre or piece.',
     // No top-level shop key: versions that cannot replay the saved rows must refuse the file.
     exported: new Date().toISOString(), format: 2, settings: { name, currency, units, hourly, auto_make, records_start, seq, created, version },
-    records: Object.fromEntries(SHOP_TABLES.map(t => [t, table(t)])),
+    records,
     items, recipes: recipesOut(db, shopId),
     sales: db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).map((s) => saleOut(s, lines.get(s.id) ?? [], loaded, byId))
       .map((s) => ({ ...s, lines: s.lines.map((l) => (unfinished.has(l.id) ? { ...l, unfinished: unfinished.get(l.id) } : l)) })),
-    purchases: table('purchases').filter((r) => !r.deleted), purchaseLines: table('purchase_lines'), batches: table('batches').filter((r) => !r.deleted).map((b) => ({ ...b, uses: JSON.parse(b.uses) })),
-    shelfEntries: table('moves').filter((r) => !r.deleted), prices: table('price_notes'), fees: table('fee_sets'), yearTotals: table('lumps'), listingNames: table('listing_names'), lockedYears: table('year_locks').map((l) => ({ year: l.year, locked: l.locked, figures: JSON.parse(l.snapshot) })),
+    purchases: records.purchases!, purchaseLines: records.purchase_lines, batches: records.batches!.map((b) => ({ ...b, uses: JSON.parse(b.uses) })),
+    shelfEntries: records.moves!, prices: records.price_notes!, fees: records.fee_sets!, yearTotals: records.lumps!, listingNames: records.listing_names!, lockedYears: table('year_locks').map((l) => ({ year: l.year, locked: l.locked, figures: JSON.parse(l.snapshot) })),
   };
 }

@@ -96,7 +96,7 @@ Your records are not encrypted. Anyone who can use your browser profile can open
 
 **Why is a batch's cost different from the cost on the recipe?** The recipe uses the latest price you paid, because that is what the next batch will cost. A batch you already made uses the average price of what was on the shelf that day.
 
-**Can I get my records out?** Yes, as CSV files, one JSON file, or a backup that is a normal SQLite database. Both new backup formats keep import history and locked figures. Prefer .db when moving from an older version.
+**Can I get my records out?** Yes, as CSV files, one JSON file, or a backup that is a normal SQLite database. Both new backup formats keep import history and locked figures. A .db backup also keeps deleted History entries and their notes. A new JSON file leaves those out. Both can still contain private information, including notes on other entries. Prefer .db when moving from an older version.
 
 ## Documentation
 

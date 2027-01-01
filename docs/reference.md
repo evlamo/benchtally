@@ -99,7 +99,7 @@ You say which column is which. Include a date, product and either price each or 
 | Selling fee | The fee set you choose is used |
 | Canceled or status | No cancellation is detected |
 
-Remove buyer details first. Recognized buyer columns are skipped. **Name** is ignored unless the file has Shopify order headings and numeric order numbers, with or without #. Import one shop at a time. Name both places if order numbers overlap. Repeating the same import in the same shop skips orders already here.
+Remove buyer details first. Recognized buyer columns are skipped. **Name** is ignored outside Shopify's order layout. If a column left out could join rows and a value repeats, check the warning. Pick the right order column, or rename it **Order number** and read the file again. Confirm separate orders only if each row really is one. Import one shop at a time. Name both places if order numbers overlap. Repeating the same import in the same shop skips orders already here.
 
 - One bad row leaves out the entire order. Without an order number each row stands alone. Quantity must be a whole number from 1 to 100,000.
 - A file can write every discount with a minus, as Square does. If no sale in the file has one without, each is read as money off and the page says so. Selling fees work the same way when every sale has one. With mixed signs, the orders with a minus are left out.
@@ -110,7 +110,7 @@ Remove buyer details first. Recognized buyer columns are skipped. **Name** is ig
 
 The last import can be undone on the import page until you make the next one. Undo also forgets the columns and matches that import taught.
 
-**Shopify.** The columns in [Shopify's published list](https://help.shopify.com/en/manual/fulfillment/managing-orders/exporting-orders), checked December 29, 2026, are matched for you. This was tested with a made-up file that has every column in that list. The list says what each column means, not exactly how each cell is written, and no real export has been tried. "Checkout fees" in that file are charges the buyer paid, so they are not taken for selling fees.
+**Shopify.** With [Shopify's published headings](https://help.shopify.com/en/manual/fulfillment/managing-orders/exporting-orders), checked December 29, 2026, Benchtally picks **Name** for the order number and **Lineitem price** for the price of one. Numbers like **SOAP1001**, **#1001-CA** and **EN 1001** work. If Name has no digit, **Left out** gives the rows without showing the value. A full refund that includes tax is recorded before tax when **Refunded Amount** equals **Total** and **Total** less **Taxes** matches the sale before tax. Otherwise a refund above the sale before tax leaves the order out. This was tested with a made-up file that has every column in that list. The list says what each column means, not exactly how each cell is written, and no real export has been tried. "Checkout fees" in that file are charges the buyer paid, so they are not taken for selling fees.
 
 **Etsy.** Etsy's help pages say how to download a file, but we found no official list of its columns. We make no claim about it. You can match the columns yourself.
 
@@ -172,14 +172,14 @@ Stock is valued at the average price paid. Whether that suits you is a question 
 | File | What it is |
 |---|---|
 | **Save a backup** | Everything in your shop, as one SQLite database ending in `.db` |
-| **Everything (JSON)** | The same records in a form other programs can read |
+| **Everything (JSON)** | One shop's records without deleted History entries, in a form other programs can read |
 | **Recipes, Materials, Shelf, Purchases, Batches, Sales** | One CSV file each, for a spreadsheet |
 
 **Open a backup** takes the first two, including files from the older versions. It replaces the shop in this browser. It asks first, and names what is in the shop at that moment. If that shop changes before you answer, it asks again. If an old database holds several shops, you choose one.
 
-Check the downloaded file. Both formats keep deleted entries and notes, import history, sale order and stock use. Neither carries unsaved drafts. JSON covers one shop, not the sample beside it, browser settings or pending requests. Older versions cannot open this new JSON.
+Check the downloaded file before sharing. A .db backup keeps deleted History entries and their notes. A new JSON file leaves those entries out. Both keep current notes, product and listing names, import history, sale order and stock use. Neither carries unsaved drafts. JSON covers one shop, not the sample beside it, browser settings or pending requests. Older versions cannot open this new JSON.
 
-Older JSON may lack import history, the order of same-day entries, how stock was used and the original locked totals. Reimporting can duplicate sales. Check stock and costs. Missing locked figures are recalculated with a warning. Prefer an old .db backup if you have one.
+Older JSON may lack import history, the order of same-day entries, how stock was used and the original locked totals. When opening it, Benchtally uses order numbers and where you sold to spot repeats, even for sales typed by hand. Reimporting sales without numbers can count them twice. Check stock and costs. Missing locked figures are recalculated with a warning. Prefer an old .db backup if you have one.
 
 ## Limits
 
