@@ -18,8 +18,10 @@ export const SALE_ROLES: { role: SaleRole; name: string; needed: boolean; hint: 
 export type SaleColumns = Partial<Record<SaleRole, number>>;
 
 const PRIVATE = /e-?mail|buyer|customer|\bclient\b|purchaser|sold to|\bcontact\b|\btown\b|\bcounty\b|\btel\b|\bmobile\b|phone|address|street|\bcity\b|\bzip\b|postcode|postal|province|\bstate\b|country|company|billing|ship(ping)? (name|address|company|method|zip|city|province|country|phone|street)|full name|first name|last name|user ?name|recipient|ship to|card (type|number|last)|\bnote|gift message|\bip\b|vendor|token/i;
+/** "order_number", "Order-ID" and "orderNumber" are the same words with other marks between them. */
+const words = (heading: string): string => heading.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[\s_./:-]+/g, ' ').trim();
 /** Columns about the buyer. They are never offered, sent or saved. */
-export const isPrivate = (heading: string): boolean => PRIVATE.test(heading);
+export const isPrivate = (heading: string): boolean => PRIVATE.test(heading) || PRIVATE.test(words(heading));
 
 const RULES: Record<SaleRole, RegExp[]> = {
   date: [/^(sale|order) date$/i, /^date$/i, /created at|date (sold|paid|ordered)|sold on/i, /\bdate\b|paid at|^day$|datum/i],
@@ -56,15 +58,20 @@ export function nameAsOrder(heading: string[], cols: SaleColumns): number | null
   return i < 0 || isShopify(heading) || cols.product === i || (cols.order !== undefined && cols.order !== i) ? null : i;
 }
 
+/** Other ways to head the number of an order. A word such as Sale or Purchase needs Number or ID after it: alone it is often an amount. */
+const ORDER_LIKE = /^(?:(?:(?:web|shop|store|etsy|shopify|square|ebay|amazon|external|original) )?(?:orders?|invoices?|receipts?|tickets?|cart|basket|checkout|booking|confirmation|po)(?: ?(?:id|no|nr|num|numbers?|#|code|key|ref|reference|name))*|(?:sales?|purchase|transaction)(?: ?(?:id|no|nr|num|number|#|code|key|ref|reference))+|(?:ref|reference|no|nr|num|number|#|id)(?: ?(?:id|no|nr|num|number|#|code))*)$/i;
+
 /** An unused order heading can hide several rows of one order. Never return the cells themselves. */
 export function splitRisk(grid: Grid, cols: SaleColumns): string | undefined {
   return grid[0]?.find((h, i) => {
     const heading = h.trim();
     if (i === cols.order || isPrivate(h)) return false;
-    if (!/^(name|id|reference)$/i.test(heading) && !RULES.order.some(re => re.test(heading))) return false;
+    const known = /^(name|id|reference)$/i.test(heading) || RULES.order.some(re => re.test(heading));
+    // A column already used for something else, such as Number for how many, is not a forgotten order number.
+    if (!known && (!ORDER_LIKE.test(words(h)) || Object.values(cols).includes(i))) return false;
     const seen = new Map<string, string>();
     for (let r = 1; r < grid.length; r++) {
-      const value = grid[r]![i]?.trim(); if (!value) continue;
+      const value = grid[r]![i]?.trim(); if (!value || (!known && !/\d/.test(value))) continue;
       const order = grid[r]![cols.order ?? -1]?.trim() ?? '';
       if (seen.has(value) && (!order || order !== seen.get(value))) return true;
       seen.set(value, order);

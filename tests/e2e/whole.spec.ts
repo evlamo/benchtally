@@ -38,6 +38,19 @@ Private text,2026-02-01,Tin,19`;
   }
 });
 
+test('an order column with another heading asks first, and picking it gives the right total', async ({ page }) => {
+  for (const heading of ['order_number', 'Invoice number', 'Receipt']) {
+    await guest(page); await page.goto('/sales/import');
+    await page.getByLabel('Paste your sales').fill(`Date,${heading},Item,Qty,Price,Shipping\n2026-02-01,A1,Fig,1,10,5\n2026-02-01,A1,Pot,2,10,5\n2026-02-03,B2,Fig,1,10,5`);
+    await page.getByRole('button', { name: 'Read my sales' }).click();
+    const save = page.getByRole('button', { name: /^Save \d+ order/ });
+    await expect(page.locator('main')).toContainText(`The same value appears more than once in ${heading}`); await expect(save).toBeDisabled();
+    await page.getByLabel('Order number (optional)').selectOption('1');
+    await expect(page.locator('main')).not.toContainText('Orders may be split');
+    await expect(page.getByTestId('sales-totals')).toContainText('$50.00'); await expect(save).toBeEnabled(); await expect(save).toContainText('2 orders');
+  }
+});
+
 test('a count keeps its day through a locked refusal and a reload', async ({ page }) => {
   await guest(page); await call(page, 'POST', '/materials', { name: 'Wax', unit: 'lb' });
   await call(page, 'POST', '/records/2025/lump', { kind: 'opening', value: 1000000 }); await call(page, 'POST', '/records/2025/lock', {});

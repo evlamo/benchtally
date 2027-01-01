@@ -380,7 +380,8 @@ export function itemTrace(db: Db, shopId: number, itemId: number): TraceOut[] {
   }).reverse();
 }
 
-export interface Snapshot { costs: Map<string, number>; years: Map<number, number>; below: Set<string>; total: number }
+/** `years` are the ones to compare. `cost` also answers for a year without entries: stock typed for the year before can be used up in it. */
+export interface Snapshot { costs: Map<string, number>; years: Set<number>; cost: (year: number) => number; below: Set<string>; total: number }
 
 export function snapshot(db: Db, shopId: number, loaded: Loaded): Snapshot {
   const lumps = lumpsOf(db, shopId);
@@ -392,7 +393,7 @@ export function snapshot(db: Db, shopId: number, loaded: Loaded): Snapshot {
   // Year end shows the saved figures for these years, even if a past sale now has a cost.
   for (const lock of db.all('SELECT year FROM year_locks WHERE shop_id = ?', shopId)) years.delete(lock.year);
   return {
-    costs, total, years: new Map([...years].map((y) => [y, yearSum(y, loaded.result.years, lumps).cost])),
+    costs, total, years, cost: (y) => yearSum(y, loaded.result.years, lumps).cost,
     below: new Set(items.filter((r) => { const s = loaded.result.items.get(r.id); return s && belowZero(r.kind, s); }).map((r) => r.name as string)),
   };
 }
@@ -419,11 +420,11 @@ export function countCheck(db: Db, shopId: number, save: () => number[]): CountC
 export function effectOf(before: Snapshot, after: Snapshot): Effect {
   let changed = 0;
   for (const [k, c] of before.costs) if (after.costs.has(k) && after.costs.get(k) !== c) changed++;
-  const years = [...new Set([...before.years.keys(), ...after.years.keys()])].sort();
+  const years = [...new Set([...before.years, ...after.years])].sort();
   return {
     salesChanged: changed, costBefore: before.total, costAfter: after.total,
     years: years.flatMap((year) => {
-      const b = before.years.get(year) ?? 0; const a = after.years.get(year) ?? 0;
+      const b = before.cost(year); const a = after.cost(year);
       return a === b ? [] : [{ year, before: b, after: a }];
     }),
     below: [...after.below].filter((n) => !before.below.has(n)),

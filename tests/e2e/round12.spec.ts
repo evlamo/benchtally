@@ -52,6 +52,13 @@ test('BTT12: a sale dated last year shows what it does to that year before it is
   await noSideScroll(page, 'an old sale'); await box.getByRole('button', { name: 'Save anyway' }).click(); await expect(box).toHaveCount(0); expect((await state(page)).counts.sales).toBe(1);
 });
 
+test('a first sale after a year with typed totals is compared with the cost Year end already shows', async ({ page }) => {
+  await guest(page); const y = await lastYear(page); await ok(page, 'PATCH', '/shop', { recordsStart: `${y - 1}-01-01` }); await recipes(page, ['Fig candle']);
+  await ok(page, 'POST', `/records/${y - 1}/lump`, { kind: 'purchases', value: 100 * M }); await ok(page, 'POST', `/records/${y - 1}/lump`, { kind: 'closing', value: 40 * M });
+  await page.goto('/bench'); await record(page, /Sold something/); const box = dialog(page); await box.getByLabel('Date').fill(`${y}-11-02`); await box.getByRole('button', { name: 'Save sale' }).click();
+  await expect(box).toContainText(`Cost of goods for ${y} goes from $40.00 to $`); await expect(box).not.toContainText('from $0.00');
+});
+
 test('BTT13: undoing an import of recipes says how many go and how many were changed since', async ({ page }) => {
   await guest(page); const [one] = await recipes(page, ['Fig candle', 'Pine candle', 'Rose candle']); await ok(page, 'POST', `/recipes/${one}/price`, { price: 20 * M });
   await page.goto('/import'); await page.getByRole('button', { name: 'Undo that import' }).click();

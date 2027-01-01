@@ -145,7 +145,7 @@ test('F7: a repeated file says so before saving, and the bar names what is still
 
   await open(file);
   await expect(bar).toContainText('Nothing new in this file'); await expect(save).toBeDisabled(); await expect(save).toHaveText('Save 0 orders, 2 left out');
-  await expect(page.getByTestId('repeats')).toContainText('2 orders are already here from an earlier import'); await expect(page.getByTestId('sales-totals')).toContainText('Buyers paid $0.00'); await expect(page.getByText('Already here', { exact: true })).toHaveCount(2);
+  await expect(page.getByTestId('repeats')).toContainText('2 orders are already here, so they are left out'); await expect(page.getByTestId('sales-totals')).toContainText('Buyers paid $0.00'); await expect(page.getByText('Already here', { exact: true })).toHaveCount(2);
   await axe(page, 'repeated file'); await noSideScroll(page, 'repeated file');
 
   await open(`${file}\n2026-03-16,3,Fig candle,1,18.00`);
