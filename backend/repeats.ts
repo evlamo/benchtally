@@ -10,12 +10,12 @@ export const numberSign = (s: string) => hash(s.trim().toLowerCase());
 const lineSign = (l: SaleLine) => JSON.stringify([nameKey(l.label), l.qty, l.price]);
 const goods = (lines: SaleLine[]) => lines.reduce((a,l) => a + l.qty * l.price, 0);
 interface Saved {
-  order: string; date: string; paid: number; place: string; key: string; lines: string[]; labels: Set<string>;
+  order: string; date: string; paid: number; place: string; key: string; items: SaleLine[]; lines: string[]; labels: Set<string>;
 }
 export interface Review {
   version: number;
   known: string[];
-  possible: { key: string; order: string; date: string; paid: number; sameNumber: boolean }[];
+  possible: { key: string; order: string; date: string; paid: number; items: SaleLine[]; sameNumber: boolean }[];
 }
 
 /** Look at actual sales, not just the import key. One line can be all that is left in a partial export. */
@@ -34,7 +34,7 @@ export function review(db: Db, shopId: number, version: number, file: Pick<Sales
     const [key = '', place] = String(r.ext_key ?? '').split(PLACE);
     const items = (lines.get(r.id) ?? []).map(l => ({ label: String(l.label), qty: Number(l.qty), price: Number(l.price) }));
     const sale: Saved = { key, place: place ?? nameKey(r.channel), order: r.order_no, date: r.date,
-      lines: items.map(lineSign).sort(), labels: new Set(items.map(l => nameKey(l.label))), paid: goods(items) + r.postage_charged - r.discount - r.refund };
+      items, lines: items.map(lineSign).sort(), labels: new Set(items.map(l => nameKey(l.label))), paid: goods(items) + r.postage_charged - r.discount - r.refund };
     if (key) add(byKey, key, sale);
     const numbers = new Set(aliases.get(r.import_id)?.[r.id]);
     if (sale.order) numbers.add(numberSign(sale.order));
@@ -58,7 +58,7 @@ export function review(db: Db, shopId: number, version: number, file: Pick<Sales
     }
     const sameNumber = !!old;
     for (const sign of signs) old ??= byLine.get(o.date + sign);
-    if (old) output.possible.push({ key: o.key, order: old.order, date: old.date, paid: old.paid, sameNumber });
+    if (old) output.possible.push({ key: o.key, order: old.order, date: old.date, paid: old.paid, items: old.items, sameNumber });
   }
   return output;
 }

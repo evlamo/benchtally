@@ -19,7 +19,7 @@ test('a quantity choice shows the first differing row and saves only the chosen 
   await page.getByLabel('Paste your sales').fill('Date,Order ID,Item,Price,Qty,Units\n2026-04-10,A1,Fig,10,1,1\n2026-04-11,B2,Pot,5,2,3');
   await page.getByRole('button', { name: 'Read my sales' }).click();
   const pick = page.getByTestId('choose-qty');
-  await expect(pick).toContainText('How many: which column should we use? Row 3 differs.');
+  await expect(pick).toContainText('Which column tells us how many sold? The quantities on row 3 disagree.');
   await expect(pick).toContainText('Qty: 2'); await expect(save(page)).toBeDisabled();
   await pick.getByRole('button', { name: /Units: 3/ }).click();
   await expect(page.locator('main')).toContainText('Buyers paid $25.00');
@@ -32,9 +32,9 @@ test('a partial file can leave out the overlap without removing an earlier order
   await save(page).click(); await expect(page.getByRole('heading', { name: '2 sales added' })).toBeVisible();
   await open(page, file + '\n2026-04-12,C3,I3,Tin,8', 'Order ID');
   const note = page.getByTestId('again');
-  await expect(note).toContainText('Rows 2 (I1)'); await expect(note).not.toContainText(/undo/i);
+  await expect(note).toContainText('Row 2 in this file: 2026-04-10, I1'); await expect(note).not.toContainText(/undo/i);
   await expect(save(page)).toBeDisabled(); await noSideScroll(page, 'overlap');
-  await note.getByRole('button', { name: 'Add only the other 1 order' }).click();
+  await note.getByRole('button', { name: "Yes, it's the same sale. Skip it." }).click();
   await save(page).click(); await expect(page.getByRole('heading', { name: '1 sale added' })).toBeVisible();
   expect(await total(page)).toBe(38e6);
 });

@@ -57,13 +57,13 @@ test('correcting an earlier split import warns before the same sales count twice
   const save = page.getByRole('button', { name: /^Save \d+ order/ }); const again = page.getByTestId('again'); const pick = page.getByLabel('Order number (optional)');
   await open(); await page.getByLabel('Each row is a separate order').check(); await save.click(); await expect(page.getByRole('heading', { name: '3 sales added' })).toBeVisible();
   await open(); await expect(page.getByTestId('repeats')).toContainText('3 orders are already here'); await expect(again).toHaveCount(0);
-  await pick.selectOption('1'); await expect(again).toContainText('2 orders in this file match'); await expect(save).toBeDisabled(); await noSideScroll(page, 'sales already here');
-  await page.getByLabel('These are different sales').check(); await expect(save).toBeEnabled(); await page.getByLabel('These are different sales').uncheck(); await expect(save).toBeDisabled();
+  await pick.selectOption('1'); await expect(again).toContainText('Are all 2 of these orders already recorded?'); await expect(save).toBeDisabled(); await noSideScroll(page, 'sales already here');
+  const different = again.getByRole('button', { name: 'No, these are different sales. Add them.' }); await different.click(); await expect(save).toBeEnabled(); await different.click(); await expect(save).toBeDisabled();
   await page.getByRole('button', { name: 'Use another file' }).click(); await page.getByRole('button', { name: 'Undo that import' }).click(); await page.getByRole('button', { name: 'Undo the import' }).click(); await expect(page.getByTestId('last-import')).toHaveCount(0);
   await open(); await pick.selectOption('1'); await expect(save).toBeEnabled(); await expect(again).toHaveCount(0); await expect(page.getByTestId('sales-totals')).toContainText('$50.00');
   await save.click(); await expect(page.getByRole('heading', { name: '2 sales added' })).toBeVisible();
   // The other way round: saved with numbers, then read without them.
-  await open(); await expect(page.getByTestId('repeats')).toContainText('2 orders are already here'); await pick.selectOption(''); await expect(again).toContainText('3 orders in this file match'); await expect(save).toBeDisabled();
+  await open(); await expect(page.getByTestId('repeats')).toContainText('2 orders are already here'); await pick.selectOption(''); await expect(again).toContainText('Are all 3 of these orders already recorded?'); await expect(save).toBeDisabled();
 });
 
 test('a file with earlier sales says what it does to later ones before it saves', async ({ page }) => {
