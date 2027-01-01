@@ -77,17 +77,29 @@ function above(grid: Grid, cells: Cell[][], sums: Set<string>, r: number, name: 
   look(); return out;
 }
 
-/** Whether a total further down holds this row's money. Null when there is none. */
-function inTotal(grid: Grid, cells: Cell[][], r: number, cost: number, up: Above): boolean | null {
-  let after = 0; const n = money(cells[r]![cost])!;
-  for (let k = r + 1; k < grid.length; k++) {
+interface Below { total: number; between: number }
+/** Read a column from the bottom once. A blank row carries the next total up; a heading or selling price ends it. */
+function totalsBelow(grid: Grid, cells: Cell[][], cost: number): (Below | null)[] {
+  const below: (Below | null)[] = [];
+  let next: Below | null = null;
+  for (let k = grid.length - 1; k >= 0; k--) {
+    below[k] = next;
     const row = grid[k]!; if (!row.some(Boolean)) continue;
-    const paid = money(cells[k]![cost]); const label = row.slice(0, cost).findLast((t) => t !== '') ?? ''; if (paid === null) return null;
-    if (TOTAL.test(label) || COST_NAME.test(label)) { const meets = (x: number) => [x, x + up.aside].some((y) => Math.abs(paid - y) <= 5_100 * (up.lines + 2)); return meets(up.sum + n + after) ? true : meets(up.sum + after) ? false : null; }
-    if (SELLING_ROW.test(label) || SELLS_ROW.test(label)) return null;
-    after += paid;
+    const paid = money(cells[k]![cost]);
+    if (paid === null) { next = null; continue; }
+    const label = row.slice(0, cost).findLast(t => t !== '') ?? '';
+    if (TOTAL.test(label) || COST_NAME.test(label)) next = { total: paid, between: 0 };
+    else if (next && (SELLING_ROW.test(label) || SELLS_ROW.test(label))) next = null;
+    else if (next) next = { total: next.total, between: next.between + paid };
   }
-  return null;
+  return below;
+}
+
+/** Does the total include this row, exclude it, or tell us neither? */
+function inTotal(next: Below | null, n: number, up: Above): boolean | null {
+  if (!next) return null;
+  const meets = (x: number) => [x, x + up.aside].some(y => Math.abs(next.total - y) <= 5_100 * (up.lines + 2));
+  return meets(up.sum + n + next.between) ? true : meets(up.sum + next.between) ? false : null;
 }
 
 /**
@@ -96,6 +108,7 @@ function inTotal(grid: Grid, cells: Cell[][], r: number, cost: number, up: Above
  */
 export function findSums(grid: Grid, cells: Cell[][], said: Record<string, boolean>): { grid: Grid; maybe: MaybeSum[]; was: Map<number, [now: string, was: string][]> } {
   let out = grid; const sums = new Set<string>(); const maybe: MaybeSum[] = []; const was = new Map<number, [string, string][]>();
+  const below = new Map<number, (Below | null)[]>();
   const rename = (r: number, name: number, to: string) => { if (out === grid) out = [...grid]; was.set(r, [...was.get(r) ?? [], [to, grid[r]![name]!]]); out[r] = out[r]!.map((t, i) => (i === name ? to : t)); };
   grid.forEach((row, r) => cells[r]!.forEach((cell, name) => {
     if (cell.kind !== 'text' && cell.kind !== 'unit') return;
@@ -108,7 +121,8 @@ export function findSums(grid: Grid, cells: Cell[][], said: Record<string, boole
     if (makes && c[cost]!.kind === 'number' && !(found && /[.,]\d\d$/.test(row[cost]!))) return;
     // "Cost to make, $3.00" under the title, before any line.
     if (!lines) { if (costs && lone && up.titled && grid.slice(r + 1, r + 4).some((t) => t.filter(Boolean).length > 2)) rename(r, name, 'Total'); return; }
-    const held = inTotal(grid, cells, r, cost, up); const all = ALL_NAME.test(text) || /\bcosts?\s*:?$/i.test(text);
+    if (!below.has(cost)) below.set(cost, totalsBelow(grid, cells, cost));
+    const held = inTotal(below.get(cost)![r] ?? null, money(c[cost])!, up); const all = ALL_NAME.test(text) || /\bcosts?\s*:?$/i.test(text);
     if (!(said[id] ?? (costs ? found !== null || lone : found !== null && held !== true && (all || held === false || (found === 'one' && (after || ONE_NAME.test(text))))))) {
       if (said[id] !== undefined || held || BOUGHT.test(text)) return;
       if (lone && (sized || after) && SOLD.test(text)) { rename(r, name, 'Profit'); return; }
