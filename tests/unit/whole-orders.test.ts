@@ -38,6 +38,11 @@ test('a line item heading alone never turns a buyer into an order', () => {
   expect(r.orders.map(x => x.order)).toEqual(['', '']); expect(JSON.stringify(r)).not.toContain('Buyer Label');
 });
 
+test('a canceled credit is not proof that the rest was canceled', () => {
+  const r = read(header, first, '2026-05-01,91,,,,,,,4,Canceled');
+  expect(r.problems[0]?.reason).toMatch(/cancel.*back/i); expect(r.canceled).toEqual([]); expect(r.orders).toEqual([]);
+});
+
 test('bulk prices survive import and appear unchanged in sales and year figures', async () => {
   const x = await maker('2026-06-15'); await x.patch('/shop', { recordsStart: '2026-01-01' });
   const { orders } = read(header, '2026-05-01,41,Jar,100,0.1250', '2026-05-03,42,Jar,500,0.0045');

@@ -196,7 +196,8 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
       const count = get(r, 'qty');
       const qty = summary || cols.qty === undefined ? M : /^[\d.,]+$/.test(count) && !/[.,]\d{6}\d*[1-9]/.test(count) ? parseNumber(count, mark) : null;
       const status = get(r, 'canceled'); const day = get(r, 'date');
-      const back = /[-(]/.test(raw) || (!summary && /[-(]/.test(get(r, 'qty'))) || kinds.some(k => /[-(]/.test(get(r, k)));
+      const back = /[-(]/.test(raw) || (!summary && /[-(]/.test(count)) || kinds.some(k => /[-(]/.test(get(r, k)))
+        || (summary && (money(get(r, 'refund'), mark) ?? 0) > 0);
       if (flag ? status && !/^(no|false|0|n)$/i.test(status) : /cancel|void/i.test(status)) {
         if (back) reasons.push(`Row ${r + 1}: cancellation only on a row taking something back. It may be partial`);
         else canceled = true;
