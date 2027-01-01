@@ -222,14 +222,24 @@ export function Count() {
   const [params] = useSearchParams();
   const only = Number(params.get('item')) || null;
   const store = `bt-count-${s.shop.mark}`;
-  const [typed, setTyped] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem(store) ?? '{}') as Record<string, string>; } catch { return {}; } });
-  const [date, setDate] = useState(today());
+  type Entries = Record<string, string>;
+  const [draft] = useState(() => {
+    try {
+      const raw = localStorage.getItem(store);
+      if (!raw) return null;
+      const d = JSON.parse(raw);
+      return { typed: (d.typed ?? d) as Entries, prices: (d.prices ?? {}) as Entries, date: String(d.date ?? '') };
+    } catch { return null; }
+  });
+  const [typed, setTyped] = useState<Entries>(draft?.typed ?? {});
+  const [date, setDate] = useState(draft?.date ?? today());
   const [review, setReview] = useState(false);
-  const [prices, setPrices] = useState<Record<string, string>>({});
+  const [prices, setPrices] = useState<Entries>(draft?.prices ?? {});
   const [tried, setTried] = useState(false);
   /** What was typed could not be kept, because storage is full or off. */
   const [loose, setLoose] = useState(false);
-  useEffect(() => { try { if (Object.keys(typed).length) localStorage.setItem(store, JSON.stringify(typed)); else localStorage.removeItem(store); setLoose(false); } catch { setLoose(true); } }, [typed, store]);
+  useEffect(() => { try { if (Object.keys(typed).length) localStorage.setItem(store, JSON.stringify({ typed, date, prices })); else localStorage.removeItem(store); setLoose(false); } catch { setLoose(true); } }, [typed, date, prices, store]);
+  const warning = loose && <p className="note bad" role="status">This browser can't keep what you type here. Finish the count before you close the page.</p>;
   const items = s.items.filter((i) => onShelf(i) && (only ? i.id === only : true));
   const done = Object.values(typed).filter((v) => v.trim()).length;
   const rows = useMemo(() => s.items.flatMap((i) => {
@@ -272,6 +282,7 @@ export function Count() {
     const other = check ? check.out.total - seen.reduce((a, l) => a + l.cost, 0) : 0;
     return (
       <Page title="Check the count" record={false}>
+        {warning}
         <p className="measure">Nothing has changed yet. Differences become part of cost of goods, dated {dayText(date)}.</p>
         <div className="sheet flush"><table data-testid="count-review"><thead><tr><th>Item</th><th className="right desk-only">Expected</th><th className="right desk-only">Found</th><th className="right">Difference</th></tr></thead><tbody>
           {seen.map((l) => {
@@ -295,7 +306,8 @@ export function Count() {
   return (
     <Page title="Count the shelf" record={false}>
       <div className="between"><p className="measure">Type what is really there. Leave the rest empty.{!loose && ' It saves as you go, so you can put the phone down.'}</p><div style={{ width: 200 }}><TextField label="Counted on" type="date" value={date} max={today()} onChange={(v) => { setDate(v); setEarly(false); }} /></div></div>
-      {loose && <p className="note bad" role="status">This browser can't keep what you type here. Finish the count before you close the page.</p>}
+      {warning}
+      {!date && <p className="note" role="status">This count has no saved date. Choose the day you counted before going on.</p>}
       {(['material', 'product'] as const).map((k) => {
         const list = items.filter((i) => i.kind === k);
         return list.length ? (
@@ -306,7 +318,7 @@ export function Count() {
                 <NumField label={`${i.name} found, in ${unitName(i.unit)}`} hideLabel after={i.unit === 'each' ? '' : unitName(i.unit)} value={typed[i.id] ?? ''} onChange={(v) => setTyped((t) => { const n: Record<string, string> = { ...t, [i.id]: v }; if (!v) delete n[i.id]; return n; })} error={tried ? r?.error : null} big /></li>;
             })}</ul></section>) : null;
       })}
-      <div className="savebar"><span className="strong" role="status">{done ? `${count(done, 'item')} typed` : 'Nothing typed yet'}</span><div className="row">{done > 0 && <button type="button" className="link" onClick={() => setTyped({})}>Clear</button>}<button type="button" className="btn" disabled={!done} onClick={next}>Check the count</button></div></div>
+      <div className="savebar"><span className="strong" role="status">{done ? `${count(done, 'item')} typed` : 'Nothing typed yet'}</span><div className="row">{done > 0 && <button type="button" className="link" onClick={() => { setTyped({}); setPrices({}); }}>Clear</button>}<button type="button" className="btn" disabled={!done || !date} onClick={next}>Check the count</button></div></div>
     </Page>
   );
 }
