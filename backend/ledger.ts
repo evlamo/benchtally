@@ -389,6 +389,8 @@ export function snapshot(db: Db, shopId: number, loaded: Loaded): Snapshot {
   for (const [k, c] of loaded.result.costs) if (k.startsWith('s')) { costs.set(k, c.cost); total += c.cost; }
   const items = db.all('SELECT id, name, kind FROM items WHERE shop_id = ?', shopId);
   const years = new Set([...loaded.result.years.keys(), ...lumps.map((l) => l.year)]);
+  // Year end shows the saved figures for these years, even if a past sale now has a cost.
+  for (const lock of db.all('SELECT year FROM year_locks WHERE shop_id = ?', shopId)) years.delete(lock.year);
   return {
     costs, total, years: new Map([...years].map((y) => [y, yearSum(y, loaded.result.years, lumps).cost])),
     below: new Set(items.filter((r) => { const s = loaded.result.items.get(r.id); return s && belowZero(r.kind, s); }).map((r) => r.name as string)),
