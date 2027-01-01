@@ -14,6 +14,19 @@ const open = async (page: Page, rows: string, column: string) => {
 const save = (page: Page) => page.locator('.savebar .btn');
 const total = async (page: Page) => (await call(page, 'GET', '/sales')).body.sales.reduce((sum: number, s: { total: number }) => sum + s.total, 0);
 
+test('a quantity choice shows the first differing row and saves only the chosen amounts', async ({ page }) => {
+  await guest(page); await page.goto('/sales/import');
+  await page.getByLabel('Paste your sales').fill('Date,Order ID,Item,Price,Qty,Units\n2026-04-10,A1,Fig,10,1,1\n2026-04-11,B2,Pot,5,2,3');
+  await page.getByRole('button', { name: 'Read my sales' }).click();
+  const pick = page.getByTestId('choose-qty');
+  await expect(pick).toContainText('How many: which column should we use? Row 3 differs.');
+  await expect(pick).toContainText('Qty: 2'); await expect(save(page)).toBeDisabled();
+  await pick.getByRole('button', { name: /Units: 3/ }).click();
+  await expect(page.locator('main')).toContainText('Buyers paid $25.00');
+  await save(page).click(); await expect(page.getByRole('heading', { name: '2 sales added' })).toBeVisible();
+  expect(await total(page)).toBe(25e6);
+});
+
 test('a partial file can leave out the overlap without removing an earlier order', async ({ page }) => {
   await guest(page); await open(page, file + '\n2026-04-11,B2,I2,Pot,20', 'Web Ref');
   await save(page).click(); await expect(page.getByRole('heading', { name: '2 sales added' })).toBeVisible();

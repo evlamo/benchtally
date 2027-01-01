@@ -218,7 +218,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
       <p className="note" data-testid="honest">Check the dates and amounts below against your own file.</p>
       <section className="sheet stack" aria-labelledby="cols-h" ref={colsRef}><h2 id="cols-h">Which column is which?</h2>
         {pending.map(q => <div className="note bad stack-s wrap-any" key={q.role} data-testid={`choose-${q.role}`}>
-          <p>Which column gives the {SALE_ROLES.find(r => r.role === q.role)!.name.toLowerCase()}? Row {q.row + 1} differs.</p>
+          <p>{SALE_ROLES.find(r => r.role === q.role)!.name}: which column should we use? Row {q.row + 1} differs.</p>
           <div className="row">{q.columns.map(i => <button className="btn plain wrap-any" type="button" key={i} onClick={() => setCol(q.role, String(i))}>{i + 1}. {title(i)}: {grid[q.row]![i] || '(blank)'}</button>)}
           {!['date', 'product', 'price', 'total'].includes(q.role) && <button className="link" type="button" onClick={() => setCol(q.role, '')}>Use none of these</button>}</div>
         </div>)}
