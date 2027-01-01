@@ -11,6 +11,11 @@ const setup = async () => {
   const cost = async (year: number) => (await x.get(`/records/${year}`)).sum.cost;
   const check = async (method: string, path: string, body?: unknown) => {
     const before = await cost(2026);
+    if (path === '/imports/sales') {
+      const { possible, version } = await x.post(path + '/check', body);
+      expect(possible).toHaveLength(1);
+      body = { ...body as object, version, different: true };
+    }
     const { effect } = await x.do(method, `${path}?preview=1`, body);
     const result = await x.do(method, path, body);
     const after = await cost(2026);

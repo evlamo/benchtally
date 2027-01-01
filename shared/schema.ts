@@ -136,10 +136,12 @@ export const importIn = z.object({
   stock: z.array(z.object({ key: z.string().max(200), qty: int('The count').min(0, "A count can't be negative.").max(MAX) })).max(2000).optional(),
 });
 export const salesImportIn = z.object({
+  version: z.number().int().nonnegative().optional(), different: z.boolean().optional(),
   fingerprint: z.string().max(80), columns: z.record(z.string().max(20), z.number().int().min(0).max(500)), channel: text(80, 'Where it sold'), feeId: id.nullable(),
   match: z.array(z.object({ label: text(300, 'The product'), itemId: id.nullable() })).max(3000),
   orders: z.array(z.object({
     key: z.string().min(1).max(120), order: text(80, 'The order number'), date: day,
+    numbers: z.array(z.string().max(80)).optional(),
     lines: z.array(z.object({ label: text(300, 'The product'), qty: int('How many').min(1).max(100_000), price: moneyIn('The price') })).min(1).max(200),
     postage: cashIn('Postage'), discount: cashIn('The discount'), refund: cashIn('The refund'), fee: cashIn('The fee').nullable(),
     /** Fees and postage for this order alone. Without them it uses the fee set above and no postage. */

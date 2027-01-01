@@ -120,7 +120,10 @@ describe('the same order number from two places', () => {
     const x = await maker('2026-06-15');
     await x.post('/imports/sales', body('Shop A', order('1001', 18)));
     expect(await x.post('/imports/sales/check', { keys: ['o:1001'], channel: 'Shop B', paid: [c(25)] })).toEqual({ known: [], differ: [], twins: 0 });
-    expect(await x.post('/imports/sales', body('Shop B', order('1001', 25)))).toMatchObject({ added: 1, repeats: 0 });
+    const other = body('Shop B', order('1001', 25));
+    const { version, possible } = await x.post('/imports/sales/check', other);
+    expect(possible).toHaveLength(1);
+    expect(await x.post('/imports/sales', { ...other, version, different: true })).toMatchObject({ added: 1, repeats: 0 });
     expect(await list(x)).toEqual([['Shop A', '1001', 18], ['Shop B', '1001', 25]]);
     // Either file again adds nothing, however the place is typed.
     expect(await x.post('/imports/sales', body('shop a ', order('1001', 18)))).toMatchObject({ added: 0, repeats: 1 });
@@ -131,7 +134,8 @@ describe('the same order number from two places', () => {
     await x.post('/imports/sales', body('', order('1001', 18), order('1002', 10)));
     for (const channel of ['', 'Shop B']) {
       expect(await x.post('/imports/sales/check', { keys: ['o:1001', 'o:1002'], channel, paid: [c(25), c(10)] })).toEqual({ known: ['o:1001', 'o:1002'], differ: [{ key: 'o:1001', paid: c(18) }], twins: 0 });
-      expect(await x.post('/imports/sales', body(channel, order('1001', 25)))).toMatchObject({ added: 0, repeats: 1 });
+      expect((await x.post('/imports/sales', body(channel, order('1001', 25)), 409)).error.code).toBe('recheck');
+      expect(await list(x)).toEqual([['', '1001', 18], ['', '1002', 10]]);
     }
   });
   it('shows a refund that came after the first import as a difference', async () => {
@@ -146,7 +150,10 @@ describe('the same order number from two places', () => {
     x.db.run("UPDATE sales SET channel = 'Shop A', ext_key = 'o:1001'");
     expect((await x.post('/imports/sales/check', { keys: ['o:1001'], channel: 'Shop A', paid: [c(18)] })).known).toEqual(['o:1001']);
     expect((await x.post('/imports/sales/check', { keys: ['o:1001'], channel: 'Shop B', paid: [c(25)] })).known).toEqual([]);
-    expect(await x.post('/imports/sales', body('Shop B', order('1001', 25)))).toMatchObject({ added: 1 });
+    const other = body('Shop B', order('1001', 25));
+    const { version, possible } = await x.post('/imports/sales/check', other);
+    expect(possible).toHaveLength(1);
+    expect(await x.post('/imports/sales', { ...other, version, different: true })).toMatchObject({ added: 1 });
   });
   it('counts orders that look the same under another place, since the place may only be spelled differently', async () => {
     const x = await maker('2026-06-15');

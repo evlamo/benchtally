@@ -24,7 +24,7 @@ export class Oops extends Error {
 const missing = (what: string) => new Oops(404, 'missing', `That ${what} isn't here. It may have been deleted.`);
 
 /** Between an order's number and the place it sold, in the key an import leaves on a sale. */
-const PLACE = '\u001f';
+import { numberSign, PLACE, review, type Aliases } from './repeats.ts';
 
 export const orderKey = (key: string, place: string) => place ? `${key}${PLACE}${place}` : key;
 
@@ -462,8 +462,19 @@ export class Service {
     });
     return { known, differ, twins };
   }
+  reviewSales(s: Pick<SalesImportIn, 'orders' | 'channel'>) {
+    return review(this.db, this.shopId, this.shop.version, s);
+  }
   importSales(s: SalesImportIn, today: string) {
+    // Both preview and write run this inside the transaction, before learning a single choice.
     this.checkFee(s.feeId);
+    for (const id of new Set(s.orders.map(o => o.feeId ?? null))) this.checkFee(id);
+    const check = this.reviewSales(s); const known = new Set(check.known);
+    if (known.size && s.orders.every(o => known.has(o.key))) return { importId: 0, added: 0, repeats: s.orders.length };
+    if ((s.version !== undefined && s.version !== check.version) || (check.possible.length && !(s.different && s.version === check.version))) {
+      throw new Oops(409, 'recheck', 'Check these sales again. Your records may have changed.');
+    }
+    const aliases: Aliases = {};
     const before = this.db.get('SELECT columns FROM column_maps WHERE shop_id = ? AND fingerprint = ?', this.shopId, s.fingerprint)?.columns ?? null;
     this.keepColumns(s.fingerprint, s.columns);
     const names: LearntName[] = [];
@@ -480,21 +491,21 @@ export class Service {
     const materials = this.materials(); const here = this.ordersIn(); const place = nameKey(s.channel);
     let added = 0; let repeats = 0;
     // One question for the whole file, about its earliest new order.
-    const first = s.orders.filter((o) => !this.sameOrder(here, o.key.replaceAll(PLACE, ' '), place)).map((o) => o.date).sort()[0];
+    const first = s.orders.filter(o => !known.has(o.key)).map(o => o.date).sort()[0];
     if (first) { this.openYear(first); this.fromStart(first); }
-    for (const id of new Set(s.orders.map((o) => o.feeId ?? null))) this.checkFee(id);
     for (const o of s.orders) {
       const key = o.key.replaceAll(PLACE, ' ');
-      if (this.sameOrder(here, key, place)) { repeats++; continue; }
+      if (known.has(o.key)) { repeats++; continue; }
+      const ext_key = this.sameOrder(here, key, place) ? [key, place, importId].join(PLACE) : orderKey(key, place);
       const id = this.addSale({
         date: o.date, orderNo: o.order, channel: s.channel, note: '', postageCharged: o.postage, postagePaid: o.postagePaid ?? 0,
         discount: o.discount, refund: o.refund,
         feeId: o.feeId === undefined ? s.feeId : o.feeId, fee: o.fee, lines: o.lines.map((l) => ({ itemId: to.get(nameKey(l.label)) ?? null, label: l.label, qty: l.qty, price: l.price })),
-      }, { ext_key: orderKey(key, place), import_id: importId }, materials);
-      here.set(key, [...here.get(key) ?? [], { id, place }]);
-      added++;
+      }, { ext_key, import_id: importId }, materials);
+      if (o.numbers?.length) aliases[id] = o.numbers.map(numberSign);
+      known.add(o.key); added++;
     }
-    this.db.run('UPDATE imports SET detail = ? WHERE id = ?', JSON.stringify({ added, repeats, columns: [s.fingerprint, JSON.stringify(s.columns), before], names }), importId);
+    this.db.run('UPDATE imports SET detail = ? WHERE id = ?', JSON.stringify({ added, repeats, columns: [s.fingerprint, JSON.stringify(s.columns), before], names, aliases }), importId);
     if (!added) this.db.run('UPDATE imports SET undone = 1 WHERE id = ?', importId);
     return { importId, added, repeats };
   }

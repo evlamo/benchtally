@@ -49,7 +49,10 @@ test('old JSON has no import keys but still identifies numbered orders by shop',
   const { x, body } = await shop(); const d = exportAll(x.db, 1);
   const y = restore({ ...d, format: undefined, records: undefined, shop: { ...d.settings, autoMake: true, recordsStart: '2025-01-01' } });
   expect(await y.post('/imports/sales', body)).toMatchObject({ added: 0, repeats: 1 });
-  expect(await y.post('/imports/sales', { ...body, channel: 'Other' })).toMatchObject({ added: 1, repeats: 0 });
+  const other = { ...body, channel: 'Other' };
+  const { version, possible } = await y.post('/imports/sales/check', other);
+  expect(possible).toHaveLength(1);
+  expect(await y.post('/imports/sales', { ...other, version, different: true })).toMatchObject({ added: 1, repeats: 0 });
 });
 
 test('JSON omits deleted entries and their lines, not current notes, locked costs or repeat checks', async () => {

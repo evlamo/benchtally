@@ -239,7 +239,12 @@ export function createApp(db: Db): Hono {
   write('/imports/recipes', 'post', (s, b) => s.importRecipes(read(S.importIn, b)));
   write('/imports/sales', 'post', (s, b, c) => s.importSales(read(S.salesImportIn, b), today(c)));
   api.post('/imports/sales/check', async (c) => {
-    const { shop } = need(c); const q = read(z.object({ keys: z.array(z.string().max(120)).max(5000), channel: z.string().max(80).optional(), paid: z.array(z.number()).max(5000).optional(), dates: z.array(z.string().max(10)).max(5000).optional() }), await body(c));
+    const { shop } = need(c); const input = await body(c);
+    if (input && typeof input === 'object' && 'orders' in input) {
+      const file = read(S.salesImportIn.pick({ channel: true, orders: true }), input);
+      return c.json(new Service(db, shop.id).reviewSales(file));
+    }
+    const q = read(z.object({ keys: z.array(z.string().max(120)).max(5000), channel: z.string().max(80).optional(), paid: z.array(z.number()).max(5000).optional(), dates: z.array(z.string().max(10)).max(5000).optional() }), input);
     return c.json(new Service(db, shop.id).knownOrders(q.keys, q.channel, q.paid, q.dates));
   });
   write('/imports/:id/undo', 'post', (s, _, c) => s.undoImport(num(c)));

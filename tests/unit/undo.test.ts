@@ -10,6 +10,11 @@ const sales = (label: string, itemId: number | null, columns: object = HEAD, key
   fingerprint: 'heads', columns, channel: '', feeId: null, match: [{ label, itemId }],
   orders: [{ key, order: key, date: '2026-05-04', lines: [{ label, qty: 1, price: c(18) }], postage: 0, discount: 0, refund: 0, fee: null }],
 });
+async function different(x: Maker, body: ReturnType<typeof sales>) {
+  const { version, possible } = await x.post('/imports/sales/check', body);
+  expect(possible).toHaveLength(1);
+  return x.post('/imports/sales', { ...body, version, different: true });
+}
 const sheet = (...names: string[]) => ({
   date: TODAY, materials: [{ key: 'wax', name: 'Wax', unit: 'each', price: { cost: c(2), qty: M }, density: null }],
   recipes: names.map((name) => ({ name, makes: 1, minutes: null, price: null, lines: [{ key: 'wax', amount: M, unit: 'each' }] })),
@@ -22,7 +27,7 @@ test('BTC1: the last sales import can be undone until the next one, not only rig
   const first = await x.post('/imports/sales', sales('Balm', null));
   await x.sell(TODAY, null, 1, 5);
   expect((await x.state()).lastSales).toEqual({ id: first.importId, sales: 1, date: TODAY });
-  const second = await x.post('/imports/sales', sales('Balm', null, HEAD, 'o:2'));
+  const second = await different(x, sales('Balm', null, HEAD, 'o:2'));
   expect((await x.state()).lastSales!.id).toBe(second.importId);
   await x.post(`/imports/${second.importId}/undo`); await x.post(`/imports/${first.importId}/undo`);
   expect((await x.state()).lastSales).toBeNull(); expect((await x.state()).counts.sales).toBe(1);
@@ -34,11 +39,11 @@ test('BTE2: an undone sales import is not remembered, and what was remembered be
   await x.post(`/imports/${wrong.importId}/undo`);
   expect(await kept(x)).toEqual({ columns: null, names: [] });
   await x.post('/imports/sales', sales('Tin', a.product));
-  const again = await x.post('/imports/sales', sales('Tin', b.product, { date: 1, product: 0, price: 2 }, 'o:2'));
+  const again = await different(x, sales('Tin', b.product, { date: 1, product: 0, price: 2 }, 'o:2'));
   await x.post(`/imports/${again.importId}/undo`);
   expect(await kept(x)).toEqual({ columns: HEAD, names: [{ label_key: 'tin', item_id: a.product }] });
   // A match the maker has changed by hand since then is theirs, and stays.
-  const third = await x.post('/imports/sales', sales('Tin', b.product, HEAD, 'o:3'));
+  const third = await different(x, sales('Tin', b.product, HEAD, 'o:3'));
   x.db.run('UPDATE listing_names SET item_id = ?', a.product);
   await x.post(`/imports/${third.importId}/undo`);
   expect((await kept(x)).names).toEqual([{ label_key: 'tin', item_id: a.product }]);

@@ -546,7 +546,10 @@ describe('size', () => {
     const orders = (from: number, n: number, day: (i: number) => string) => Array.from({ length: n }, (_, i) => ({ key: `o${from + i}`, order: String(from + i), date: day(i), lines: [{ label: 'Candle', qty: 1, price: c(18) }], postage: 0, discount: 0, refund: 0, fee: null }));
     const body = (list: unknown[]) => ({ fingerprint: 'f', columns: {}, channel: '', feeId: null, match: [{ label: 'Candle', itemId: s.product }], orders: list });
     expect(await x.post('/imports/sales', body(orders(1, 1001, () => ago(2))))).toMatchObject({ added: 1001 });
-    await x.post('/imports/sales?early=1', body(orders(2000, 3999, (i) => ago(i % 300))));
+    const more = body(orders(2000, 3999, (i) => ago(i % 300)));
+    const { version, possible } = await x.post('/imports/sales/check', more);
+    expect(possible.length).toBeGreaterThan(0);
+    await x.post('/imports/sales?early=1', { ...more, version, different: true });
     for (const path of ['/state', '/sales?limit=50', `/records/${YEAR}`]) {
       await x.post('/sales', { ...blankSale, lines: [{ itemId: s.product, label: '', qty: 1, price: c(18) }] });
       const t = performance.now();

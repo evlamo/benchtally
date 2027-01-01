@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { splitText } from '../../shared/import/grid.ts';
-import { guessColumns, isPrivate, otherWays, readSales, splitRisk } from '../../shared/import/sales.ts';
+import { guessColumns, isPrivate, withNumbers, readSales, splitRisk } from '../../shared/import/sales.ts';
 import { c, maker } from './maker.ts';
 
 function file(heading: string, ...ids: string[]) {
@@ -36,11 +36,18 @@ test('a canceled order under order_state is left out', () => {
   const r = readSales(s.grid, guessColumns(s.grid[0]!), 'mdy', s.mark); expect(r.orders.map((o) => o.order)).toEqual(['A1']); expect(r.canceled).toEqual(['A2']);
 });
 
-test('the same file read with another order column gives the keys of the earlier import', () => {
+test('the same file read with another order column gives the keys of the earlier import', async () => {
   const { grid, cols, mark } = file('order_number', 'A1', 'A1', 'B2');
   const split = readSales(grid, cols, 'mdy', mark); const joined = readSales(grid, { ...cols, order: 1 }, 'mdy', mark);
-  expect(otherWays(grid, { ...cols, order: 1 }, 'mdy', mark).map((w) => w.key)).toEqual(split.orders.map((o) => o.key));
-  const back = otherWays(grid, cols, 'mdy', mark); expect(back.map((w) => w.key)).toEqual(joined.orders.map((o) => o.key)); expect(back.map((w) => w.paid)).toEqual([c(35), c(15)]); expect(back[0]!.rows).toEqual([1, 2]);
+  const body = (r: typeof joined) => ({ fingerprint: 'f', channel: '', columns: {}, feeId: null, match: [], orders: withNumbers(grid, r) });
+  for (const [a, b] of [[split, joined], [joined, split]] as const) {
+    const x = await maker('2026-12-01'); await x.patch('/shop', { recordsStart: '2026-01-01' });
+    await x.post('/imports/sales', body(a));
+    const { possible } = await x.post('/imports/sales/check', body(b));
+    expect(possible.map((w: { key: string }) => w.key)).toEqual(b.orders.map(o => o.key));
+    if (a === joined) expect(possible.map((w: { paid: number }) => w.paid)).toEqual([c(35), c(35), c(15)]);
+  }
+  expect(joined.rows.get('o:A1')).toEqual([1, 2]);
 });
 
 test('a column used for how many is not a forgotten order number', () => {

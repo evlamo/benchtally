@@ -125,7 +125,13 @@ export function exportAll(db: Db, shopId: number) {
   records.sale_lines = records.sale_lines!.filter(l => sold.has(l.sale_id));
   // Undo must not mistake a new count after restore for a deleted one with the same id.
   const moves = new Set(records.moves!.map(r => r.id));
-  for (const imp of records.imports!) if (imp.kind === 'recipes') {
+  for (const imp of records.imports!) if (imp.kind === 'sales') {
+    const detail = JSON.parse(imp.detail);
+    if (detail.aliases) {
+      detail.aliases = Object.fromEntries(Object.entries(detail.aliases).filter(([id]) => sold.has(Number(id))));
+      imp.detail = JSON.stringify(detail);
+    }
+  } else if (imp.kind === 'recipes') {
     const detail = JSON.parse(imp.detail);
     if (detail.moves) imp.detail = JSON.stringify({ ...detail, moves: detail.moves.filter((id: number) => moves.has(id)) });
   }
