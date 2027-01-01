@@ -12,6 +12,7 @@ import { fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts'
 import { api, today } from '../api.ts';
 import { PASTE_KEY, PasteBox } from '../parts/paste.tsx';
 import { Columns, placeName, TemplateLink } from '../parts/columns.tsx';
+import { useRemembered } from '../parts/remembered.tsx';
 import { Page } from '../parts/shell.tsx';
 import { LastRecipes, RecipesGo, UndoImport } from '../parts/undo.tsx';
 import { count, dayText, Cancel, Dialog, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
@@ -95,15 +96,17 @@ function Check({ grid, unpacked, saved, change, onDone }: { grid: Grid; unpacked
   const [cell, setCell] = useState<{ r: number; c: number } | null>(null);
   const colsRef = useRef<HTMLElement>(null);
   // What the columns meant the last time a sheet had these headings.
-  const latest = useRef(saved); latest.current = saved;
-  useEffect(() => {
-    if (fixes.sections || Object.keys(fixes.known).length) return;
-    const keys = [...new Set(draft.sections.flatMap((x) => layoutKey(draft.grid, x) ?? []))].slice(0, 8);
-    void Promise.all(keys.map(async (k) => [k, (await api.get<{ columns: Known | null }>(`/column-map/${k}`).catch(() => null))?.columns] as const)).then((all) => {
-      const known = Object.fromEntries(all.flatMap(([k, v]) => (v ? [[k, v]] : []))); const now = latest.current;
-      if (Object.keys(known).length && !now.fixes.sections) change({ ...now, fixes: { ...now.fixes, known } });
-    });
-  }, []); // eslint-disable-line
+  const waiting = useRemembered(async () => {
+    const keys = fixes.sections || Object.keys(fixes.known).length ? []
+      : [...new Set(draft.sections.flatMap(x => layoutKey(draft.grid, x) ?? []))].slice(0, 8);
+    const all = await Promise.all(keys.map(async k => {
+      const { columns } = await api.get<{ columns: Known | null }>(`/column-map/${k}`);
+      if (columns === undefined) throw Error();
+      return [k, columns] as const;
+    }));
+    const known = Object.fromEntries(all.flatMap(([k, v]) => v ? [[k, v]] : []));
+    return () => { if (Object.keys(known).length) change({ ...saved, fixes: { ...fixes, known } }); };
+  }, () => change(null));
   const remembered = !fixes.sections && draft.sections.some((x) => { const k = layoutKey(draft.grid, x); return k !== null && k in fixes.known; });
   const fix = (f: Partial<Fixes>, moreLater = later) => change({ ...saved, fixes: { ...fixes, ...f }, later: moreLater });
   const open = draft.questions.filter((q) => !later.includes(q.id));
@@ -140,6 +143,7 @@ function Check({ grid, unpacked, saved, change, onDone }: { grid: Grid; unpacked
   const priceKept = new Map(clashes.filter((x) => !x.useSheet).map((x) => [x.key, x.mine]));
   const doubles = live.filter((r) => s.recipes.some((x) => x.name.toLowerCase() === r.name.toLowerCase()));
 
+  if (waiting) return waiting;
   return (
     <Page title="Check what was read" record={false}>
       <div className="between"><p className="measure" role="status">{draft.recipes.length ? <><span className="strong">Found {count(live.length, 'recipe')} and {count(kept.length, 'material')}.</span> {open.length ? `${plural(open.length)} to answer.` : 'No questions left.'} Nothing is saved yet.</> : 'No recipes were found yet.'}</p><button type="button" className="link" onClick={startOver}>Start over</button></div>

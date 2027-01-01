@@ -10,6 +10,7 @@ import type { Review } from '../../backend/repeats.ts';
 import type { Effect } from '../../shared/types.ts';
 import { api, ApiFail, today } from '../api.ts';
 import { EffectNote } from '../parts/record.tsx';
+import { useRemembered } from '../parts/remembered.tsx';
 import { Page } from '../parts/shell.tsx';
 import { count, dayText, EarlyNote, SaveError, SelectField, TextField, toFirstError, useSave } from '../parts/ui.tsx';
 import { feeRule, useShop } from '../store.tsx';
@@ -56,7 +57,6 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const reading = useMemo(() => resolveColumns(grid), [grid]);
   const [cols, setCols] = useState<SaleColumns>(reading.cols);
   const [remembered, setRemembered] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const [answered, setAnswered] = useState<SaleRole[]>([]);
   const pending = reading.questions.filter(q => !answered.includes(q.role));
   const risk = useMemo(() => splitRisk(grid, cols, reading), [grid, cols, reading]);
@@ -73,11 +73,11 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   /** Set once the user has said what the price column holds, or picked it by hand. */
   const [priceKnown, setPriceKnown] = useState(false);
   const [addUp, setAddUp] = useState<OrderAmount[]>([]);
-  useEffect(() => {
-    let live = true;
-    Promise.all([api.get<{ columns: SaleColumns & { dayFirst?: number; priceKnown?: number } | null }>(`/column-map/${print}`),
-      api.get<{ known: { label_key: string; item_id: number }[] }>('/listings')]).then(([map, names]) => {
-      if (!live) return;
+  const waiting = useRemembered(async () => {
+    const [map, names] = await Promise.all([api.get<{ columns: SaleColumns & { dayFirst?: number; priceKnown?: number } | null }>(`/column-map/${print}`),
+      api.get<{ known: { label_key: string; item_id: number }[] }>('/listings')]);
+    if (map.columns === undefined || !Array.isArray(names.known)) throw Error();
+    return () => {
       setKnown(new Map(names.known.map(k => [k.label_key, k.item_id])));
       if (!map.columns) return;
       const { dayFirst, priceKnown, ...rest } = map.columns;
@@ -93,14 +93,14 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
       for (const q of reading.questions) delete next[q.role];
       if (dayFirst !== undefined && next.date === previous.date) setOrder(dayFirst ? 'dmy' : 'mdy');
       setCols(next); setRemembered(true); setPriceKnown(priceKnown === 1);
-    }, () => {}).finally(() => { if (live) setLoaded(true); });
-    return () => { live = false; };
-  }, [print, grid, reading, heading]);
+    };
+  }, back);
+  const loaded = !waiting;
   const use = settled ?? order;
   const priced = cols.price ?? cols.total;
   const unclear = useMemo(() => unclearPrice(grid, cols, mark, reading), [grid, cols, mark, reading]);
   const ask = !priceKnown && unclear !== null;
-  const ready = cols.date !== undefined && cols.product !== undefined && priced !== undefined && use !== null && !ask;
+  const ready = loaded && cols.date !== undefined && cols.product !== undefined && priced !== undefined && use !== null && !ask;
   const read = useMemo(() => (ready ? readSales(grid, cols, use!, mark, addUp) : null), [ready, grid, cols, use, mark, addUp]);
   const [showAll, setShowAll] = useState(false);
   const future = read ? read.orders.filter((o) => o.date > today()) : [];
@@ -192,6 +192,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
       throw e;
     }
   });
+  const colsRef = useRef<HTMLElement>(null);
+  if (waiting) return waiting;
   // What still has to be settled before anything can be read, in words.
   const columns = [cols.date === undefined && 'date', cols.product === undefined && 'product', priced === undefined && 'price'].filter((x) => x !== false);
   const questions = [use === null && 'the dates', ask && 'the price'].filter((x) => x !== false);
@@ -199,7 +201,6 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
     : questions.length ? `${questions.length > 1 ? 'Two questions' : 'One question'} about ${questions.join(' and ')}`
       : here === null && dated.length ? 'Checking for repeats' : !orders.length && repeats.length ? 'Nothing new in this file' : `${count(orders.length, 'order')}${unmatched ? `, ${count(unmatched, 'name')} without a recipe` : ''}`;
   const open = columns.length + questions.length > 0;
-  const colsRef = useRef<HTMLElement>(null);
   const showOpen = () => {
     if (columns.length) return toFirstError();
     const el = colsRef.current?.querySelector<HTMLElement>(use === null ? '[name="order"]' : '[data-testid="ask-price"] button');

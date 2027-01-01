@@ -44,14 +44,14 @@ export function PasteBox({ start = '', error, onText, label = 'Paste cells from 
     <form className="stack" onSubmit={(e) => { e.preventDefault(); go(text); }}>
       <div className="field">
         <label htmlFor={id}>{label}</label>
-        <textarea id={id} value={text} spellCheck={false} onChange={(e) => { setText(e.target.value); setProblem(''); }} aria-describedby={`${id}-h ${id}-e`} {...(problem ? { 'aria-invalid': true } : {})} style={{ fontFamily: 'var(--num)', fontSize: 16, whiteSpace: 'pre', overflowX: 'auto' }} />
+        <textarea disabled={busy} id={id} value={text} spellCheck={false} onChange={(e) => { setText(e.target.value); setProblem(''); }} aria-describedby={`${id}-h ${id}-e`} {...(problem ? { 'aria-invalid': true } : {})} style={{ fontFamily: 'var(--num)', fontSize: 16, whiteSpace: 'pre', overflowX: 'auto' }} />
         <div className="hint" id={`${id}-h`}>Select the cells in Excel, Numbers or Google Sheets, copy, and paste. Or choose a CSV or Excel file. The file is opened on your device, not uploaded.</div>
         <div className="err" id={`${id}-e`} role="alert">{problem}</div>
       </div>
       <div className="row">
-        <button type="submit" className="btn yellow">{action}</button>
+        <button type="submit" disabled={busy} className="btn yellow">{action}</button>
         <button type="button" className="btn plain" disabled={busy} onClick={() => file.current?.click()}>{busy ? 'Opening' : 'Choose a file'}</button>
-        <input ref={file} type="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xls,text/csv,text/plain" hidden aria-label="CSV or Excel file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void choose(f); }} />
+        <input ref={file} disabled={busy} type="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xls,text/csv,text/plain" hidden aria-label="CSV or Excel file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void choose(f); }} />
         {secondary}
       </div>
       {tabs && (
