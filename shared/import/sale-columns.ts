@@ -1,7 +1,8 @@
 import type { Grid } from './grid.ts';
 import type { SaleColumns, SaleRole } from './sales.ts';
 
-const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}]/gu, '');
+const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}]/gu, '')
+  .replace(/(?:usd|gbp|cad|eur|aud|nzd)$/, '').replace(/amt$/, 'amount');
 const status = /status(?:code|text|description)?$|(?:order|sale|payment|financial|transaction|fulfil+ment|refund|invoice|purchase)state$|(?:cancell?ed|cancellation|voided|void)(?:at|date|flag|reason|on)?$/;
 const aboutSomeone = /(?:purchased|bought|placed|ordered|paid|requested|created)by|sendto|sentto|mailto|attention|attn|shopper|payer|accountholder|consignee|addressee|contact|member|employee|cashier/;
 const person = /(?<!in)person|buyer|customer|client|purchaser|recipient|contact|staff|employee|user|vendor|seller|company|soldto|billing|billto|ship(?:ping)?to(?!tal)|deliver(?:y)?to(?!tal)|addr|street|city|town|county|zip|postcode|postal|province|country|phone|mobile|email|telephone|^tel|fax|card|giftmessage|note|token/;

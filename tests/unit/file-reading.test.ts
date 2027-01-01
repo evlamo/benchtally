@@ -17,6 +17,13 @@ test('postage is not a selling fee, even when it says fee', () => {
   }
 });
 
+test('money headings keep their meaning with units or an abbreviated amount', () => {
+  const grid = [['Fee Amt', 'Discount_amt (USD)', 'Shipping Amt', 'Refunded Amt', 'Line Amt', 'Fee (USD)'], ['1','2','3','4','5','6']];
+  const reading = sales.resolveColumns(grid);
+  expect(reading.cols).toEqual({ discount: 1, postage: 2, refund: 3, total: 4 });
+  expect(reading.questions).toEqual([{role: 'fee', columns: [0, 5], row: 1}]);
+});
+
 test('every status counts, including when another is selected', () => {
   for (const h of ['order_state', 'Order.Status2', 'Transaction status', 'Fulfillment Status']) {
     expect(read(['Payment Status', h], ['paid', 'canceled']).canceled).toEqual(['A1']);
