@@ -105,6 +105,11 @@ export function money(value: number, currency: Currency = 'USD', opts: { fine?: 
   return `${value < 0 && !zero ? '-' : ''}${CURRENCIES[currency]}${text}`;
 }
 
+/** Money with the decimals it has, two at least, so that a step can be done again with a calculator. */
+export function full(value: number, currency: Currency = 'USD', most = 4): string {
+  return `${value < 0 ? '-' : ''}${CURRENCIES[currency]}${fixed(Math.abs(value), most).replace(/(\.\d\d\d*?)0+$/, '$1')}`;
+}
+
 /** A plain number with no trailing zeros, for amounts and form fields. */
 export function plain(value: number, maxDecimals = 6): string {
   const s = fixed(value, maxDecimals).replace(/,/g, '');

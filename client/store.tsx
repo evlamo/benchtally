@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { SAMPLE } from '../backend/tab.ts';
-import { cents, M, money, mulDiv, plain, type Currency } from '../shared/money.ts';
+import { cents, full, M, money, mulDiv, plain, type Currency } from '../shared/money.ts';
 import { belowZero } from '../shared/engine.ts';
 import { costRecipe, NO_FEES, payFor, type Costing, type FeeRule, type Pay } from '../shared/recipe.ts';
 import { amountText, perOne, toBase, unitName } from '../shared/units.ts';
@@ -179,17 +179,20 @@ export const pct = (n: number): string => `${plain(n * 100, 2)}%`;
 // The steps behind each main figure
 
 export function batchSteps(v: View, byId: Map<number, Item>, $: Shop['$']): Step[] {
-  const { recipe, costing } = v; const batch = costing.complete ? $(costing.batch) : 'Part missing';
+  const { recipe, costing } = v; const batch = costing.complete ? $(costing.batch) : 'Part missing'; const $$ = (n: number) => full(n, v.tape.currency);
   return [
     ...costing.lines.map((l): Step => {
       const item = byId.get(l.line.itemId);
       if (l.problem || !item?.price) return { label: item?.name ?? 'Material', work: 'Not worked out yet', value: '?' };
-      return { label: item.name, work: `${amountText(l.qty, item.unit, 4)}${recipe.waste && item.dim !== 'count' ? ' with waste' : ''} x ${$(item.price.cost)} / ${amountText(item.price.qty, item.unit, 4)}`, value: $(l.cost, true) };
+      return { label: item.name, work: `${amountText(l.qty, item.unit, 4)}${recipe.waste && item.dim !== 'count' ? ' with waste' : ''} x ${$$(item.price.cost)} / ${amountText(item.price.qty, item.unit, 4)}`, value: $$(l.cost) };
     }),
     { label: 'One batch', value: batch, strong: true, ...(costing.complete ? {} : { work: `${$(costing.batch)} so far` }) },
-    { label: 'Materials for each', value: eachText(v, $), strong: true, ...(costing.complete ? { work: `${batch} / ${recipe.makes} made` } : {}) },
+    { label: 'Materials for each', value: eachText(v, $), strong: true, ...(costing.complete ? { work: `${$$(costing.batch)} / ${recipe.makes} made` } : {}) },
   ];
 }
+
+/** What is kept before the cost of one is rounded, as the pay an hour is worked out from that. */
+export const payWork = (p: Pay, currency: Currency): string => `${full(p.kept + cents(p.materials) - p.materials, currency, 6)} x 60 / ${plain(p.minutesEach!)} minutes`;
 
 export function paySteps(v: View, $: Shop['$'], hourly: number): Step[] {
   const { recipe, pay, fee } = v;
@@ -197,13 +200,13 @@ export function paySteps(v: View, $: Shop['$'], hourly: number): Step[] {
   return [
     { label: 'Selling price', value: $(recipe.price) },
     { label: 'Less materials', value: $(-pay.materials) },
-    { label: 'Less selling fees', work: `${pct(fee.pct)} of ${$(recipe.price)} + ${$(fee.perOrder)} an order + ${$(fee.perItem)} an item`, value: $(-pay.fees) },
+    { label: 'Less selling fees', work: `${plain(fee.pct * 100, 4)}% of ${$(recipe.price)} + ${$(fee.perOrder)} an order + ${$(fee.perItem)} an item`, value: $(-pay.fees) },
     { label: 'Less postage you pay', value: $(-pay.postage) },
     { label: `${keptWord(pay.kept)}, before your time`, value: $(Math.abs(pay.kept)), strong: true },
     ...(pay.minutesEach !== null && pay.perHour !== null ? [
-      { label: 'Minutes for each one', work: `${plain(recipe.minutes!, 2)} minutes / ${recipe.makes} made`, value: plain(pay.minutesEach, 2) },
-      { label: 'Pay per hour', work: `${$(pay.kept)} x 60 / ${plain(pay.minutesEach, 2)} minutes`, value: $(pay.perHour), strong: true },
-      { label: 'Your time on the tape', work: `${plain(pay.minutesEach, 2)} minutes at ${$(hourly)} an hour`, value: $(pay.time!) },
+      { label: 'Minutes for each one', work: `${plain(recipe.minutes!, 2)} minutes / ${recipe.makes} made`, value: plain(pay.minutesEach) },
+      { label: 'Pay per hour', work: payWork(pay, v.tape.currency), value: $(pay.perHour), strong: true },
+      { label: 'Your time on the tape', work: `${plain(pay.minutesEach)} minutes at ${$(hourly)} an hour`, value: $(pay.time!) },
       { label: `${keptWord(pay.keptAfterTime ?? 0)}, after your time`, value: $(Math.abs(pay.keptAfterTime ?? 0)) },
     ] : []),
   ];

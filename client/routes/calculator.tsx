@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { M, money, mulDiv, plain } from '../../shared/money.ts';
+import { full, M, money, mulDiv, plain } from '../../shared/money.ts';
 import { nameKey } from '../../shared/import/names.ts';
 import { costRecipe, listed, payFor, type MaterialLike } from '../../shared/recipe.ts';
 import { isUnit, toBase, unit, unitName } from '../../shared/units.ts';
 import { api, today } from '../api.ts';
 import { Pub } from '../parts/pub.tsx';
 import { Tape } from '../parts/tape.tsx';
-import { Cross, inField, MathButton, MoneyField, NumField, Said, SaveError, TextField, UnitSelect, useSave, useToast, type Step } from '../parts/ui.tsx';
-import { keptWord, useStore } from '../store.tsx';
+import { Cross, inField, MathButton, MoneyField, NumField, ROUNDED, Said, SaveError, TextField, UnitSelect, useSave, useToast, type Step } from '../parts/ui.tsx';
+import { keptWord, payWork, useStore } from '../store.tsx';
 import { NotFound } from './public.tsx';
 
 interface Line { name: string; amount: string; unit: string; cost: string; size: string; per: string }
@@ -132,10 +132,10 @@ function Sheet({ craft }: { craft: string }) {
   const part = out.costing.lines.some((l) => l.problem) || c.lines.some((l) => l.name.trim() && !inField(l.amount));
   const batch = part ? 'Part missing' : money(out.costing.batch); const each = part ? 'Not finished' : badMakes ? '?' : money(out.costing.each, 'USD', { fine: true });
   const steps: Step[] = [
-    ...out.costing.lines.map((l) => { const m = c.lines[l.line.itemId]!; return { label: m.name || 'Material', work: `${m.amount} ${unitName(m.unit)} x $${m.cost || 0} / ${m.size || 0} ${unitName(m.per)}`, value: l.problem ? '?' : money(l.cost, 'USD', { fine: true }) }; }),
-    { label: 'One batch', value: batch, strong: true }, { label: 'Materials for each', work: `${batch} / ${out.recipe.makes || '?'}`, value: each, strong: true },
-    ...(out.pay ? [{ label: 'Selling fees', work: `${c.pct || 0}% of ${money(out.recipe.price!)} + $${c.order || 0} + $${c.item || 0}`, value: money(out.pay.fees) }, { label: `${keptWord(out.pay.kept)}, before your time`, value: money(Math.abs(out.pay.kept)), strong: true }] : []),
-    ...(out.pay?.perHour != null ? [{ label: 'Pay per hour', work: `${money(out.pay.kept)} x 60 / ${plain(out.pay.minutesEach!, 2)} minutes each`, value: money(out.pay.perHour), strong: true }] : []),
+    ...out.costing.lines.map((l) => { const m = c.lines[l.line.itemId]!; return { label: m.name || 'Material', work: `${m.amount} ${unitName(m.unit)} x $${m.cost || 0} / ${m.size || 0} ${unitName(m.per)}`, value: l.problem ? '?' : full(l.cost) }; }),
+    { label: 'One batch', value: batch, strong: true }, { label: 'Materials for each', work: `${part ? batch : full(out.costing.batch)} / ${out.recipe.makes || '?'}`, value: each, strong: true },
+    ...(out.pay ? [{ label: 'Selling fees', work: `${c.pct || 0}% of ${money(out.recipe.price!)} + $${c.order || 0} + $${c.item || 0}`, value: money(out.pay.fees) }, { label: `${keptWord(out.pay.kept)}, before your time`, work: `${[out.recipe.price!, out.pay.materials, out.pay.fees].map((n) => money(n)).join(' - ')}${out.pay.postage ? ` - ${money(out.pay.postage)} postage` : ''}`, value: money(Math.abs(out.pay.kept)), strong: true }] : []),
+    ...(out.pay?.perHour != null ? [{ label: 'Pay per hour', work: `${payWork(out.pay, 'USD')} each`, value: money(out.pay.perHour), strong: true }] : []),
   ];
   const fees = [out.fee.pct && `${plain(out.fee.pct * 100, 4)}% of the price`, out.fee.perOrder && `${money(out.fee.perOrder)} an order`, out.fee.perItem && `${money(out.fee.perItem)} an item`].filter((x) => typeof x === 'string');
   const share = async () => {
@@ -186,7 +186,7 @@ function Sheet({ craft }: { craft: string }) {
           <details className="sheet" ref={rates}><summary className="strong" style={{ cursor: 'pointer', minHeight: 44, padding: '8px 0' }}>Fees, postage and your hourly rate</summary><div className="fields" style={{ marginTop: 16 }}><NumField label="Percent of the price" after="%" value={c.pct} onChange={(v) => set({ pct: v })} hint="What the place you sell takes" /><MoneyField currency="USD" label="For each order" value={c.order} onChange={(v) => set({ order: v })} /><MoneyField currency="USD" label="For each item" value={c.item} onChange={(v) => set({ item: v })} /><MoneyField currency="USD" label="Postage you pay" value={c.postage} onChange={(v) => set({ postage: v })} /><MoneyField currency="USD" label="Your time, per hour" value={c.hourly} onChange={(v) => set({ hourly: v })} /></div></details>
         </div>
         <div className="stack sticky">
-          <section className="sheet stack" aria-labelledby="res"><div className="between"><h2 id="res" className="wrap-any">{c.name || 'My product'}</h2><MathButton title="How this was worked out" steps={steps} text="Show the math" /></div>
+          <section className="sheet stack" aria-labelledby="res"><div className="between"><h2 id="res" className="wrap-any">{c.name || 'My product'}</h2><MathButton title="How this was worked out" steps={steps} note={ROUNDED} text="Show the math" /></div>
             <dl className="stats"><div><dt>One batch</dt><dd data-testid="calc-batch">{batch}</dd></div><div><dt>Materials for each</dt><dd data-testid="calc-each">{each}</dd></div><div><dt>Pay per hour</dt><dd className={out.pay?.perHour != null && out.pay.perHour < 0 ? 'loss' : ''} data-testid="calc-hour">{part ? 'Not finished' : out.pay?.perHour != null && !badMakes ? money(out.pay.perHour) : 'Add your time'}</dd></div></dl>
             {part && <p className="note small">{out.costing.batch > 0 ? `${money(out.costing.batch)} for one batch so far. ` : ''}A material still needs an amount, a pack price or a pack size.</p>}
             {!badMakes && <Tape data={{ price: out.recipe.price, materials: out.costing.each, part, fees: (out.sums?.fees ?? 0) + out.recipe.postage, time: out.sums?.time ?? null, hourly: out.hourly, currency: 'USD' }} />}

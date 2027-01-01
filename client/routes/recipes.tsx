@@ -9,7 +9,7 @@ import { blankLine, changedIn, dropDraft, findDraft, formOf, keepDraft, openDraf
 import { Page } from '../parts/shell.tsx';
 import { useRecord } from '../parts/record.tsx';
 import { BarKey, isLoss, MiniTape, Tape } from '../parts/tape.tsx';
-import { Cross, count, Cancel, Dialog, Empty, inField, MathButton, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
+import { Cross, count, Cancel, Dialog, Empty, inField, MathButton, MoneyField, NumField, readNumber, ROUNDED, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { batchSteps, below, eachText, feeRule, keptWord, paySteps, perHourText, rateText, useShop, type View, viewRecipe } from '../store.tsx';
 
 export function Recipes() {
@@ -104,7 +104,7 @@ function Detail({ recipe }: { recipe: Recipe }) {
             <Figures v={v} hourly={hourly} />
           </section>
           <section className="sheet stack" aria-labelledby="lines-h">
-            <div className="between"><h2 id="lines-h">What goes in a batch of {recipe.makes}</h2><MathButton title={`What a batch of ${recipe.name} costs`} steps={batchSteps(v, s.byId, s.$)} intro="What the materials for the next batch cost, using the latest price you paid. What past sales cost uses the average price at the time." /></div>
+            <div className="between"><h2 id="lines-h">What goes in a batch of {recipe.makes}</h2><MathButton title={`What a batch of ${recipe.name} costs`} steps={batchSteps(v, s.byId, s.$)} note={ROUNDED} intro="What the materials for the next batch cost, using the latest price you paid. What past sales cost uses the average price at the time." /></div>
             {recipe.lines.length === 0 ? <p>Nothing in it yet. <button type="button" className="link" onClick={() => setEdit(true)}>Add materials</button></p> : (
               <div className="scroll" tabIndex={0} role="region" aria-label="What goes in a batch"><table data-testid="recipe-lines"><thead><tr><th>Material</th><th className="right">Amount</th><th className="right">Cost</th></tr></thead><tbody>
                 {v.costing.lines.map((l, i) => {
@@ -142,7 +142,7 @@ function Figures({ v, hourly }: { v: View; hourly: number }) {
         <div><dt>Pay per hour</dt><dd className={v.pay.perHour !== null && v.pay.perHour < 0 ? 'loss' : ''} data-testid="pay-hour">{v.pay.perHour === null ? 'Add your time' : s.$(v.pay.perHour)}</dd></div>
         <div><dt>{keptWord(v.pay.kept)}, before your time</dt><dd className={v.pay.kept < 0 ? 'loss' : ''}>{s.$(Math.abs(v.pay.kept))}</dd></div>
       </dl>
-      <MathButton title={`What one ${v.recipe.name} pays`} steps={paySteps(v, s.$, hourly)} />
+      <MathButton title={`What one ${v.recipe.name} pays`} steps={paySteps(v, s.$, hourly)} note={ROUNDED} />
     </div>
   );
 }

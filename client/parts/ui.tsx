@@ -177,8 +177,9 @@ export function Dialog({ title, onClose, children, foot, wide, loose }: { title:
 }
 
 export interface Step { label: string; work?: string; value?: string; strong?: boolean }
+export const ROUNDED = 'The steps are shown rounded. The results are worked out from the full numbers.';
 /** "Show the math": the inputs and steps behind one number. */
-export function MathButton({ title, steps, intro, text = 'Show the math' }: { title: string; steps: Step[]; intro?: string; text?: string }) {
+export function MathButton({ title, steps, intro, note, text = 'Show the math' }: { title: string; steps: Step[]; intro?: string; note?: string; text?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -190,6 +191,7 @@ export function MathButton({ title, steps, intro, text = 'Show the math' }: { ti
             {steps.map((s, i) => (
               <tr key={i}><th scope="row" className={s.strong ? 'strong' : ''}>{s.label}{s.work && <div className="small quiet num wrap-any">{s.work}</div>}</th><td className={`right num nowrap${s.strong ? ' strong' : ''}`}>{s.value}</td></tr>))}
           </tbody></table>
+          {note && <p className="small quiet">{note}</p>}
         </Dialog>)}
     </>
   );
