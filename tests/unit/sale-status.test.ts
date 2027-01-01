@@ -58,3 +58,25 @@ test('a repeated price chosen from an amount counts all units or one order', () 
     expect(readSales(grid,cols,'mdy','.',[],true).orders[0]?.lines.reduce((a,l)=>a+l.qty*l.price,0)).toBe(18e6);
   }
 });
+
+test('yes or a date in a payment, shipping or order status is asked about, never read as canceled', () => {
+  for (const h of ['Paid status','Payment status','Shipping status','Fulfillment status','Order status','Status','Sale state']) for (const value of ['Yes','Y','TRUE','2026-03-07','3/14/2026']) {
+    const grid = sample(h, value); const cols = resolveColumns(grid).cols;
+    const read = (answers?: Map<string, boolean>) => readSales(grid, cols, 'mdy', '.', [], false, answers);
+    const out = read(); expect(out.canceled, `${h} ${value}`).toEqual([]); expect(out.orders.map(o => o.order)).toEqual(['A']); expect(out.unknown, `${h} ${value}`).toHaveLength(1);
+    const key = out.unknown[0]!.key;
+    expect(read(new Map([[key,false]])).orders).toHaveLength(2);
+    expect(read(new Map([[key,true]])).canceled).toEqual(['B']);
+  }
+});
+test('different dates in one status column are one question', () => {
+  const grid = [['Date','Order ID','Product','Price','Shipping status'], ...[1,2,3].map(n => [`2026-02-0${n}`, `A${n}`, 'Pot', '10', `2026-03-0${n}`])];
+  const cols = resolveColumns(grid).cols; const out = readSales(grid, cols, 'mdy', '.');
+  expect(out.unknown).toHaveLength(1); expect(out.unknown[0]!.date).toBe(true);
+  expect(readSales(grid, cols, 'mdy', '.', [], false, new Map([[out.unknown[0]!.key,false]])).orders).toHaveLength(3);
+});
+test('yes under a refund status is a refund without an amount, not a cancellation', () => {
+  const grid = sample('Refund status','Yes'); const out = readSales(grid, resolveColumns(grid).cols, 'mdy', '.');
+  expect(out.canceled).toEqual([]); expect(out.unknown).toEqual([]); expect(out.orders.map(o => o.order)).toEqual(['A']);
+  expect(out.problems[0]?.reason).toMatch(/refund/i);
+});

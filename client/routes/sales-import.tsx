@@ -283,7 +283,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
           </SelectField>))}</div>
         {checked.size > 0 && <p className="small quiet wrap-any">Columns checked for cancellations, voids and refunds: {[...checked].map(title).join(', ')}. We check all recognized status columns, even if you pick another.</p>}
         {read?.unknown.map(q => <div key={q.key} className="note stack-s wrap-any" data-testid="status-question" data-open={!decisions.has(q.key)}>
-          <p>In column {q.column + 1}, {title(q.column)}, does {q.code ? `"${q.code}"` : 'the entry'} on row {q.row + 1} mean the order was canceled or voided? This answer applies to every matching entry in that column.</p>
+          <p>In column {q.column + 1}, {title(q.column)}, does {q.code ? `"${q.code}"` : q.date ? 'the date' : 'the entry'} on row {q.row + 1} mean the order was canceled or voided? This answer applies to every {q.date ? 'date' : 'matching entry'} in that column.</p>
           <div className="row">{[true, false].map(skip => <button key={String(skip)} type="button" aria-pressed={decisions.get(q.key) === skip} className={decisions.get(q.key) === skip ? 'btn' : 'btn plain'} onClick={() => {
             setDecisions(new Map(decisions).set(q.key, skip)); setScope(null);
           }}>{skip ? 'Yes, leave it out' : 'No, keep it'}</button>)}</div>

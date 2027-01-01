@@ -13,6 +13,17 @@ async function finish(page: Page) {
   await expect(page.getByRole('heading', { name: /sales? added/ }).first()).toBeVisible();
   return (await call(page, 'GET', '/sales')).body.sales;
 }
+for (const [value, asks] of [['Yes', 'does "Yes" on row 2'], ['2026-03-07', 'does the date on row 2']] as const) {
+  test(`Payment status ${value} is asked about and a paid sale stays`, async ({ page }) => {
+    await guest(page);
+    await read(page, `Date,Order ID,Item,Price,Payment status\n2026-03-05,1,Fig,10,${value}\n2026-03-06,2,Pot,20,No`);
+    const q = page.getByTestId('status-question'); await expect(q).toHaveCount(1); await expect(q).toContainText(asks);
+    await expect(save(page)).toBeDisabled();
+    await q.getByRole('button', { name: 'No, keep it' }).click();
+    await expect(page.getByTestId('canceled')).toContainText('0 sales left out');
+    await expect(save(page)).toBeEnabled();
+  });
+}
 for (const manual of [false, true]) for (const value of ['Yes', 'Y', 'x', '2026-03-07']) {
   test(`${manual ? 'pick a flag' : 'read Cancelled Y/N'}: ${value} leaves only the $10 sale`, async ({ page }) => {
     await guest(page);

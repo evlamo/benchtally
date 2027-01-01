@@ -134,7 +134,7 @@ export interface SalesRead {
   minus: Partial<Record<OrderAmount, Counted>>;
   orders: SaleOrder[];
   canceled: string[];
-  unknown: { key: string; column: number; row: number; code: string }[];
+  unknown: { key: string; column: number; row: number; code: string; date: boolean }[];
   rows: Map<string, number[]>;
   problems: { row: number; reason: string }[];
 }
@@ -201,17 +201,21 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
         const value = grid[r]![i]?.trim();
         if (!value || /^(?:no|false|n|not[ _-]?(?:cancell?ed|refunded|void(?:ed)?))$/i.test(value)) continue;
         if (/refund/i.test(value)) refunded = true;
-        const clear = /^(?:cancell?ed|cancel|void(?:ed)?|yes|y|true)$/i.test(value)
-          || readDate(value, 'mdy') || readDate(value, 'dmy')
+        // "Yes" or a date means canceled under a cancel heading or one picked by hand. Under "Payment status" it may mean paid.
+        const dated = Boolean(readDate(value, 'mdy') || readDate(value, 'dmy'));
+        const tick = dated || /^(?:yes|y|true)$/i.test(value);
+        const own = reading.flags.has(i) || !reading.statuses.includes(i);
+        if (tick && !own && /refund/i.test(grid[0]![i]!)) { refunded = true; continue; }
+        const clear = /^(?:cancell?ed|cancel|void(?:ed)?)$/i.test(value) || (tick && own)
           || (reading.flags.has(i) && /reason/i.test(grid[0]![i]!) && /^[a-z]+(?: [a-z]+)+$/i.test(value) && !/cancel|void|refund/i.test(value));
         if (!clear) {
           if (!reading.flags.has(i) && ordinaryStatus.test(value)) continue;
           // The key identifies a value within this column without exposing free text.
-          const entry = `${i}:${value}`;
+          const entry = `${i}:${dated ? 'date' : value}`;
           const key = codes.get(entry) ?? `${i}:${r}`;
           codes.set(entry, key);
-          const code = !reading.hidden.has(i) && /^[a-z0-9?]{1,3}$/i.test(value) ? value : '';
-          uncertain.push({ key, column: i, row: r, code });
+          const code = !reading.hidden.has(i) && /^(?:[a-z0-9?]{1,3}|true)$/i.test(value) ? value : '';
+          uncertain.push({ key, column: i, row: r, code, date: dated });
           if (!decisions.get(key)) continue;
         }
         if (back) reasons.push(`Row ${r + 1}: cancellation only on a row taking something back. It may be partial`);
