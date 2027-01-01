@@ -10,8 +10,9 @@ Compared with the published 1.0.0 (0c9a524). Back up before switching. Existing 
 
 - A bad line now leaves out its whole order. Previously a refund row could leave a partial sale, a negative charge could become positive and an oversized refund could be cut down. Review **Left out** and enter missing sales by hand. A file that writes every discount with a minus, as Square does, is read as before, and the page now says so.
 - Summary rows no longer double charges. **Show all** expands the first six orders. Shopify order names need a digit. Full Shopify refunds can exclude tax when Total and Taxes confirm the amounts.
-- The preview names hidden columns, asks about competing readings and checks every recognized status. Postage is not picked as a selling fee.
-- Check possible repeats by number or item details. You can leave out matches and add the rest. Saving checks again, including changes from another tab.
+- Recipe and sales imports wait for saved choices before you can edit. A late year-end report no longer hides the totals you are typing for another year.
+- The sales preview names unused columns, asks about competing readings and checks every recognized status. Postage is not picked as a selling fee. Percentage discounts are not money amounts.
+- Compare the two sums when a total could be for each line or the whole order. Check possible repeats against the saved items and amounts before skipping sales. Saving checks again, including changes from another tab.
 - Earlier orders whose costs change show the old and new cost and earnings. Year totals are separate.
 - Sales keep unit prices below a cent. Pay per hour uses the full batch time. Bench shows the unit and the steps show the calculation.
 - Two shops can use the same order number if you name both places. Check each shop's file separately.

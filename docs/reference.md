@@ -103,7 +103,11 @@ Remove buyer details first. The page names hidden columns. It skips recognized p
 
 Use one shop per file. Outside fixed layouts, pick between competing columns if their values differ. Check repeated codes before treating rows as separate orders. A column of answers like **sent** and **paid** is not an order number. All recognized status columns count. Shipping is not picked as a selling fee.
 
-Exact repeats are skipped. Check possible matches by order number (including other recognized numbers), or by date, item, quantity and price. A partial file can match just one line. Add only the other orders if those items are already recorded. Use **These are different sales** only for new sales. A failed check needs **Try again**.
+Check **Not counted** for unused amounts. Replace percentages with money and rename the column, for example **Discount %** of 10 on a $40 sale becomes **Discount** of 4. A note alone does not stop Save.
+
+**Order Total** does not fill the price picker. If a plain **Total** repeats on every line of an order, compare the two sums. **Whole order** counts that total once and shares it across the items. These are estimates of each item's price. Use actual item prices if you have them. Check postage and discounts separately so you do not count them twice.
+
+Exact repeats are skipped. Check possible matches by number or by date, item, quantity and price. Even one line can match. Compare the saved sale with the file, including refunds. Skip only sales already recorded. If the save was not confirmed, check **Sales** before trying again.
 
 Version 1.0 did not keep alternate numbers. Changing both the number and line details can hide a repeat. Unrecognized headings, edited sales and identical purchases can fool the check. Compare with **Sales**. Undo removes a whole import, including orders missing from this file.
 
@@ -111,7 +115,7 @@ Version 1.0 did not keep alternate numbers. Changing both the number and line de
 - A file can write every discount with a minus, as Square does. If no sale in the file has one without, each is read as money off and the page says so. Selling fees work the same way when every sale has one. With mixed signs, the orders with a minus are left out.
 - Other negative or unreadable amounts, conflicting dates or totals, and discounts or refunds above the available amount are not saved. Leave out plus signs and spaces between digits. Use up to six decimals for prices and whole cents for charges, discounts and refunds.
 - Canceled and voided orders are left out. Check reversals and refunds without amounts under **Left out**.
-- No item and no price means a summary, even with a quantity. It supplies missing charges or confirms them, never adds them twice. Equal amounts on every item line count once unless you tick the box to add them. Otherwise item charges add up.
+- No item and no price means a summary, even with a quantity. It supplies missing charges or confirms them, never adds them twice. Equal charges, discounts and refunds on every item line count once unless you tick the box to add them. Otherwise item charges add up.
 - **Show all** expands the first six. **Left out** lists orders and rows. Check the counts on **Save**. Enter a missing sale by hand on **Sales**. For a sale already there use **Edit or refund**, with a positive refund.
 
 The last import can be undone on the import page until you make the next one. Undo also forgets the columns and matches that import taught.
