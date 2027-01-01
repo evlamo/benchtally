@@ -5,13 +5,16 @@ const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}]
   .replace(/(?:usd|gbp|cad|eur|aud|nzd)$/, '').replace(/amt$/, 'amount');
 // Keep number marks in the role key, but never let one break a privacy word.
 const roleKey = (s: string) => plain(s.normalize('NFKC').replace(/#/g, 'number').replace(/p\s*&\s*p/i, 'pnp')).replace(/^(?:txn|trans)(?=id|no|number|code|ref|date|fee|status|$)/, 'transaction');
-const status = /^cancel$|status(?:code|text|description)?$|(?:order|sale|payment|financial|transaction|fulfil+ment|refund|invoice|purchase)state$|(?:cancell?ed|cancellation|voided|void)(?:at|date|flag|reason|on)?$/;
+// A policy or a charge is not evidence that an order was canceled.
+const flag = (h: string) => /cancel|(?<!a)void/.test(h) && !/fees?|amount|policy|cost|price|charge|penalty|rate|percent|subtotal|total/.test(h);
+const status = /status(?:code|text|description)?$|(?:order|sale|payment|financial|transaction|fulfil+ment|refund|invoice|purchase)state$/;
 const aboutSomeone = /(?:purchased|bought|placed|ordered|paid|requested|created)by|sendto|sentto|mailto|giftfor|collectedby|instagram|guest|shippinglabel|attention|attn|shopper|payer|accountholder|consignee|addressee|contact|member|employee|cashier/;
 const person = /(?<!in)person|buyer|customer|client|purchaser|recipient|contact|staff|employee|user|vendor|seller|company|soldto|billing|billto|ship(?:ping)?to(?!tal)|deliver(?:y)?to(?!tal)|addr|street|city|town|county|zip|postcode|postal|province|country|phone|mobile|email|telephone|^tel|fax|card|giftmessage|note|token/;
 const sellingFee = /^(?:(?:credit|debit)?card(?:processing|transaction)?|cc|contactless|seller|vendor)fees?(?:amount|total)?$/;
 const named = /^(?:(?:line)?item|product|listing|order)name$/;
 export function isPrivate(heading: string): boolean {
   const h = plain(heading);
+  if (flag(h) && !/name|address|email|phone|card|contact|street|zip|postcode|note|message/.test(h)) return false;
   if (sellingFee.test(h) || /^(?:purchaseref(?:erence)?|(?:shipping|postage|delivery)paidbybuyer)$/.test(h)) return false;
   return person.test(h) || aboutSomeone.test(h) || (h.includes('name') && h !== 'name' && !named.test(h)) ||
     (h.includes('state') && !status.test(h)) || /^(?:ship(?:ping)?method|ip|ipaddress|first|last|surname|postcode)$/.test(h);
@@ -58,11 +61,12 @@ export function resolveColumns(grid: Grid) {
   const head = grid[0] ?? []; const h = head.map(roleKey); const rows = grid.slice(1);
   const { shopify, fixed } = layout(h);
   const candidates = new Map<SaleRole, number[]>(); const hidden = new Set<number>(); const answers = new Set<number>();
-  const flags = new Set<number>();
+  const flags = new Set<number>(); const statusOnly = new Set<number>();
   const amounts = new Set<number>(); const rates = new Set<number>();
   const isMoney = (role: SaleRole) => ['price','total','postage','discount','refund','fee'].includes(role);
   const orderTotal = (i: number) => /^order(?:total|subtotal|amount)$/.test(h[i]!);
   const allowed = (i: number, role: SaleRole) => h[i] !== undefined && !hidden.has(i) && (h[i] !== 'name' || role === 'order')
+    && (role === 'canceled' || !statusOnly.has(i))
     && !(role === 'price' && orderTotal(i))
     && !(isMoney(role) && (rates.has(i) || order.test(h[i]!)));
   head.forEach((heading, i) => {
@@ -71,11 +75,22 @@ export function resolveColumns(grid: Grid) {
     const percent = /[%％٪﹪]|percent|pct/i;
     if (percent.test(heading) || values.some(v => /[%％٪﹪]/.test(v))) rates.add(i);
     if (values.some(v => /^[(+\-\s$£€]*\d[\d.,\s]*[)$£€]?$/.test(v))) amounts.add(i);
+    if (flag(word)) flags.add(i);
     if (isPrivate(heading) || (plain(heading) === 'name' && (!shopify || word !== 'name'))) { hidden.add(i); return; }
-    const role = word === 'name' ? 'order' : sellingFee.test(word) ? 'fee' : keys.find(k => roles[k].test(word));
-    if (role === 'canceled' && /cancel|void/.test(word)) flags.add(i);
+    const role = flag(word) ? 'canceled' : word === 'name' ? 'order' : sellingFee.test(word) ? 'fee' : keys.find(k => roles[k].test(word));
+    if (role === 'canceled') {
+      // A person may be named in a 'Canceled by' field. Never offer their text.
+      if (/(?:cancel(?:l?ed)?|void(?:ed)?)by$/.test(word) && !values.every(v => answer.test(v) || plainValue(v))) { hidden.add(i); return; }
+      statusOnly.add(i);
+    }
     if (role && isMoney(role) && rates.has(i)) { amounts.add(i); return; }
-    if (!role) { if (!values.length || !values.every(plainValue)) hidden.add(i); return; }
+    if (!role) {
+      if (!values.length || !values.every(plainValue)) {
+        if (values.length && values.every(v => plainValue(v) || answer.test(v) || /^[a-z?]$/.test(v))) statusOnly.add(i);
+        else hidden.add(i);
+      }
+      return;
+    }
     if (role === 'order' && word !== 'name' && values.length && values.every(v => answer.test(v))) { answers.add(i); return; }
     if (isMoney(role)) amounts.add(i);
     const list = candidates.get(role) ?? []; list.push(i); candidates.set(role, list);
@@ -106,12 +121,13 @@ export function resolveColumns(grid: Grid) {
   }
   const shipping = (i: number) => /ship|postage|delivery|freight/.test(h[i]!);
   const ambiguousAmount = (i: number) => fixed.total !== h[i] && !roles.price.test(h[i]!) && !/^(?:line|item)/.test(h[i]!);
-  const statuses = candidates.get('canceled') ?? [];
+  // Check a cancellation even if its text is too private for a picker.
+  const statuses = [...new Set([...(candidates.get('canceled') ?? []), ...flags])];
   const unused = (selected: SaleColumns) => {
     const used = new Set([...Object.values(selected), ...statuses]);
     return head.map((_, i) => i).filter(i => !used.has(i)).sort((a,b) => Number(amounts.has(b)) - Number(amounts.has(a)));
   };
-  return { cols, questions, amounts, hidden, answers, allowed, shopify, fixed, flags, shipping, orderTotal, unused, rates, ambiguousAmount,
+  return { cols, questions, amounts, hidden, answers, allowed, shopify, fixed, flags, statusOnly, shipping, orderTotal, unused, rates, ambiguousAmount,
     statuses, numbers: candidates.get('order') ?? [], joins: choices('order') };
 }
 export const guessColumns = (head: string[]) => resolveColumns([head]).cols;

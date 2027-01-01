@@ -13,7 +13,7 @@ export const SALE_ROLES: { role: SaleRole; name: string; needed: boolean; hint: 
   { role: 'discount', name: 'Discount', needed: false, hint: '' },
   { role: 'fee', name: 'Selling fee', needed: false, hint: 'If it is not in the file, the fees you pick below are used' },
   { role: 'refund', name: 'Refund', needed: false, hint: '' },
-  { role: 'canceled', name: 'Canceled or status', needed: false, hint: 'Canceled orders are skipped' },
+  { role: 'canceled', name: 'Canceled or status', needed: false, hint: 'Yes, Y, true or a date marks a cancellation' },
 ];
 export type SaleColumns = Partial<Record<SaleRole, number>>;
 
@@ -134,6 +134,7 @@ export interface SalesRead {
   minus: Partial<Record<OrderAmount, Counted>>;
   orders: SaleOrder[];
   canceled: string[];
+  unknown: { key: string; column: number; row: number; code: string }[];
   rows: Map<string, number[]>;
   problems: { row: number; reason: string }[];
 }
@@ -143,14 +144,18 @@ const kinds = Object.keys(ON_ORDER) as OrderAmount[];
 /** "-$2.00", "$-2.00" and "($2.00)" without the sign. Only one is taken off, so "--2" stays unreadable. */
 const unsigned = (text: string) => text.replace(/^\((.*)\)$|^([^\d-]*)-\s*/, '$1$2');
 
+const ordinaryStatus = /^(?:(?:part(?:ly|ially)?[ _-]?)?(?:paid|refunded|fulfilled|shipped)|unpaid|unfulfilled|pending|authorized|open|closed|complete|completed|processed|processing|active|sold|delivered|sent|scheduled|on[ _-]hold|success|succeeded|settled|new|restocked|in[ _-]progress)$/i;
+
 /** Group first. Only complete, consistent orders reach the preview. */
-export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mark: DecimalMark, addUp: OrderAmount[] = [], whole = false): SalesRead {
-  const out: SalesRead = { scope: new Map(), orders: [], canceled: [], problems: [], repeated: {}, added: {}, minus: {}, rows: new Map() };
+export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mark: DecimalMark, addUp: OrderAmount[] = [], whole = false, decisions = new Map<string, boolean>()): SalesRead {
+  const out: SalesRead = { scope: new Map(), orders: [], canceled: [], unknown: [], problems: [], repeated: {}, added: {}, minus: {}, rows: new Map() };
   const reading = resolveColumns(grid); const { shopify } = reading;
   const cols = safeColumns(grid, chosen, reading);
   const cell = (r: number, role: SaleRole) => grid[r]?.[cols[role] ?? -1]?.trim() ?? '';
   const statuses = new Set(reading.statuses);
   if (cols.canceled !== undefined) statuses.add(cols.canceled);
+  const codes = new Map<string, string>();
+  const asked = new Set<string>();
   const seen = new Map<string, number>();
   const shopifyName = shopify && /^name$/i.test(cell(0, 'order'));
   const data = grid.map((_, i) => i).filter(i => i && grid[i]!.some(Boolean));
@@ -161,7 +166,18 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
   const sold = data.filter(r => valid(r) && !/[-(]/.test(cell(r, priced) + cell(r, 'qty')));
   const signed = (['discount', 'fee'] as const).filter(k => sold.every(r => (/[1-9]/.test(cell(r, k)) ? /[-(]/.test(cell(r, k)) : k === 'discount' || cell(r, k) !== '')));
   const get = (r: number, role: SaleRole) => signed.some(k => k === role) || (/^(discount|fee)$/.test(role) && !/[1-9]/.test(cell(r, role))) ? unsigned(cell(r, role)) : cell(r, role);
-  for (const [id, rows] of Map.groupBy(data, r => get(r, 'order') || r)) {
+  // A status can be on a continuation with neither a date nor a number.
+  // Don't save the preceding order by itself or guess at extra items.
+  let previous: string | number = 0;
+  const groups = Map.groupBy(data, r => {
+    if (cols.order !== undefined && previous && !get(r, 'order') && !get(r, 'date')) {
+      if ([...statuses].some(i => grid[r]![i]?.trim())) return previous;
+      return r;
+    }
+    previous = get(r, 'order') || r;
+    return previous;
+  });
+  for (const [id, rows] of groups) {
     const number = typeof id === 'string' ? id : ''; const row = rows[0]!;
     if (!valid(row)) {
       out.problems.push({ row, reason: `Rows: ${rows.map(r => r + 1).join(', ')}. The order number in Name needs at least one digit` });
@@ -170,6 +186,7 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
     const name = number || `row ${row + 1}`;
     const reasons: string[] = []; const lines: SaleLine[] = [];
     const items: number[] = []; const summaries: number[] = [];
+    const uncertain: SalesRead['unknown'] = [];
     let date = ''; let canceled = false; let refunded = false;
     for (const r of rows) {
       const label = get(r, 'product'); const raw = get(r, priced);
@@ -177,13 +194,26 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
       const count = get(r, 'qty');
       const qty = summary || cols.qty === undefined ? M : /^[\d.,]+$/.test(count) && !/[.,]\d{6}\d*[1-9]/.test(count) ? parseNumber(count, mark) : null;
       const day = get(r, 'date');
+      if (r !== row && !get(r, 'order') && !day && !summary) reasons.push(`Row ${r + 1}: missing order number and date. Check which sale it belongs to`);
       const back = /[-(]/.test(raw) || (!summary && /[-(]/.test(count)) || kinds.some(k => /[-(]/.test(get(r, k)))
         || (summary && (money(get(r, 'refund'), mark) ?? 0) > 0);
       for (const i of statuses) {
         const value = grid[r]![i]?.trim();
-        if (!value || /^(no|false|0|n|not[ _-]?(cancell?ed|refunded|voided))$/i.test(value)) continue;
+        if (!value || /^(?:no|false|n|not[ _-]?(?:cancell?ed|refunded|void(?:ed)?))$/i.test(value)) continue;
         if (/refund/i.test(value)) refunded = true;
-        if (!/cancel|void/i.test(value) && !reading.flags.has(i)) continue;
+        const clear = /^(?:cancell?ed|cancel|void(?:ed)?|yes|y|true)$/i.test(value)
+          || readDate(value, 'mdy') || readDate(value, 'dmy')
+          || (reading.flags.has(i) && /reason/i.test(grid[0]![i]!) && /^[a-z]+(?: [a-z]+)+$/i.test(value) && !/cancel|void|refund/i.test(value));
+        if (!clear) {
+          if (!reading.flags.has(i) && ordinaryStatus.test(value)) continue;
+          // The key identifies a value within this column without exposing free text.
+          const entry = `${i}:${value}`;
+          const key = codes.get(entry) ?? `${i}:${r}`;
+          codes.set(entry, key);
+          const code = !reading.hidden.has(i) && /^[a-z0-9?]{1,3}$/i.test(value) ? value : '';
+          uncertain.push({ key, column: i, row: r, code });
+          if (!decisions.get(key)) continue;
+        }
         if (back) reasons.push(`Row ${r + 1}: cancellation only on a row taking something back. It may be partial`);
         else canceled = true;
       }
@@ -199,6 +229,11 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
       if (!qty || qty < M || qty % M || qty > 100_000 * M) reasons.push(`Row ${r + 1}: quantity ${get(r, 'qty') || '(blank)'} must be a whole number, 1 or more, up to 100,000`);
       else if (price !== null) lines.push(...(cols.price === undefined ? share(label, qty / M, price) : [{ label, qty: qty / M, price }]));
     }
+    // A known cancellation needs no interpretation of the other columns.
+    if (!canceled || uncertain.some(q => decisions.has(q.key))) {
+      for (const q of uncertain) if (!asked.has(q.key)) { asked.add(q.key); out.unknown.push(q); }
+      if (uncertain.some(q => !decisions.has(q.key))) continue;
+    }
     if (canceled) { out.canceled.push(name); out.rows.set(`c:${name}`, rows); continue; }
     if (!date) reasons.push('No date');
     if (!items.length) reasons.push('No item and price');
@@ -212,10 +247,10 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
     });
     // Compare the original rows, not the parts produced by cent rounding.
     let extra = 0;
-    if (!reasons.length && items.length > 1 && cols.total !== undefined && reading.ambiguousAmount(cols.total)) {
-      const total = money(get(items[0]!, 'total'), mark);
-      if (total && items.every(r => money(get(r, 'total'), mark) === total)) {
-        extra = total * (items.length - 1);
+    if (!reasons.length && items.length > 1 && cols[priced] !== undefined && reading.ambiguousAmount(cols[priced])) {
+      const total = money(get(items[0]!, priced), mark);
+      if (total && items.every(r => money(get(r, priced), mark) === total)) {
+        extra = lines.reduce((sum, line) => sum + line.qty * line.price, 0) - total;
         if (whole) {
           // No individual prices were supplied. Divide across units without losing a cent.
           const step = total % CENT === 0 ? CENT : 1;

@@ -111,8 +111,10 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const ask = !priceKnown && unclear !== null;
   const ready = loaded && cols.date !== undefined && cols.product !== undefined && priced !== undefined && use !== null && !ask;
   const [scope, setScope] = useState<'line' | 'order' | null>(null);
-  const perLine = useMemo(() => ready ? readSales(grid, cols, use!, mark, addUp) : null, [ready, grid, cols, use, mark, addUp]);
-  const read = useMemo(() => perLine && scope === 'order' ? readSales(grid, cols, use!, mark, addUp, true) : perLine, [perLine, grid, cols, use, mark, addUp, scope]);
+  const [decisions, setDecisions] = useState(new Map<string, boolean>());
+  const perLine = useMemo(() => ready ? readSales(grid, cols, use!, mark, addUp, false, decisions) : null, [ready, grid, cols, use, mark, addUp, decisions]);
+  const read = useMemo(() => perLine && scope === 'order' ? readSales(grid, cols, use!, mark, addUp, true, decisions) : perLine, [perLine, grid, cols, use, mark, addUp, scope, decisions]);
+  const askStatus = read?.unknown.some(q => !decisions.has(q.key));
   const [showAll, setShowAll] = useState(false);
   const future = read ? read.orders.filter((o) => o.date > today()) : [];
   const dated = useMemo(() => read ? withNumbers(grid, read, reading).filter(o => o.date <= today()) : [], [read, grid, reading]);
@@ -125,7 +127,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const [choice, setChoice] = useState<'skip' | 'different' | null>(null);
   useEffect(() => {
     let live = true; setChoice(null);
-    if (!dated.length || !loaded || askScope) return;
+    if (!dated.length || !loaded || askScope || askStatus) return;
     const fail = () => { if (live) setCheck({ request, result: null }); live = false; };
     const timer = window.setTimeout(fail, 15000);
     api.send<Review>('POST', '/imports/sales/check', request).then(result => {
@@ -133,7 +135,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
       if (live) setCheck({ request, result });
     }, fail).finally(() => clearTimeout(timer));
     return () => { live = false; clearTimeout(timer); };
-  }, [request, loaded, askScope]);
+  }, [request, loaded, askScope, askStatus]);
   // An answer belongs to one reading, including while a new check is starting.
   const result = check?.request === request ? check.result : undefined;
   const possible = result?.possible ?? [];
@@ -219,12 +221,13 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const questions = [use === null && 'the dates', ask && 'the price'].filter((x) => x !== false);
   const status = columns.length ? `Pick the ${columns.length > 1 ? `${columns.slice(0, -1).join(', ')} and ${columns.at(-1)} columns` : `${columns[0]} column`}`
     : questions.length ? `${questions.length > 1 ? 'Two questions' : 'One question'} about ${questions.join(' and ')}`
-      : here === null && dated.length ? 'Checking for repeats' : !orders.length && repeats.length ? 'Nothing new in this file' : `${count(orders.length, 'order')}${unmatched ? `, ${count(unmatched, 'name')} without a recipe` : ''}`;
+      : here === null && dated.length ? 'Checking for repeats' : !orders.length && repeats.length ? 'Nothing new in this file' : `${count(orders.length, 'sale')}, ${s.$(orders.reduce((sum, o) => sum + net(o), 0))}${orders.some(o => o.refund) ? ' after refunds' : ''}${unmatched ? `, ${count(unmatched, 'name')} without a recipe` : ''}`;
   const issue = pending.length ? ['Choose the columns', '[data-testid^="choose-"] button']
     : columns.length ? [status, 'missing']
     : use === null ? [status, '[name="order"]']
     : ask ? [status, '[data-testid="ask-price"] button']
     : askSplit ? ['Check the order numbers', '[data-testid="split"] input']
+    : askStatus ? ['Check for cancellations', '[data-testid="status-question"][data-open="true"] button']
     : askScope ? ['Check the repeated totals', '[data-testid="scope"] button']
     : askAgain ? ['Check for sales already here', '[data-testid="again"] button']
     : inLocked ? ['The year is locked', '#locked-year a']
@@ -241,7 +244,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const hidden = [...reading.hidden].map(title);
   const unused = reading.unused(cols);
   const lineSum = extra ? source.reduce((sum, o) => sum + net(o) + o.refund, 0) : 0;
-  const skippedRows = read ? read.canceled.reduce((n, k) => n + (read.rows.get('c:' + k)?.length ?? 0), 0) : 0;
+  const checked = new Set(reading.statuses);
+  if (cols.canceled !== undefined) checked.add(cols.canceled);
   const retryCheck = () => { save.setError(null); setEarly(null); tryAgain(n => n + 1); };
   const single = possible.length === 1;
   const skipped = possible.reduce((sum, x) => sum + net(byKey.get(x.key)!), 0);
@@ -261,9 +265,16 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
         <div className="fields">{SALE_ROLES.map((r) => (
           <SelectField key={r.role} label={`${r.name}${r.needed || r.role === 'price' || r.role === 'total' ? '' : ' (optional)'}`} hint={r.hint || undefined} value={cols[r.role] === undefined ? '' : String(cols[r.role])} error={r.needed && cols[r.role] === undefined ? `Pick the ${r.name.toLowerCase()} column.` : r.role === 'price' && priced === undefined ? 'Pick this one, or the total for the line.' : null} onChange={v => setCol(r.role, v)}>
             <option value="">{r.needed || pending.some(q => q.role === r.role) ? 'Pick a column' : cols[r.role] !== undefined || answered.includes(r.role) ? 'Use none' : 'None found'}</option>
-            {heading.map((h, i) => (!reading.allowed(i, r.role) || (r.role === 'order' && reading.answers.has(i)) ? null : <option key={i} value={i}>{title(i)}{grid[1]?.[i] && !/^name$/i.test(h.trim()) ? `: ${grid[1][i].slice(0, 24)}` : ''}</option>))}
+            {heading.map((h, i) => (!reading.allowed(i, r.role) || (r.role === 'order' && reading.answers.has(i)) ? null : <option key={i} value={i}>{title(i)}{grid[1]?.[i] && !reading.statusOnly.has(i) && !/^name$/i.test(h.trim()) ? `: ${grid[1][i].slice(0, 24)}` : ''}</option>))}
           </SelectField>))}</div>
-        {reading.statuses.length > 0 && <p className="small quiet wrap-any">Always checked for cancellations, voids and refunds: {reading.statuses.map(title).join(', ')}.</p>}
+        {checked.size > 0 && <p className="small quiet wrap-any">Checked for cancellations, voids and refunds: {[...checked].map(title).join(', ')}. Recognized status columns always count.</p>}
+        {read?.unknown.map(q => <div key={q.key} className="note stack-s wrap-any" data-testid="status-question" data-open={!decisions.has(q.key)}>
+          <p>In column {q.column + 1}, {title(q.column)}, does {q.code ? `"${q.code}"` : 'the entry'} on row {q.row + 1} mean the order was canceled or voided? This answer applies to every matching entry in that column.</p>
+          <div className="row">{[true, false].map(skip => <button key={String(skip)} type="button" aria-pressed={decisions.get(q.key) === skip} className={decisions.get(q.key) === skip ? 'btn' : 'btn plain'} onClick={() => {
+            setDecisions(new Map(decisions).set(q.key, skip)); setScope(null);
+          }}>{skip ? 'Yes, leave it out' : 'No, keep it'}</button>)}</div>
+        </div>)}
+        {read && checked.size > 0 && !askStatus && <p data-testid="canceled" className="note wrap-any">{count(read.canceled.length, 'sale')} left out as canceled or voided{read.canceled.length ? `: ${read.canceled.join(', ')}` : ''}.</p>}
         {unused.length > 0 && <p className="note wrap-any" data-testid="unused">Not counted: {unused.map(title).join(', ')}. If one changes what the buyer paid or what it cost you, check the columns above.{unused.some(i => reading.rates.has(i)) && ' Replace percentages with money amounts and change the heading before reading again.'}</p>}
         {hidden.length > 0 && <p className="small quiet wrap-any" data-testid="hidden">Left out for privacy or unclear contents: {hidden.join(', ')}. If one holds sale details, give it a clear heading and read again.</p>}
         {risk && <div data-testid="split" className="note bad stack-s">
@@ -288,8 +299,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
           </div>
         </div>}
         {settled === null && <fieldset><legend className="label">Is {grid.slice(1).map((r) => r[cols.date!] ?? '').find((t) => dateOrder([t]) === null)} month first or day first?</legend><div className="row"><label className="check"><input type="radio" name="order" checked={order === 'mdy'} onChange={() => setOrder('mdy')} />Month first</label><label className="check"><input type="radio" name="order" checked={order === 'dmy'} onChange={() => setOrder('dmy')} />Day first</label></div></fieldset>}
-        {extra > 0 && <div className="note stack-s wrap-any" data-testid="scope">
-          <p>Where "{title(cols.total!)}" repeats on every line of an order, is it for each line or the whole order? Compare the file totals before refunds and repeats. A whole order total is shared equally across items, with any spare cents on the first items.</p>
+        {!askStatus && extra > 0 && <div className="note stack-s wrap-any" data-testid="scope">
+          <p>Where "{title(priced!)}" repeats on every line of an order, is it for each line or the whole order? Compare the file totals before refunds and repeats. A whole order total is shared equally across items, with any spare cents on the first items.</p>
           <div className="row">{(['line', 'order'] as const).map(k => <button key={k} type="button" aria-pressed={scope === k} className={scope === k ? 'btn' : 'btn plain'} onClick={() => setScope(k)}>{k === 'line' ? 'Each line' : 'Whole order'}: {s.$(k === 'line' ? lineSum : lineSum - extra)}</button>)}</div>
         </div>}
         {ask && <fieldset className="note stack-s" data-testid="ask-price"><legend className="sr">What the {heading[priced!]} column holds</legend>
@@ -317,7 +328,6 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
       {read && (
         <section className="sheet flush" aria-labelledby="pre-h"><div className="sheet-head"><h2 id="pre-h">{count(orders.length, 'order')} to add</h2><span className="quiet small">{dated.length > 6 && <button type="button" className="link" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show first 6' : 'Show all ' + dated.length}</button>}</span></div>
           {repeats.length > 0 && <p className="note" style={{ margin: '12px 16px 0' }} data-testid="repeats">{count(repeats.length, 'order is', 'orders are')} already here, so {repeats.length === 1 ? 'it is' : 'they are'} left out of these totals and won't be added again.</p>}
-          {skippedRows > 0 && <p className="note">{count(skippedRows, 'row')} left out for canceled or voided orders.</p>}
           <p style={{ padding: '12px 16px' }} data-testid="sales-totals">Buyers paid <span className="num strong">{s.$(sums.paid)}</span>. Fees <span className="num strong">{s.$(sums.fee)}</span>.{anyPostage && <> Postage you pay <span className="num strong">{s.$(sums.postage)}</span>.</>}</p>
           <div className="scroll" tabIndex={0} role="region" aria-label="Orders to add"><table className="orders" data-testid="sales-preview"><thead><tr><th>Date</th><th>Order</th><th>Items</th><th className="right">Buyer paid</th><th className="right">Fee</th>{anyPostage && <th className="right">Postage you pay</th>}</tr></thead><tbody>
             {[...orders, ...repeats].slice(0, showAll ? undefined : 6).map((o) => { const c = costOf(o); return <tr key={o.key}><td className="nowrap">{dayText(o.date)}</td><td className={o.order ? 'numbered' : undefined}>{o.order}{here?.has(o.key) && <> <span className="tag">Already here</span></>}</td><td className="wrap-any">{o.lines.map((l) => `${l.qty} x ${l.label.slice(0, 50)}`).join(', ')}{o.refund > 0 && <span className="quiet"> (refund {s.$(o.refund)})</span>}</td><td className="right num">{s.$(c.paid)}</td><td className="right num">{s.$(c.fee)}</td>{anyPostage && <td className="right num">{s.$(c.postagePaid)}</td>}</tr>; })}
