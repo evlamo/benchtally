@@ -562,10 +562,11 @@ export class Service {
   }
   /** The locked cost of goods of every year that `unlock` opens, and what it becomes. The caller either rolls back the preview or checks it before committing. */
   unlockCosts(year: number): { costs: { year: number; was: number; now: number }[] } {
-    const locks = this.db.all('SELECT year, snapshot FROM year_locks WHERE shop_id = ? AND year >= ? ORDER BY year', this.shopId, year);
+    const locks = this.db.all('SELECT year, locked FROM year_locks WHERE shop_id = ? AND year >= ? ORDER BY year', this.shopId, year)
+      .map(l => ({ year: l.year, was: recordsOut(this.db, this.shopId, l.year, l.locked).sum.cost }));
     this.unlock(year);
     const { years } = load(this.db, this.shopId, true).result; const lumps = lumpsOf(this.db, this.shopId);
-    return { costs: locks.map((l) => ({ year: l.year, was: JSON.parse(l.snapshot).sum.cost, now: yearSum(l.year, years, lumps).cost })) };
+    return { costs: locks.map(l => ({ ...l, now: yearSum(l.year, years, lumps).cost })) };
   }
   confirmUnlock(year: number, shown: unknown) {
     // This is the write transaction itself. A changed amount or set of years rolls back the entire unlock.

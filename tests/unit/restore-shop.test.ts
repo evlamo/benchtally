@@ -24,7 +24,7 @@ test('both files flag locked totals that do not add up', async () => {
   const x = await maker(today); await x.post('/records/2025/lump', { kind: 'purchases', value: c(40) }); await x.post('/records/2025/lock');
   const doc = await x.get('/export/everything.json'); const figures = doc.lockedYears[0].figures;
   figures.sum.cost = c(999); x.db.run('UPDATE year_locks SET snapshot = ?', JSON.stringify(figures));
-  for (const z of [restore(doc), new Maker(today, openBackup(x.db.image()).db)]) {
+  for (const z of [restore(doc), new Maker(today, openBackup(x.db.image()).db), x]) {
     expect(await z.get('/records/2025')).toMatchObject({ reworked: true, inconsistent: true, sum: { cost: c(40) } });
     expect((await z.get('/records/2025/unlock')).costs[0].was).toBe(c(40));
   }

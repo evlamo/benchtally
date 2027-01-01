@@ -3,6 +3,7 @@ import { longDay } from '../shared/edit.ts';
 import { cents, M, money, type Currency } from '../shared/money.ts';
 import { hash } from '../shared/import/sales.ts';
 import { recipeMark, usedOnly } from '../shared/recipe.ts';
+import { storedYear } from '../shared/schema.ts';
 import { amountText, toBase } from '../shared/units.ts';
 import { checklist, yearStatus, yearSum, type CheckInput, type Lump } from '../shared/yearend.ts';
 import type { CountCheck, Effect, HistoryRow, Item, MonthSum, RecordsOut, Recipe, SaleOut, Shop, State, TraceOut } from '../shared/types.ts';
@@ -239,7 +240,12 @@ export function oneSale(db: Db, shopId: number, id: number, loaded = load(db, sh
 export function recordsOut(db: Db, shopId: number, year: number, today: string, anew = false): RecordsOut {
   const lock = !anew && db.get('SELECT locked, snapshot FROM year_locks WHERE shop_id = ? AND year = ?', shopId, year);
   const locks = db.all('SELECT year FROM year_locks WHERE shop_id = ? ORDER BY year', shopId).map((r) => r.year as number);
-  if (lock) return { ...(JSON.parse(lock.snapshot) as RecordsOut), locked: lock.locked, locks, years: yearList(db, shopId, year, today) };
+  if (lock) {
+    const saved = storedYear.safeParse(JSON.parse(lock.snapshot));
+    const figures: RecordsOut = saved.success && saved.data.year === year ? saved.data as RecordsOut
+      : { ...recordsOut(db, shopId, year, today, true), reworked: true, inconsistent: true };
+    return { ...figures, locked: lock.locked, locks, years: yearList(db, shopId, year, today) };
+  }
   const loaded = load(db, shopId);
   const lumps = lumpsOf(db, shopId);
   const sum = yearSum(year, loaded.result.years, lumps);
