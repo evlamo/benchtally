@@ -55,7 +55,7 @@ export function OpenBackup({ row }: { row?: boolean }) {
           {shops.length === 1
             ? <p><span className="strong wrap-any">{shops[0]!.name}</span> has {said(shops[0]!)}.</p>
             : <fieldset className="choice"><legend className="label">This file holds more than one shop. Pick one.</legend>{shops.map((s) => <label key={s.id} className="check"><input type="radio" name="shop" checked={pick === s.id} onChange={() => setPick(s.id)} /><span><span className="strong wrap-any">{s.name}</span><br /><span className="small quiet">{said(s)}</span></span></label>)}</fieldset>}
-          {found.from.legacy && <p className="note">This old JSON file lacks import history, the order of entries on a day and how sales used stock. Check stock and costs. Importing the same sales again can count them twice. Use a .db backup instead if available.</p>}
+          {found.from.legacy && <p className="note">This old JSON file lacks import history, the order of entries on a day and how sales used stock. Check stock and costs. Order numbers help spot repeats, even on sales typed by hand. Sales without numbers can count twice if imported again. Use a .db backup instead if available.</p>}
           {found.from.inconsistent.length > 0 && <p className="note">{reworkedNote(found.from.inconsistent, true)}</p>}
           {found.from.changed > 0 && <p className="note">{count(found.from.changed, 'sale has', 'sales have')} a different cost than before. This kind of file leaves out how each batch was costed. A .db backup keeps everything.</p>}
           {found.from.reworked.length > 0 && <p className="note">{reworkedNote(found.from.reworked)}</p>}

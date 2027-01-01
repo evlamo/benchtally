@@ -26,6 +26,8 @@ const missing = (what: string) => new Oops(404, 'missing', `That ${what} isn't h
 /** Between an order's number and the place it sold, in the key an import leaves on a sale. */
 const PLACE = '\u001f';
 
+export const orderKey = (key: string, place: string) => place ? `${key}${PLACE}${place}` : key;
+
 /** A product name an import learnt, what it was matched to, and what it was matched to before. */
 type LearntName = [label: string, item: number, was: number | null];
 
@@ -488,7 +490,7 @@ export class Service {
         date: o.date, orderNo: o.order, channel: s.channel, note: '', postageCharged: o.postage, postagePaid: o.postagePaid ?? 0,
         discount: o.discount, refund: o.refund,
         feeId: o.feeId === undefined ? s.feeId : o.feeId, fee: o.fee, lines: o.lines.map((l) => ({ itemId: to.get(nameKey(l.label)) ?? null, label: l.label, qty: l.qty, price: l.price })),
-      }, { ext_key: place ? `${key}${PLACE}${place}` : key, import_id: importId }, materials);
+      }, { ext_key: orderKey(key, place), import_id: importId }, materials);
       here.set(key, [...here.get(key) ?? [], { id, place }]);
       added++;
     }

@@ -3,7 +3,7 @@ import { nameKey } from '../shared/import/names.ts';
 import { Db, isDatabase, newMark, NotOurs, type Row, type Value } from './db.ts';
 import { load } from './ledger.ts';
 import { SHOP_TABLES } from './export.ts';
-import { Service } from './service.ts';
+import { orderKey, Service } from './service.ts';
 
 export interface Found { id: number; name: string; recipes: number; sales: number; /** The day of the last entry, or null when nothing is recorded. */ newest: string | null }
 export interface Opened { db: Db; shops: Found[]; /** Sales whose cost could not be brought back exactly. */ changed: number; /** Locked years whose figures the file did not hold. */ reworked: number[]; inconsistent: number[]; legacy?: boolean }
@@ -122,8 +122,13 @@ function openJson(bytes: Uint8Array): Opened {
       const taken = new Set([...list('purchases'), ...list('batches'), ...list('shelfEntries'), ...list('prices')].map((r) => r.seq as number));
       // Sales come out in the order they were recorded, without their place among the other entries, so they go last on their day.
       let seq = Math.max(0, ...taken);
+      // Old JSON kept order numbers but not import keys. Keep even duplicate sales, indexing the first per shop.
+      const indexed = new Set<string>();
       for (const x of list('sales')) {
-        put('sales', { id: x.id, date: x.date, seq: ++seq, order_no: x.orderNo, channel: x.channel, postage_charged: x.postageCharged, postage_paid: x.postagePaid, discount: x.discount, refund: x.refund, fee: x.fee, fee_id: x.feeId, fee_manual: x.feeManual ? 1 : 0, note: x.note });
+        const key = x.orderNo ? orderKey(`o:${x.orderNo}`, nameKey(x.channel)) : null;
+        const ext_key = key && !indexed.has(key) ? key : null;
+        if (ext_key) indexed.add(ext_key);
+        put('sales', { id: x.id, date: x.date, seq: ++seq, order_no: x.orderNo, ext_key, channel: x.channel, postage_charged: x.postageCharged, postage_paid: x.postagePaid, discount: x.discount, refund: x.refund, fee: x.fee, fee_id: x.feeId, fee_manual: x.feeManual ? 1 : 0, note: x.note });
         (x.lines as Row[]).forEach((l, pos) => {
           const uses = (l.uses as Row[] ?? []).map((u) => ({ item: materials.get(u.name), qty: u.qty }));
           const known = l.made > 0 && uses.length > 0 && uses.every((u) => u.item !== undefined);
