@@ -17,116 +17,25 @@ export const SALE_ROLES: { role: SaleRole; name: string; needed: boolean; hint: 
 ];
 export type SaleColumns = Partial<Record<SaleRole, number>>;
 
-const PRIVATE = /e-?mail|buyer|customer|\bclient\b|purchaser|sold to|\bcontact\b|\btown\b|\bcounty\b|\btel\b|\bmobile\b|phone|address|street|\bcity\b|\bzip\b|postcode|postal|province|\bstate\b|country|company|billing|ship(ping)? (name|address|company|method|zip|city|province|country|phone|street)|full name|first name|last name|user ?name|recipient|ship to\b|card (type|number|last)|\bnote|gift message|\bip\b|vendor|token/i;
-/** "order_number", "Order-ID" and "orderNumber" are the same words with other marks between them. */
-const words = (heading: string): string => heading.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[\s_./:-]+/g, ' ').trim();
-/** What shipping cost, and how an order stands, are about the sale: "Ship_Total", "Shipping-Method-Cost", "order_state". */
-const ABOUT_SALE = /^(?:ship|shipping|postage|delivery)\b.*\b(?:costs?|price|amount|total|charged?|fees?|paid)$|^(?:order|sale|payment|transaction|financial|fulfil+ment|refund) (?:state|status)$/i;
-/** With marks between its words a heading is only taken for the buyer's when it doesn't name an amount or a status. */
-const AMOUNT = /\b(?:costs?|price|amount|total|charged?|fees?|paid|tax|discount|refund(?:ed)?|qty|quantity|status)\b/i;
-/** Columns about the buyer. They are never offered, sent or saved. */
-export const isPrivate = (heading: string): boolean => {
-  const plain = words(heading);
-  return !ABOUT_SALE.test(plain) && (PRIVATE.test(heading) || (PRIVATE.test(plain) && !AMOUNT.test(plain)));
-};
+import { resolveColumns, safeColumns } from './sale-columns.ts';
+export { resolveColumns, safeColumns, splitRisk, isPrivate, nameAsOrder, guessColumns } from './sale-columns.ts';
 
-const RULES: Record<SaleRole, RegExp[]> = {
-  date: [/^(sale|order) date$/i, /^date$/i, /created at|date (sold|paid|ordered)|sold on/i, /\bdate\b|paid at|^day$|datum/i],
-  order: [/^order ?(id|no\.?|number|#|name)$/i, /^(receipt|sale|transaction) ?(id|no\.?|number|#)$/i, /^order$/i],
-  product: [/^line ?item name$/i, /^(item|product|listing) ?(name|title)$/i, /^(item|product|listing|title)$/i, /description|what sold/i],
-  qty: [/^line ?item quantity$/i, /^(qty|quantity)( sold)?$/i, /^(units|number sold|items|count|how many|pieces)$/i],
-  price: [/^line ?item price$/i, /^(item|unit|sale) price$/i, /^(price( each| per item)?|each)$/i],
-  total: [/^(line ?|item )(item )?(total|subtotal|amount)$/i, /^(amount|sales? amount|total|sub-?total|gross( sales?)?|net( sales?)?|revenue|sales?)$/i],
-  postage: [/^(shipping|postage|delivery)$/i, /^(order )?(shipping|postage|delivery) ?(charged|paid|price|amount|total)?$/i],
-  discount: [/^discount amount$/i, /^(order )?discounts?$/i],
-  // Shopify's "Checkout fees" are extra charges the buyer paid, not what selling cost.
-  fee: [/^(?!checkout\b).*\bfees?\b/i],
-  refund: [/^refunded amount$/i, /^refund(s|ed)?( amount)?$/i],
-  canceled: [/cancel/i, /^(order |financial )?status$/i, /^(order|sale|payment|financial)[ _-](state|status)$/i],
-};
-
-/** Shopify calls its order number "Name". Anywhere else a column called that holds a person or a product. */
-const isShopify = (heading: string[]): boolean => ['created at', 'financial status', 'lineitem name', 'lineitem price', 'lineitem quantity'].every((key) => heading.some((h) => h.trim().toLowerCase() === key));
-const nameColumn = (heading: string[]): number => heading.findIndex((h) => /^name$/i.test(h.trim()));
-
-/** Also check remembered choices. A generic Name is not a safe source of labels or numbers. */
-export function safeColumns(grid: Grid, cols: SaleColumns): SaleColumns {
-  const head = grid[0] ?? []; const safe = { ...cols };
-  for (const role of Object.keys(safe) as SaleRole[]) {
-    const i = safe[role]!; const h = head[i] ?? '';
-    if (isPrivate(h) || (/^name$/i.test(h.trim()) && (role !== 'order' || !isShopify(head)))) delete safe[role];
-  }
-  return safe;
-}
-
-/** The column headed "Name", when the person has to say what it is: nothing else in the file is an order number. */
-export function nameAsOrder(heading: string[], cols: SaleColumns): number | null {
-  const i = nameColumn(heading);
-  return i < 0 || isShopify(heading) || cols.product === i || (cols.order !== undefined && cols.order !== i) ? null : i;
-}
-
-/** Other ways to head the number of an order. A word such as Sale or Purchase needs Number or ID after it: alone it is often an amount. */
-const ORDER_LIKE = /^(?:(?:(?:web|shop|store|etsy|shopify|square|ebay|amazon|external|original) )?(?:orders?|invoices?|receipts?|tickets?|cart|basket|checkout|booking|confirmation|po)(?: ?(?:id|no|nr|num|numbers?|#|code|key|ref|reference|name))*|(?:sales?|purchase|transaction)(?: ?(?:id|no|nr|num|number|#|code|key|ref|reference))+|(?:ref|reference|no|nr|num|number|#|id)(?: ?(?:id|no|nr|num|number|#|code))*)$/i;
-
-/** Words a column such as Invoice or Receipt can hold instead of a number. Repeating them says nothing about orders. */
-const NOT_A_NUMBER = /^(?:yes|no|y|n|true|false|ok|none|null|n\/?a|-+|paid|unpaid|part(?:ly|ially)? paid|sent|not sent|unsent|open|closed|new|done|draft|due|overdue|pending|complete|completed|issued|printed|emailed|e-?mail|paper|digital|shipped|fulfilled|unfulfilled|refunded|cancell?ed|void|voided)$/i;
-
-/** An unused order heading can hide several rows of one order. Never return the cells themselves. */
-export function splitRisk(grid: Grid, cols: SaleColumns): string | undefined {
-  return grid[0]?.find((h, i) => {
-    const heading = h.trim();
-    if (i === cols.order || isPrivate(h)) return false;
-    const known = /^(name|id|reference)$/i.test(heading) || RULES.order.some(re => re.test(heading));
-    // A column already used for something else, such as Number for how many, is not a forgotten order number.
-    if (!known && (!ORDER_LIKE.test(words(h)) || Object.values(cols).includes(i))) return false;
-    const seen = new Map<string, string>();
-    for (let r = 1; r < grid.length; r++) {
-      const value = grid[r]![i]?.trim(); if (!value || (!known && NOT_A_NUMBER.test(value))) continue;
-      const order = grid[r]![cols.order ?? -1]?.trim() ?? '';
-      if (seen.has(value) && (!order || order !== seen.get(value))) return true;
-      seen.set(value, order);
+/** Attach only possible order numbers, never whole rows or hidden cells. */
+export function withNumbers(grid: Grid, read: SalesRead, reading = resolveColumns(grid)) {
+  return read.orders.map(o => {
+    const numbers = new Set<string>();
+    for (const r of read.rows.get(o.key) ?? []) for (const i of reading.numbers) {
+      const value = grid[r]![i]?.trim();
+      if (value && value.length <= 80 && (!/^name$/i.test(grid[0]![i]!) || /\d/.test(value))) numbers.add(value);
     }
-    return false;
+    return { ...o, numbers: [...numbers] };
   });
-}
-
-/** The columns that could hold the order number, going by the heading. */
-const orderColumns = (heading: string[]): number[] => heading.flatMap((h, i) => (!isPrivate(h) && (/^(name|id|reference)$/i.test(h.trim()) || RULES.order.some((re) => re.test(h.trim())) || ORDER_LIKE.test(words(h))) ? [i] : []));
-
-/**
- * The orders this file gives when another column, or none, is read as the order number, with the rows each came from.
- * An earlier import that read it that way saved them under these keys, so the same sales would not be seen as repeats.
- */
-export function otherWays(grid: Grid, chosen: SaleColumns, order: DateOrder, mark: DecimalMark, addUp: OrderAmount[] = []): { key: string; paid: number; rows: number[] }[] {
-  const cols = safeColumns(grid, chosen);
-  const used = new Set((Object.keys(cols) as SaleRole[]).filter((k) => k !== 'order').map((k) => cols[k]));
-  return [undefined, ...orderColumns(grid[0] ?? [])].filter((i) => i !== cols.order && !used.has(i ?? -1)).flatMap((i) => {
-    const { order: _, ...rest } = cols;
-    const r = readSales(grid, i === undefined ? rest : { ...rest, order: i }, order, mark, addUp);
-    return r.orders.map((o) => ({ key: o.key, paid: o.lines.reduce((a, l) => a + l.qty * l.price, 0) + o.postage - o.discount - o.refund, rows: r.rows.get(o.key) ?? [] }));
-  });
-}
-
-export function guessColumns(heading: string[]): SaleColumns {
-  const out: SaleColumns = {};
-  const taken = new Set<number>();
-  for (const role of ['product', 'date', 'qty', 'price', 'total', 'order', 'postage', 'discount', 'fee', 'refund', 'canceled'] as SaleRole[]) {
-    // A total beside a price is about the whole order.
-    if (role === 'total' && out.price !== undefined) continue;
-    for (const re of RULES[role]) {
-      const i = heading.findIndex((h, c) => !taken.has(c) && !isPrivate(h) && re.test(h.trim()));
-      if (i >= 0) { out[role] = i; taken.add(i); break; }
-    }
-  }
-  const name = nameColumn(heading);
-  if (out.order === undefined && name >= 0 && !taken.has(name) && isShopify(heading)) out.order = name;
-  return out;
 }
 
 /** The row that shows whether an "Amount" or "Total" is for one item or for the line, or null when the heading is clear or it makes no difference. */
 export function unclearPrice(grid: Grid, cols: SaleColumns, mark: DecimalMark): { row: number; qty: number; amount: number } | null {
   const col = cols.price ?? cols.total;
-  if (col === undefined || cols.qty === undefined || !/^(?!.*\b(line|item|unit|each|per)).*\b(amount|total|sub-?total|gross|net|revenue|sales?)\b/i.test(grid[0]?.[col] ?? '')) return null;
+  if (col === undefined || cols.qty === undefined || !/^(?:(?:sale|sales|order|gross|net)?(?:amount|total|subtotal)|gross|net|revenue|(?:net|gross)?sales?)$/i.test((grid[0]?.[col] ?? '').replace(/[^a-z]/gi, ''))) return null;
   for (let row = 1; row < grid.length; row++) {
     const qty = parseNumber(grid[row]![cols.qty] ?? '', mark); const amount = money(grid[row]![col] ?? '', mark);
     if (qty && qty > M && qty % M === 0 && amount) return { row, qty: qty / M, amount };
@@ -235,11 +144,12 @@ const unsigned = (text: string) => text.replace(/^\((.*)\)$|^([^\d-]*)-\s*/, '$1
 /** Group first. Only complete, consistent orders reach the preview. */
 export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mark: DecimalMark, addUp: OrderAmount[] = []): SalesRead {
   const out: SalesRead = { orders: [], canceled: [], problems: [], repeated: {}, added: {}, minus: {}, rows: new Map() };
-  const cols = safeColumns(grid, chosen);
+  const reading = resolveColumns(grid); const { shopify } = reading;
+  const cols = safeColumns(grid, chosen, reading);
   const cell = (r: number, role: SaleRole) => grid[r]?.[cols[role] ?? -1]?.trim() ?? '';
-  const flag = /cancel/i.test(cell(0, 'canceled'));
+  const statuses = new Set(reading.statuses);
+  if (cols.canceled !== undefined) statuses.add(cols.canceled);
   const seen = new Map<string, number>();
-  const shopify = isShopify(grid[0] ?? []);
   const shopifyName = shopify && /^name$/i.test(cell(0, 'order'));
   const data = grid.map((_, i) => i).filter(i => i && grid[i]!.some(Boolean));
   const valid = (r: number) => !shopifyName || /\d/.test(cell(r, 'order'));
@@ -258,16 +168,20 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
     const name = number || `row ${row + 1}`;
     const reasons: string[] = []; const lines: SaleLine[] = [];
     const items: number[] = []; const summaries: number[] = [];
-    let date = ''; let canceled = false;
+    let date = ''; let canceled = false; let refunded = false;
     for (const r of rows) {
       const label = get(r, 'product'); const raw = get(r, priced);
       const summary = !label && !raw; (summary ? summaries : items).push(r);
       const count = get(r, 'qty');
       const qty = summary || cols.qty === undefined ? M : /^[\d.,]+$/.test(count) && !/[.,]\d{6}\d*[1-9]/.test(count) ? parseNumber(count, mark) : null;
-      const status = get(r, 'canceled'); const day = get(r, 'date');
+      const day = get(r, 'date');
       const back = /[-(]/.test(raw) || (!summary && /[-(]/.test(count)) || kinds.some(k => /[-(]/.test(get(r, k)))
         || (summary && (money(get(r, 'refund'), mark) ?? 0) > 0);
-      if (flag ? status && !/^(no|false|0|n)$/i.test(status) : /cancel|void/i.test(status)) {
+      for (const i of statuses) {
+        const value = grid[r]![i]?.trim();
+        if (!value || /^(no|false|0|n|not[ _-]?(cancell?ed|refunded|voided))$/i.test(value)) continue;
+        if (/refund/i.test(value)) refunded = true;
+        if (!/cancel|void/i.test(value) && !/cancel|void/i.test(grid[0]![i]!)) continue;
         if (back) reasons.push(`Row ${r + 1}: cancellation only on a row taking something back. It may be partial`);
         else canceled = true;
       }
@@ -312,6 +226,7 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
     const fee = amount('fee') ?? null; let refund = amount('refund') ?? 0;
     const paid = lines.reduce((a, l) => a + l.qty * l.price, postage) - discount;
     if (!Number.isSafeInteger(paid) || lines.length > 200 || number.length > 80 || lines.some(l => l.label.length > 300)) reasons.push('Order too large to save');
+    if (refunded && !refund && paid > 0) reasons.push('Marked refunded but no refund amount given');
     if (paid < 0) reasons.push('Discount is more than the sale');
     else if (refund > paid) {
       // Tax is not a sale. Only remove it when the file proves the entire order was refunded.
