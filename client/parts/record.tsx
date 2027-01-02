@@ -6,7 +6,7 @@ import { orderDefaults, orderFees, recipeUses } from '../../shared/recipe.ts';
 import { amountText, fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
 import type { BatchIn, PurchaseIn, SaleIn } from '../../shared/schema.ts';
 import { type Effect, type SaleOut, type State } from '../../shared/types.ts';
-import { answers, api, ApiFail, today, type Side } from '../api.ts';
+import { answers, api, ApiFail, seenAt, today, type Side } from '../api.ts';
 import { feeRule, keptWord, rateText, useShop, viewRecipe, type Shop } from '../store.tsx';
 import { costsNow, type NewCost, newCosts, Ripple } from './ripple.tsx';
 import { count, Cross, dayText, Cancel, Dialog, EarlyNote, inField, LoadError, Loading, MoneyField, NumField, readNumber, SaveError, SelectField, SideNote, TextField, UnitSelect, useErrors, useSave, useToast } from './ui.tsx';
@@ -111,14 +111,16 @@ interface Clash<T, R> { fields: (keyof T)[]; mine: T; there: T; raw: R }
 function useEntry<T extends object, R>(onClose: () => void, { id, path, read, fill, words }: { id: number | undefined; path: string; read: (raw: R) => T; fill: (entry: T, raw: R) => void; words: Words<T> }) {
   const s = useShop();
   const save = useSave();
-  const [effect, setLook] = useState<Effect | null>(null);
+  /** A warning holds only for the request it was worked out for, and for the records as they were then. */
+  const [look, setLook] = useState<{ effect: Effect; version: number; of: string } | null>(null);
+  const effect = look?.effect ?? null;
   const [early, setEarly] = useState<ApiFail | null>(null);
   /** A count on the same day: the question, the answer, and the entry both are about. */
   const [asked, setAsked] = useState<{ ask: ApiFail; of: string; side: Side | null } | null>(null);
   const chosen = useRef<Side | null>(null);
   /** Answers, and sends the form again as it stands now. */
   const pick = (side: Side) => { chosen.current = side; (document.getElementById('record-form') as HTMLFormElement | null)?.requestSubmit(); chosen.current = null; };
-  const setEffect = (e: Effect | null) => { setLook(e); if (!e) { setEarly(null); setAsked(null); } };
+  const setEffect = (_: null) => { setLook(null); setEarly(null); setAsked(null); };
   const [clash, setClash] = useState<Clash<T, R> | null>(null);
   const [opened, setOpened] = useState<T | null>(null);
   const at = id ? `${path}/${id}` : path; const method = id ? 'PATCH' : 'POST';
@@ -130,11 +132,22 @@ function useEntry<T extends object, R>(onClose: () => void, { id, path, read, fi
     if (asked) setAsked(now ? { ...asked, of, side: now } : side ? asked : null);
     const body = opened ? { ...mine, was: opened } : mine; const to = `${at}${answers(!!early, side ?? 'ask')}`;
     try {
-      if (check && (!effect || now)) {
-        const e = await api.preview(method, to, body);
-        if (needsLook(e, today()) || (id && (path === '/batches' || path === '/purchases') && e.years.length > 0)) { setEffect(e); return; }
+      const what = `${to} ${JSON.stringify(body)}`;
+      const review = async () => {
+        const e = await api.look(method, to, body);
+        const warn = needsLook(e.effect, today()) || (!!id && (path === '/batches' || path === '/purchases') && e.effect.years.length > 0);
+        setLook(warn ? { effect: e.effect, version: e.version, of: what } : null);
+        return warn;
+      };
+      const agreed = look?.of === what && !now ? look : null;
+      if (check && !agreed && await review()) return;
+      let out: { id?: number; kept?: (keyof T)[] };
+      try { out = await api.send(method, seenAt(to, agreed?.version), body, key); } catch (e) {
+        if (!(e instanceof ApiFail) || e.code !== 'stale') throw e;
+        await s.refresh();
+        if (await review()) return;
+        throw e;
       }
-      const out = await api.send<{ id?: number; kept?: (keyof T)[] }>(method, to, body, key);
       const next = await s.refresh();
       onClose();
       done(next, out, out.kept?.length ? ` What you saved elsewhere was kept too: ${out.kept.map((k) => words[k]![0].toLowerCase()).join(', ')}.` : '', side === 'before');
@@ -154,7 +167,7 @@ function useEntry<T extends object, R>(onClose: () => void, { id, path, read, fi
     fill(mergeEdit(opened!, mine, there, winner).entry, raw); setOpened(there); setClash(null);
     setTimeout(() => document.querySelector<HTMLElement>('dialog[open] button[form="record-form"]')?.focus(), 0);
   };
-  return { save, effect, early, asked, pick, setEffect, commit, clash, settle, words, ready: !id || !!opened, load };
+  return { save, effect, early, asked, pick, setEffect, drop: () => setLook(null), commit, clash, settle, words, ready: !id || !!opened, load };
 }
 type Entry<T extends object, R> = ReturnType<typeof useEntry<T, R>>;
 
@@ -166,7 +179,7 @@ function EntryDialog<T extends object, R>({ title, label, entry, onClose, onSubm
   return (
     <Dialog title={title} onClose={onClose} foot={<><button key="save" type="submit" form="record-form" className="btn" disabled={save.busy || !ready}>{save.busy && ready ? 'Saving' : effect ? 'Save anyway' : early ? 'Start earlier and save' : label}</button>{cancel}</>}>
       {!ready ? (save.error ? <LoadError message={save.error.message} retry={load} /> : <Loading rows={3} />) : (
-        <form id="record-form" className="stack" onSubmit={onSubmit} noValidate>
+        <form id="record-form" className="stack" onSubmit={onSubmit} onChange={entry.drop} noValidate>
           {children}
           {early && <EarlyNote early={early} />}
           {asked && <SideNote ask={asked.ask} side={asked.side} pick={entry.pick} />}

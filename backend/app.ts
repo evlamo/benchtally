@@ -102,10 +102,13 @@ export function createApp(db: Db): Hono {
           const out = fn(service, input, c) as { id?: number } | undefined;
           const after = load(db, shop.id, true);
           const effect = effectOf(before, snapshot(db, shop.id, after));
-          return { effect, ...(path === '/sales' && out?.id ? { sale: oneSale(db, shop.id, out.id, after) } : {}), ...(path === '/batches' && out?.id ? { left: leftAfter(after, out.id) } : {}) };
+          return { effect, version: shop.version, ...(path === '/sales' && out?.id ? { sale: oneSale(db, shop.id, out.id, after) } : {}), ...(path === '/batches' && out?.id ? { left: leftAfter(after, out.id) } : {}) };
         }, false));
       }
       const out = db.tx(() => {
+        // ?seen= is the version a preview was worked out from. What was agreed to has to be what happens.
+        const seen = c.req.query('seen');
+        if (seen !== undefined && Number(seen) !== db.get('SELECT version FROM shops WHERE id = ?', shop.id)!.version) throw new Oops(409, 'stale', 'Your records changed after this was worked out. Nothing was saved. Check the new figures.');
         const result = fn(service, input, c) ?? {};
         db.run('UPDATE shops SET version = version + 1 WHERE id = ?', shop.id);
         const saved = { ok: true, ...(result as object) };
@@ -230,7 +233,7 @@ export function createApp(db: Db): Hono {
   write('/counts', 'post', (s, b) => ({ counted: s.addCounts(read(S.countIn, b)).length }));
   api.post('/counts/check', async (c) => {
     const { shop } = need(c); const input = read(S.countIn, await body(c));
-    return c.json(db.tx(() => countCheck(db, shop.id, () => asked(c, shop).addCounts(input)), false));
+    return c.json({ ...db.tx(() => countCheck(db, shop.id, () => asked(c, shop).addCounts(input)), false), version: shop.version });
   });
   write('/moves', 'post', (s, b) => ({ id: s.addMove(read(S.moveIn, b)) }));
   write('/moves/:id', 'patch', (s, b, c) => s.editMove(num(c), read(S.moveEdit, b)));

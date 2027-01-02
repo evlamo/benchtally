@@ -4,7 +4,7 @@ import { full, M, mulDiv, plain } from '../../shared/money.ts';
 import { amountText, fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
 import { needsLook } from '../../shared/edit.ts';
 import type { CountCheck, Effect, Item, TraceOut } from '../../shared/types.ts';
-import { answers, api, type ApiFail, today, type Side } from '../api.ts';
+import { answers, api, ApiFail, seenAt, today, type Side } from '../api.ts';
 import { Page } from '../parts/shell.tsx';
 import { EffectNote, useRecord } from '../parts/record.tsx';
 import { costsNow, type NewCost, newCosts, Ripple } from '../parts/ripple.tsx';
@@ -268,9 +268,12 @@ export function Count() {
     let on = true;
     const t = setTimeout(() => { setFail(null); api.send<CountCheck>('POST', `/counts/check${from}`, JSON.parse(body)).then((out) => { if (on) setCheck({ body, from, out }); }, (e: ApiFail) => { if (on) setFail(e); }); }, check ? 250 : 0);
     return () => { on = false; clearTimeout(t); };
-  }, [review, body, again, from]); // eslint-disable-line
+  }, [review, body, again, from, s.items]); // eslint-disable-line
   const apply = () => save.run(async (key) => {
-    await api.send('POST', `/counts${from}`, { date, lines }, key);
+    try { await api.send('POST', seenAt(`/counts${from}`, check?.out.version), { date, lines }, key); } catch (e) {
+      if (e instanceof ApiFail && e.code === 'stale') { setCheck(null); setAgain((n) => n + 1); }
+      throw e;
+    }
     setTyped({});
     try { localStorage.removeItem(store); } catch { /* storage is off */ }
     await s.refresh();
