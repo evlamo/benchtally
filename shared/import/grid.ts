@@ -2,6 +2,19 @@ import { parseNumber, plainFractions, type DecimalMark } from '../money.ts';
 import { findUnit, fromBase, toBase, type Unit } from '../units.ts';
 
 export type Grid = string[][];
+/** Cells of a workbook that were stored as numbers, as "row,column". However the text around them is written, their point marks decimals. */
+export type Numeric = string[];
+const STORED = new WeakMap<Grid, Set<string>>();
+/** Whether this cell of the grid came from a workbook as a number. */
+export const isStored = (grid: Grid, r: number, c: number): boolean => STORED.get(grid)?.has(`${r},${c}`) ?? false;
+/** The decimal mark for one cell. */
+export const markAt = (grid: Grid, r: number, c: number | undefined, mark: DecimalMark): DecimalMark => (c !== undefined && isStored(grid, r, c) ? '.' : mark);
+/** Hands on to a copy of a grid which of its cells were stored as numbers, except those in `but`. */
+export function keepStored(from: Grid, to: Grid, but: Record<string, unknown> = {}): Grid {
+  const ids = STORED.get(from); if (ids && (from !== to || Object.keys(but).length)) STORED.set(to, new Set([...ids].filter((id) => !(id in but))));
+  return to;
+}
+export const hasStored = (grid: Grid): boolean => STORED.has(grid);
 export const MAX_ROWS = 5000;
 export const MAX_BYTES = 2_000_000;
 
@@ -38,7 +51,7 @@ function fit(grid: Grid): number {
 }
 
 /** Splits pasted cells or a CSV into rows, working out the separator from the text itself. */
-export function splitText(raw: string): SplitResult {
+export function splitText(raw: string, numeric?: Numeric): SplitResult {
   if (raw.startsWith('PK\u0003\u0004')) {
     return { ok: false, reason: 'That is an Excel file, which Benchtally cannot open directly. Open it, select the cells, copy them, and paste them here. Or use File, Save as, CSV.' };
   }
@@ -47,18 +60,19 @@ export function splitText(raw: string): SplitResult {
   if (!text.trim()) return { ok: false, reason: 'There is nothing in there yet. Copy the cells from your spreadsheet and paste them here.' };
   if (/\u0000/.test(text)) return { ok: false, reason: 'That file is not text. Save the sheet as CSV, or copy and paste the cells.' };
   let grid: Grid = [];
-  let top = -1;
+  let top = -1; let by = '';
   for (const sep of ['\t', ';', ',', '|']) {
     const g = parseWith(text, sep);
     const score = fit(g);
-    if (score > top) { top = score; grid = g; }
+    if (score > top) { top = score; grid = g; by = sep; }
   }
   while (grid.length && !grid[grid.length - 1]!.some(Boolean)) grid.pop();
   if (grid.length > MAX_ROWS) return { ok: false, reason: `That sheet has ${grid.length.toLocaleString('en-US')} rows. The limit is 5,000, so paste one part at a time.` };
   let width = 0;
   for (const r of grid) for (let c = r.length; c > width; c--) if (r[c - 1]) { width = c; break; }
   grid = grid.map((r) => Array.from({ length: width }, (_, c) => r[c] ?? ''));
-  const { rows, unpacked } = unpack(grid);
+  const { rows, unpacked, cut } = unpack(grid);
+  if (numeric?.length && by === '\t') STORED.set(rows, new Set(numeric.map((id) => { const [r, c] = id.split(',').map(Number) as [number, number]; return `${r},${cut >= 0 && c > cut ? c + 1 : c}`; })));
   return { ok: true, grid: rows, unpacked, ...decimalMark(rows) };
 }
 
@@ -79,35 +93,35 @@ function packedLine(text: string): string[] | null {
 }
 
 /** "3 lb @ $0.80" beside a name is an amount and what one pound costs. The price gets a column of its own. */
-function unpackPrices(sheet: Grid): { grid: Grid; split: number } {
+function unpackPrices(sheet: Grid): { grid: Grid; split: number; cut: number } {
   const both = (t: string) => {
     const [, amount = '', price = ''] = /^(\S.*?)\s*(?:@|\bat\b)\s*([$£€].*)$/i.exec(t) ?? []; const a = readCell(amount, '.');
     return (a.kind === 'amount' || a.kind === 'number') && ['money', 'rate'].includes(readCell(price, '.').kind) ? [amount, eachOf(price, a)] : null;
   };
   const col = sheet[0]?.findIndex((_, c) => c > 0 && sheet.some((row) => row[c - 1] && both(row[c]!))) ?? -1;
-  if (col < 0) return { grid: sheet, split: 0 };
-  return { split: sheet.filter((row) => both(row[col]!)).length, grid: sheet.map((row) => [...row.slice(0, col), ...(both(row[col]!) ?? [row[col]!, '']), ...row.slice(col + 1)]) };
+  if (col < 0) return { grid: sheet, split: 0, cut: -1 };
+  return { cut: col, split: sheet.filter((row) => both(row[col]!)).length, grid: sheet.map((row) => [...row.slice(0, col), ...(both(row[col]!) ?? [row[col]!, '']), ...row.slice(col + 1)]) };
 }
 /** After "@", a price is for one of whatever the amount is in. */
 const eachOf = (price: string, amount: Cell): string => (readCell(price, '.').kind === 'money' ? `${price} ${amount.kind === 'amount' && amount.unit !== 'each' ? `per ${findUnit(amount.unit)!.label}` : 'each'}` : price);
 
 /** Gives each part of a packed line its own cell. Without a price it takes two such rows together, one of them with a unit, since a lone "Bar - 8 oz" is a product. */
-function unpack(sheet: Grid): { rows: Grid; unpacked: number } {
-  const { grid, split } = unpackPrices(sheet);
+function unpack(sheet: Grid): { rows: Grid; unpacked: number; cut: number } {
+  const { grid, split, cut } = unpackPrices(sheet);
   const parts = grid.map((row) => { const c = row.findIndex(Boolean); const p = c >= 0 && !row.slice(c + 1).some(Boolean) ? packedLine(row[c]!) : null; return p && { c, p }; });
   const sized = parts.map((x) => !!x && (x.p[2] !== '' || readCell(x.p[1]!, '.').kind === 'amount'));
   const sure = parts.map((x, r) => x && (x.p[2] || sized[r - 1] || (sized[r + 1] && sized[r])) ? x : null);
   const unpacked = sure.filter(Boolean).length;
-  if (!unpacked) return { rows: grid, unpacked: split };
+  if (!unpacked) return { rows: grid, unpacked: split, cut };
   const width = Math.max(grid[0]?.length ?? 0, ...sure.map((x) => (x ? x.c + 3 : 0)));
-  return { unpacked: unpacked + split, rows: grid.map((row, r) => { const x = sure[r]; const out = Array.from({ length: width }, (_, c) => row[c] ?? ''); if (x) out.splice(x.c, 3, ...x.p); return out; }) };
+  return { unpacked: unpacked + split, cut, rows: grid.map((row, r) => { const x = sure[r]; const out = Array.from({ length: width }, (_, c) => row[c] ?? ''); if (x) out.splice(x.c, 3, ...x.p); return out; }) };
 }
 
 export function decimalMark(grid: Grid): { mark: DecimalMark; mixedMarks: boolean } {
   let comma = 0; let point = 0;
-  for (const row of grid) {
-    for (const cell of row) {
-      if (!/^[^\p{L}]{0,3}[\d.]/u.test(cell) || /\d[./-]\d+[./-]\d/.test(cell) && !/[.,]\d{3}[.,]/.test(cell)) continue;
+  for (const [r, row] of grid.entries()) {
+    for (const [c, cell] of row.entries()) {
+      if (!/^[^\p{L}]{0,3}[\d.]/u.test(cell) || /\d[./-]\d+[./-]\d/.test(cell) && !/[.,]\d{3}[.,]/.test(cell) || isStored(grid, r, c)) continue;
       if (/\d,\d{1,2}(?!\d)/.test(cell) || /\d\.\d{3},\d/.test(cell) || /^\D*0,\d{3,}(?![\d,.])/.test(cell)) comma++;
       if (/(^|\D)\.\d/.test(cell) || /\d\.\d{1,2}(?!\d)/.test(cell) || /\d,\d{3}\.\d/.test(cell)) point++;
     }

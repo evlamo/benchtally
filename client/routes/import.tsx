@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { CURRENCIES, M, mulDiv, plain } from '../../shared/money.ts';
 import { atRate, type Rate } from '../../shared/engine.ts';
-import { splitText, type Grid } from '../../shared/import/grid.ts';
+import { splitText, type Grid, type Numeric } from '../../shared/import/grid.ts';
 import { layoutsOf } from '../../shared/import/confirm.ts';
 import { KIND_NAMES, ROLE_NAMES, type Kind, type Role } from '../../shared/import/layout.ts';
 import { ABOUT_RECIPE, answerCost, answerReading, answerUnused, applyEdits, cellId, layoutKey, NO_FIXES, remember, resection, setAmountUnit, splitSection, type Draft, type DraftMaterial, type DraftRecipe, type Fixes, type Known, type Priced, type Question, type Unread } from '../../shared/import/read.ts';
@@ -10,7 +10,7 @@ import { readForShop, type PriceClash } from '../../shared/import/shop.ts';
 import { recipeMark } from '../../shared/recipe.ts';
 import { fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
 import { api, today } from '../api.ts';
-import { PASTE_KEY, PasteBox } from '../parts/paste.tsx';
+import { PASTE_KEY, PASTE_NUMERIC, PasteBox } from '../parts/paste.tsx';
 import { Columns, placeName, TemplateLink } from '../parts/columns.tsx';
 import { useRemembered } from '../parts/remembered.tsx';
 import { Page } from '../parts/shell.tsx';
@@ -18,13 +18,14 @@ import { LastRecipes, RecipesGo, UndoImport } from '../parts/undo.tsx';
 import { count, dayText, Cancel, Dialog, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { useShop, useStore, viewRecipe } from '../store.tsx';
 
-interface Saved { text: string; fixes: Fixes; later: string[]; /** Take the stock in the sheet as today's count. */ stock?: boolean; /** Materials the shop already has that should take the sheet's price. */ prices?: Record<string, boolean> }
+interface Saved { text: string; /** Cells a workbook stored as numbers. */ numeric?: Numeric | undefined; fixes: Fixes; later: string[]; /** Take the stock in the sheet as today's count. */ stock?: boolean; /** Materials the shop already has that should take the sheet's price. */ prices?: Record<string, boolean> }
+const numbers = (x: unknown): Numeric | undefined => (Array.isArray(x) && x.every((id) => typeof id === 'string') ? x : undefined);
 const load = (key: string): Saved | null => {
   try {
     const paste = sessionStorage.getItem(PASTE_KEY);
-    if (paste) { sessionStorage.removeItem(PASTE_KEY); const s = { text: paste, fixes: NO_FIXES, later: [] }; localStorage.setItem(key, JSON.stringify(s)); return s; }
+    if (paste) { const numeric = numbers(JSON.parse(sessionStorage.getItem(PASTE_NUMERIC) ?? 'null')); sessionStorage.removeItem(PASTE_KEY); sessionStorage.removeItem(PASTE_NUMERIC); const s = { text: paste, numeric, fixes: NO_FIXES, later: [] }; localStorage.setItem(key, JSON.stringify(s)); return s; }
     const s = JSON.parse(localStorage.getItem(key) ?? 'null') as Saved | null;
-    return s && typeof s.text === 'string' ? { text: s.text, fixes: { ...NO_FIXES, ...s.fixes }, later: s.later ?? [], stock: s.stock === true, prices: s.prices ?? {} } : null;
+    return s && typeof s.text === 'string' ? { text: s.text, numeric: numbers(s.numeric), fixes: { ...NO_FIXES, ...s.fixes }, later: s.later ?? [], stock: s.stock === true, prices: s.prices ?? {} } : null;
   } catch { return null; }
 };
 const store = (key: string, s: Saved | null) => { try { if (s) localStorage.setItem(key, JSON.stringify(s)); else localStorage.removeItem(key); } catch { /* storage is full or off */ } };
@@ -50,16 +51,16 @@ function Importer() {
   const [saved, setSaved] = useState<Saved | null>(() => load(key));
   const [done, setDone] = useState<DoneInfo | null>(null);
   const change = (next: Saved | null) => { setSaved(next); store(key, next); };
-  const split = useMemo(() => (saved ? splitText(saved.text) : null), [saved?.text]); // eslint-disable-line
+  const split = useMemo(() => (saved ? splitText(saved.text, saved.numeric) : null), [saved?.text, saved?.numeric]); // eslint-disable-line
   if (done) return <Done info={done} onUndo={() => { setDone(null); if (saved) store(key, saved); }} onAnother={() => { change(null); setDone(null); }} />;
-  if (!saved || !split) return <Paste onText={(text) => change({ text, fixes: NO_FIXES, later: [] })} />;
-  if (!split.ok) return <Paste start={saved.text.startsWith('PK') ? '' : saved.text} error={split.reason} onText={(text) => change({ text, fixes: NO_FIXES, later: [] })} />;
+  if (!saved || !split) return <Paste onText={(text, numeric) => change({ text, numeric, fixes: NO_FIXES, later: [] })} />;
+  if (!split.ok) return <Paste start={saved.text.startsWith('PK') ? '' : saved.text} error={split.reason} onText={(text, numeric) => change({ text, numeric, fixes: NO_FIXES, later: [] })} />;
   return <Check grid={split.grid} unpacked={split.unpacked} saved={saved} change={change} onDone={(d) => { store(key, null); setDone(d); }} />;
 }
 
 // Step 1
 
-function Paste({ start, error, onText }: { start?: string; error?: string; onText: (t: string) => void }) {
+function Paste({ start, error, onText }: { start?: string; error?: string; onText: (t: string, numeric?: Numeric) => void }) {
   return (
     <Page title="Import a spreadsheet" record={false}>
       <div className="split">

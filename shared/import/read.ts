@@ -3,7 +3,7 @@ import { M, mulDiv, parseNumber, plain } from '../money.ts';
 import { atRate, type Rate } from '../engine.ts';
 import { POWER } from '../goods.ts';
 import { convertDim, fromBase, toBase, unit, unitName, type Density, type Dim } from '../units.ts';
-import { batchKind, counted, decimalMark, inDigits, isName, isNumeric, minutesIn, piecesIn, readCell, weightIn, type Cell, type Grid } from './grid.ts';
+import { batchKind, counted, decimalMark, hasStored, inDigits, isStored, keepStored, isName, isNumeric, minutesIn, piecesIn, readCell, weightIn, type Cell, type Grid } from './grid.ts';
 import { AMOUNT_WORD, batchIn, COST_OF, COSTS, countAfter, couldBeRecipe, countInName, findSections, findTables, headAndUnit, headingRole, HOURLY, inside, isAboutRow, isFinishedList, isGroupName, isLineRow, isMaterialLine, isNameRow, isPerOne, isSideways, isTimeRow, isTotalRow, isUnusedOnPurpose, labeledName, LIST_IN_CELL, MADE, MAKES_ROW, NAME_LABEL, nameAndUnit, OF_PRODUCT, pairName, PERCENT, PIECES_ROW, priceFor, REMARK, rolesFor, scaleOf, SELLING_ROW, SELLS_ROW, tidy, TOTAL, WASTE, weightAfter, withWaste, type Kind, type Role, type Section } from './layout.ts';
 import { cleanName, closeness, nameKey } from './names.ts';
 import { frame } from './frame.ts';
@@ -213,28 +213,33 @@ const THINGS = /^\d{1,4}(?: (?!drops?|dash|pinch|sprays?|scoops?|sprigs?|squirts
 const BESIDE_NAME = /^(?:[(x]|(?:qty|quantity|count|pcs|pieces|units)\s*:?)?\s*(\d{1,4})\)?(?: per (?:set|pack|box|order))?$/i;
 const MAKES_LABEL = /^(makes?|yields?|servings|batch( size| makes| yield)?|recipe makes)\s*:?$/i;
 /** Every cell on its own first, then with what the cells around it say about it. */
-const cellsOf = (grid: Grid, mark: DecimalMark): Cell[][] => frame(grid, plainCells(grid, mark));
-function plainCells(grid: Grid, mark: DecimalMark): Cell[][] {
+/** `whole` is the sheet `grid` was cut from at row `from`, which knows the cells a workbook stored as numbers. */
+const cellsOf = (grid: Grid, mark: DecimalMark, whole = grid, from = 0): Cell[][] => frame(grid, plainCells(grid, mark, hasStored(whole) && mark !== '.' ? (r, c) => isStored(whole, r + from, c) : null));
+function plainCells(grid: Grid, mark: DecimalMark, stored: ((r: number, c: number) => boolean) | null): Cell[][] {
   // The same pack size or price can occur thousands of times. Only its reading in isolation is shared.
-  const seen = new Map<string, Cell>();
-  const plainCell = (text: string) => {
-    const prior = seen.get(text);
-    if (prior) return prior;
-    const cell = readCell(text, mark);
-    seen.set(text, cell);
-    return cell;
+  const reader = (by: DecimalMark) => {
+    const seen = new Map<string, Cell>();
+    return (text: string) => {
+      const prior = seen.get(text);
+      if (prior) return prior;
+      const cell = readCell(text, by);
+      seen.set(text, cell);
+      return cell;
+    };
   };
+  const typed = reader(mark); const exact = stored ? reader('.') : typed;
+  const plainCell = (text: string, r: number, c: number) => (stored?.(r, c) ? exact(text) : typed(text));
   /** Lines with prices, or the headings over them. */
-  const overLines = (row: string[] | undefined) => { const kinds = (row ?? []).map((t) => plainCell(t).kind).filter((k) => k !== 'empty'); return kinds.length > 2 && kinds.every((k) => k === 'text' || k === 'unit') ? 'headings' : kinds.slice(1).some((k) => k === 'money' || k === 'rate'); };
+  const overLines = (at: number) => { const kinds = (grid[at] ?? []).map((t, c) => plainCell(t, at, c).kind).filter((k) => k !== 'empty'); return kinds.length > 2 && kinds.every((k) => k === 'text' || k === 'unit') ? 'headings' : kinds.slice(1).some((k) => k === 'money' || k === 'rate'); };
   // Columns whose heading says cents, from that heading down.
   const cents = new Set<number>();
   return grid.map((row, r) => {
-    const cells = row.map((t, c): Cell => { const x = plainCell(t); return x.kind === 'number' && cents.has(c) ? { kind: 'money', n: Math.round(x.n / 100) } : { ...x }; });
+    const cells = row.map((t, c): Cell => { const x = plainCell(t, r, c); return x.kind === 'number' && cents.has(c) ? { kind: 'money', n: Math.round(x.n / 100) } : { ...x }; });
     row.forEach((t, c) => { if (IN_CENTS.test(t)) cents.add(c); });
     const [name, many, more] = row.flatMap((t, i) => (t ? [i] : [])); const x = many === undefined ? undefined : cells[many]!;
     const count = x?.kind === 'amount' || (x?.kind === 'text' && THINGS.test(inDigits(row[many!]!))) ? piecesIn(row[many!]!, x) : null;
     // "Bath bombs | 24 ct" over lines with prices is a name and its batch size. A bare "4", "(4)" or "set of 4" above the headings, or above labels and then the headings, is likely one, so it is filled in.
-    const under = count ? grid[r + 1] : grid.slice(r + 1, r + 9).find((y) => ![1, 2].includes(y.filter(Boolean).length));
+    const below = count ? 0 : grid.slice(r + 1, r + 9).findIndex((y) => ![1, 2].includes(y.filter(Boolean).length)); const under = below < 0 ? -1 : r + 1 + below;
     const maybe = count || !x || overLines(under) !== 'headings' ? null : Number(BESIDE_NAME.exec(row[many!]!)?.[1] ?? 0) || (x.kind === 'amount' && unit(x.unit).dim === 'count' ? x.n / M : null);
     if ((count || maybe) && name !== undefined && more === undefined && cells[name]!.kind === 'text'
       && !grid[r - 1]?.some(Boolean) && !BY_PIECE.test(row[name]!) && !isGroupName(row[name]!) && !MAKES_ROW.test(row[name]!) && overLines(under)) {
@@ -310,15 +315,15 @@ function joinUnits(grid: Grid): Grid {
 
 /** Works out one section again after the user picks a different layout for it. */
 export function resection(sheet: Grid, section: Section, kind: Kind, mark: DecimalMark, header = section.header): Section {
-  const { off: _, lots: __, sets: ___, doubt: ____, either, ...rest } = section; const whole = joinHeadings(sheet);
+  const { off: _, lots: __, sets: ___, doubt: ____, either, ...rest } = section; const whole = keepStored(sheet, joinHeadings(sheet));
   if (kind === 'ignore') return { ...rest, header, kind, roles: section.roles.map(() => 'ignore'), off: true };
-  const grid = inside(whole, section.cols, '');
+  const grid = keepStored(whole, inside(whole, section.cols, ''));
   return { ...rest, header, ...rolesFor(grid, cellsOf(grid, mark), { ...section, header }, kind), kind, ...(either === undefined ? {} : { either: false }) };
 }
 
 /** Cuts one part in two where the user says a new one starts: below a row, or to the right of a column. The new part is read afresh. */
 export function splitSection(sheet: Grid, sections: Section[], index: number, at: { row: number } | { col: number }, mark: DecimalMark): Section[] {
-  const s = sections[index]!; const grid = joinHeadings(sheet);
+  const s = sections[index]!; const grid = keepStored(sheet, joinHeadings(sheet));
   const [lo, hi] = s.cols ?? [0, grid[0]!.length];
   const fresh = (start: number, end: number, cols: Section['cols']): Section[] => {
     const found = findTables(grid, cellsOf(grid, mark), start, end, cols);
@@ -360,7 +365,8 @@ export function remember(draft: Draft): Record<string, Known> {
 }
 
 export function readSheet(original: Grid, fixes: Fixes): Draft {
-  const joined = joinHeadings(applyEdits(original, fixes.edits));
+  // What the maker retyped is text like any other.
+  const joined = keepStored(original, joinHeadings(applyEdits(original, fixes.edits)), fixes.edits);
   const guessed = decimalMark(joined);
   const mark = fixes.mark ?? guessed.mark;
   const cells = cellsOf(joined, mark);
@@ -370,7 +376,8 @@ export function readSheet(original: Grid, fixes: Fixes): Draft {
   const { raw, sections } = collect(grid, cells, found, fixes, unread);
   const questions: Question[] = [];
   // "1,5" and "2.50" can only be read one way. "1,500" cannot.
-  if (guessed.mixedMarks && !fixes.mark && grid.some((row) => row.some((t) => /(?<![\d.,])[1-9]\d{0,2}[.,]\d{3}(?!\d)/.test(t)))) {
+  keepStored(joined, grid);
+  if (guessed.mixedMarks && !fixes.mark && grid.some((row, r) => row.some((t, c) => /(?<![\d.,])[1-9]\d{0,2}[.,]\d{3}(?!\d)/.test(t) && !isStored(joined, r, c)))) {
     questions.push({ id: 'mark', kind: 'mark', text: 'Some amounts use a point and some use a comma. Which one marks the cents in this sheet?' });
   }
   if (!fixes.sections) questions.push(...askLayout(grid, cells, sections, raw));
@@ -1485,7 +1492,7 @@ export function answerCost(grid: Grid, sections: Section[], index: number, col: 
     const same = (c: number) => c === col || (!!s.sets && s.sets[c] !== null && s.roles[c] === s.roles[col]);
     const roles = s.roles.map((r, c): Role => (same(c) ? role : r === role ? 'ignore' : r));
     if (role !== 'packPrice') return { ...s, roles };
-    const cells = cellsOf(grid.slice(s.start, s.end), mark);
+    const cells = cellsOf(grid.slice(s.start, s.end), mark, grid, s.start);
     const size = roles.findIndex((r, c) => (r === 'ignore' || r === 'note') && s.units[c] !== PERCENT && cells.filter((row) => isNumeric(row[c]!) && row[c]!.kind !== 'money').length > 1);
     if (size >= 0) roles[size] = 'packSize';
     return { ...s, roles, packs: true };

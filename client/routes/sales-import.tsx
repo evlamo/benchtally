@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { splitText, type Grid } from '../../shared/import/grid.ts';
 import { nameKey, nearest } from '../../shared/import/names.ts';
+import { splitText, type Grid, type Numeric } from '../../shared/import/grid.ts';
 import { dateOrder, fingerprint, resolveColumns, safeColumns, splitRisk, withNumbers, readSales, SALE_ROLES, unclearPrice, type DateOrder, type Counted, type OrderAmount, type SaleColumns, type SaleLine, type SaleOrder, type SaleRole } from '../../shared/import/sales.ts';
 import { movesPast } from '../../shared/edit.ts';
 import type { DecimalMark } from '../../shared/money.ts';
@@ -31,8 +31,8 @@ export function ImportSales() {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [error, setError] = useState('');
   const [result, setResult] = useState<Result | null>(null);
-  const read = (text: string) => {
-    const r = splitText(text);
+  const read = (text: string, numeric?: Numeric) => {
+    const r = splitText(text, numeric);
     if (!r.ok) { setError(r.reason); return; }
     if (r.grid.length < 2) { setError('That has no rows under its headings. Include the heading row and at least one sale.'); return; }
     setError(''); setSheet({ grid: r.grid, mark: r.mark });

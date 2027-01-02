@@ -1,5 +1,5 @@
 import { M, parseNumber, type DecimalMark } from '../money.ts';
-import type { Grid } from './grid.ts';
+import { markAt, type Grid } from './grid.ts';
 
 export type SaleRole = 'date' | 'order' | 'product' | 'qty' | 'price' | 'total' | 'postage' | 'discount' | 'fee' | 'refund' | 'canceled';
 export const SALE_ROLES: { role: SaleRole; name: string; needed: boolean; hint: string }[] = [
@@ -37,7 +37,7 @@ export function unclearPrice(grid: Grid, cols: SaleColumns, mark: DecimalMark, r
   const col = cols.price ?? cols.total;
   if (col === undefined || cols.qty === undefined || !reading.ambiguousAmount(col)) return null;
   for (let row = 1; row < grid.length; row++) {
-    const qty = parseNumber(grid[row]![cols.qty] ?? '', mark); const amount = money(grid[row]![col] ?? '', mark);
+    const qty = parseNumber(grid[row]![cols.qty] ?? '', markAt(grid, row, cols.qty, mark)); const amount = money(grid[row]![col] ?? '', markAt(grid, row, col, mark));
     if (qty && qty > M && qty % M === 0 && amount) return { row, qty: qty / M, amount };
   }
   return null;
@@ -152,6 +152,7 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
   const reading = resolveColumns(grid); const { shopify } = reading;
   const cols = safeColumns(grid, chosen, reading);
   const cell = (r: number, role: SaleRole) => grid[r]?.[cols[role] ?? -1]?.trim() ?? '';
+  const markOf = (r: number, role: SaleRole) => markAt(grid, r, cols[role], mark);
   const statuses = new Set(reading.statuses);
   if (cols.canceled !== undefined) statuses.add(cols.canceled);
   const codes = new Map<string, string>();
@@ -192,11 +193,11 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
       const label = get(r, 'product'); const raw = get(r, priced);
       const summary = !label && !raw; (summary ? summaries : items).push(r);
       const count = get(r, 'qty');
-      const qty = summary || cols.qty === undefined ? M : /^[\d.,]+$/.test(count) && !/[.,]\d{6}\d*[1-9]/.test(count) ? parseNumber(count, mark) : null;
+      const qty = summary || cols.qty === undefined ? M : /^[\d.,]+$/.test(count) && !/[.,]\d{6}\d*[1-9]/.test(count) ? parseNumber(count, markOf(r, 'qty')) : null;
       const day = get(r, 'date');
       if (r !== row && !get(r, 'order') && !day && !summary) reasons.push(`Row ${r + 1}: missing order number and date. Check which sale it belongs to`);
       const back = /[-(]/.test(raw) || (!summary && /[-(]/.test(count)) || kinds.some(k => /[-(]/.test(get(r, k)))
-        || (summary && (money(get(r, 'refund'), mark) ?? 0) > 0);
+        || (summary && (money(get(r, 'refund'), markOf(r, 'refund')) ?? 0) > 0);
       for (const i of statuses) {
         const value = grid[r]![i]?.trim();
         if (!value || /^(?:no|false|n|not[ _-]?(?:cancell?ed|refunded|void(?:ed)?))$/i.test(value)) continue;
@@ -227,7 +228,7 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
         else date = d;
       }
       if (summary) continue;
-      const price = money(raw, mark);
+      const price = money(raw, markOf(r, priced));
       if (!label) reasons.push(`Row ${r + 1}: no product name`);
       if (price === null) reasons.push(`Row ${r + 1}: price ${raw || '(blank)'} is ${/[-(]/.test(raw) ? 'below zero' : 'unreadable'}`);
       if (!qty || qty < M || qty % M || qty > 100_000 * M) reasons.push(`Row ${r + 1}: quantity ${get(r, 'qty') || '(blank)'} must be a whole number, 1 or more, up to 100,000`);
@@ -243,7 +244,7 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
     if (!items.length) reasons.push('No item and price');
     const amounts = (rs: number[], k: OrderAmount) => rs.flatMap(r => {
       const text = get(r, k); if (!text) return [];
-      const value = money(text, mark);
+      const value = money(text, markOf(r, k));
       if (value === null || value % CENT) {
         reasons.push(`Row ${r + 1}: ${ON_ORDER[k]} ${text} is ${/[-(]/.test(text) ? 'below zero' : 'not a readable amount in whole cents'}`); return [];
       }
@@ -252,8 +253,8 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
     // Compare the original rows, not the parts produced by cent rounding.
     let extra = 0;
     if (!reasons.length && items.length > 1 && cols[priced] !== undefined && reading.ambiguousAmount(cols[priced])) {
-      const total = money(get(items[0]!, priced), mark);
-      if (total && items.every(r => money(get(r, priced), mark) === total)) {
+      const total = money(get(items[0]!, priced), markOf(items[0]!, priced));
+      if (total && items.every(r => money(get(r, priced), markOf(r, priced)) === total)) {
         extra = lines.reduce((sum, line) => sum + line.qty * line.price, 0) - total;
         if (whole) {
           // No individual prices were supplied. Divide across units without losing a cent.
@@ -293,8 +294,8 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
       // Tax is not a sale. Only remove it when the file proves the entire order was refunded.
       const confirms = (heading: string, expected: number) => {
         const col = grid[0]!.findIndex(h => h.trim().toLowerCase() === heading);
-        const values = rows.map(r => grid[r]![col]?.trim()).filter(Boolean);
-        return values.length > 0 && values.every(v => money(v!, mark) === expected);
+        const values = rows.flatMap(r => { const v = grid[r]![col]?.trim(); return v ? [money(v, markAt(grid, r, col, mark))] : []; });
+        return values.length > 0 && values.every(v => v === expected);
       };
       if (shopify && /^refunded amount$/i.test(cell(0, 'refund')) && paid % CENT === 0 && confirms('total', refund) && confirms('taxes', refund - paid)) refund = paid;
       else reasons.push('Refund is more than the sale before tax');

@@ -1,9 +1,10 @@
-import { MAX_ROWS } from './grid.ts';
+import { MAX_ROWS, type Numeric } from './grid.ts';
 
 // Opens an Excel workbook on the user's own device. Only what a sheet shows is read: text, numbers with their
 // currency, percent or unit, and dates. Formulas are never run. Their last saved result is used.
 
-export interface Tab { name: string; rows: string[][] }
+/** `numeric` lists the cells, as "row,column", that the workbook stores as numbers with decimals. Their point is always a decimal point. */
+export interface Tab { name: string; rows: string[][]; numeric?: Numeric }
 /** `closed` names the sheets that show but were not opened, because a workbook had too many. */
 export interface Book { tabs: Tab[]; closed: string[] }
 /** Thrown with a sentence for the user. */
@@ -119,28 +120,31 @@ async function open(bytes: Uint8Array): Promise<Book> {
   for (const s of shows.slice(0, MAX_TABS)) {
     const xml = await get(target.get(attr(s.head, 'id')) ?? '');
     if (xml === null) continue; // a chart on a sheet of its own
-    const rows: string[][] = []; let last = 0;
+    const rows: string[][] = []; const numeric: Numeric = []; let last = 0;
     for (const row of tags(xml, 'row')) {
       const at = Number(attr(row.head, 'r') ?? last + 1);
-      const cells: string[] = [];
+      const cells: string[] = []; const numbers: number[] = [];
       for (const c of tags(row.body, 'c')) {
         const ref = attr(c.head, 'r'); const col = ref ? colOf(ref) : cells.length;
         if (col >= MAX_COLS) break;
         const kind = attr(c.head, 't'); const raw = tags(c.body, 'v')[0]?.body;
         if (raw === undefined && /<f\b/.test(c.body)) unsaved++;
+        const number = raw !== undefined && !['inlineStr', 'e', 's', 'str', 'b'].includes(kind ?? '');
         const text = kind === 'inlineStr' ? words(c.body) : raw === undefined || kind === 'e' ? '' : kind === 's' ? strings[Number(raw)] ?? '' : kind === 'str' || kind === 'b' ? plain(raw) : shown(plain(raw), looks[Number(attr(c.head, 's') ?? 0)] ?? PLAIN, from1904);
         while (cells.length < col) cells.push('');
         cells[col] = text.replace(/\s+/g, ' ').trim();
+        if (number && /\d\.\d/.test(text) && Number.isFinite(Number(plain(raw!)))) numbers.push(col);
       }
       while (cells.length && !cells.at(-1)) cells.pop();
       if (!cells.length) continue;
       // Rows keep their numbers, except past a long empty stretch.
       const gap = at - last - 1; last = at;
       for (let i = 0; i < (gap > 30 ? 1 : gap); i++) rows.push([]);
+      for (const col of numbers) numeric.push(`${rows.length},${col}`);
       rows.push(cells);
       if (rows.length > MAX_ROWS) break;
     }
-    if (rows.length) out.push({ name: attr(s.head, 'name') ?? '', rows });
+    if (rows.length) out.push({ name: attr(s.head, 'name') ?? '', rows, ...(numeric.length ? { numeric } : {}) });
   }
   if (unsaved) throw new XlsxError('That file has formulas with no saved results, so their numbers are missing. Open it in your spreadsheet, save it, and choose it again. Or copy the cells and paste them here.');
   if (!out.length) throw new XlsxError('There is nothing in that workbook yet.');
@@ -151,6 +155,15 @@ const cell = (t: string): string => (/["\t\n]/.test(t) ? `"${t.replace(/"/g, '""
 const DEFAULT_NAME = /^(sheet|tabelle|blad|feuil|hoja|foglio|planilha|table) ?\d*$/i;
 
 /** Sheets as pasted text, one under another. With several, each starts with its own name, which is often the product's. */
-export const tabsText = (tabs: Tab[]): string => tabs
-  .map((t) => [...(tabs.length > 1 && !DEFAULT_NAME.test(t.name.trim()) ? [[t.name.trim()]] : []), ...t.rows].map((r) => r.map(cell).join('\t')).join('\n'))
-  .join('\n\n');
+export const tabsText = (tabs: Tab[]): string => tabsSheet(tabs).text;
+/** The same text, with the cells in it that were stored as numbers. */
+export function tabsSheet(tabs: Tab[]): { text: string; numeric: Numeric } {
+  const numeric: Numeric = []; let at = 0;
+  const text = tabs.map((t) => {
+    const name = tabs.length > 1 && !DEFAULT_NAME.test(t.name.trim()) ? [[t.name.trim().replace(/\s+/g, ' ')]] : []; const from = at + name.length;
+    for (const id of t.numeric ?? []) { const [r, c] = id.split(','); numeric.push(`${from + Number(r)},${c}`); }
+    at = from + t.rows.length + 1;
+    return [...name, ...t.rows].map((r) => r.map(cell).join('\t')).join('\n');
+  }).join('\n\n');
+  return { text, numeric };
+}
