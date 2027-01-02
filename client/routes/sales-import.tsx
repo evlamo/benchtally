@@ -4,7 +4,6 @@ import { nameKey, nearest } from '../../shared/import/names.ts';
 import { splitText, type Grid, type Numeric } from '../../shared/import/grid.ts';
 import { dateOrder, fingerprint, resolveColumns, safeColumns, splitRisk, withNumbers, readSales, SALE_ROLES, unclearPrice, type DateOrder, type Counted, type OrderAmount, type SaleColumns, type SaleLine, type SaleOrder, type SaleRole } from '../../shared/import/sales.ts';
 import { movesPast } from '../../shared/edit.ts';
-import type { DecimalMark } from '../../shared/money.ts';
 import { orderDefaults, orderFees } from '../../shared/recipe.ts';
 import type { Review } from '../../backend/repeats.ts';
 import type { Effect } from '../../shared/types.ts';
@@ -15,9 +14,10 @@ import { Page } from '../parts/shell.tsx';
 import { count, dayText, EarlyNote, SaveError, SelectField, SideNote, TextField, toFirstError, useSave } from '../parts/ui.tsx';
 import { feeRule, useShop } from '../store.tsx';
 import { PasteBox } from '../parts/paste.tsx';
+import { useSalesMark } from '../parts/mark.tsx';
 import { LastSales, SalesGo, UndoImport } from '../parts/undo.tsx';
 
-interface Sheet { grid: Grid; mark: DecimalMark }
+interface Sheet { grid: Grid }
 const AMOUNT_NAMES: Record<OrderAmount, string> = { postage: 'Postage', discount: 'Discounts', fee: 'Selling fees', refund: 'Refunds' };
 const itemsText = (items: SaleLine[]) => items.map(l => `${l.qty} x ${l.label}`).join(', ');
 const differences = (saved: Review['possible'][number], file: SaleOrder, paid: number) => {
@@ -35,7 +35,7 @@ export function ImportSales() {
     const r = splitText(text, numeric);
     if (!r.ok) { setError(r.reason); return; }
     if (r.grid.length < 2) { setError('That has no rows under its headings. Include the heading row and at least one sale.'); return; }
-    setError(''); setSheet({ grid: r.grid, mark: r.mark });
+    setError(''); setSheet({ grid: r.grid });
   };
   if (result) return <Finished result={result} again={() => { setResult(null); setSheet(null); }} />;
   if (!sheet) {
@@ -57,11 +57,12 @@ export function ImportSales() {
 function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone: (r: Result) => void }) {
   const s = useShop();
   const save = useSave();
-  const { grid, mark } = sheet;
+  const { grid } = sheet;
   const heading = grid[0]!;
   const print = useMemo(() => fingerprint(heading), [heading]);
   const reading = useMemo(() => resolveColumns(grid), [grid]);
   const [cols, setCols] = useState<SaleColumns>(reading.cols);
+  const marks = useSalesMark(grid, cols); const { mark } = marks;
   const [remembered, setRemembered] = useState(false);
   const [answered, setAnswered] = useState<SaleRole[]>([]);
   const pending = reading.questions.filter(q => !answered.includes(q.role));
@@ -108,8 +109,8 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const use = settled ?? order;
   const priced = cols.price ?? cols.total;
   const unclear = useMemo(() => unclearPrice(grid, cols, mark, reading), [grid, cols, mark, reading]);
-  const ask = !priceKnown && unclear !== null;
-  const ready = loaded && cols.date !== undefined && cols.product !== undefined && priced !== undefined && use !== null && !ask;
+  const ask = !priceKnown && unclear !== null && !marks.open;
+  const ready = loaded && cols.date !== undefined && cols.product !== undefined && priced !== undefined && use !== null && !ask && !marks.open;
   const [scope, setScope] = useState<'line' | 'order' | null>(null);
   const [decisions, setDecisions] = useState(new Map<string, boolean>());
   const perLine = useMemo(() => ready ? readSales(grid, cols, use!, mark, addUp, false, decisions) : null, [ready, grid, cols, use, mark, addUp, decisions]);
@@ -231,6 +232,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   const issue = pending.length ? ['Choose the columns', '[data-testid^="choose-"] button']
     : columns.length ? [status, 'missing']
     : use === null ? [status, '[name="order"]']
+    : marks.open ? ['Check the decimal mark', '[data-testid="ask-mark"] button']
     : ask ? [status, '[data-testid="ask-price"] button']
     : askSplit ? ['Check the order numbers', '[data-testid="split"] input']
     : askStatus ? ['Check for cancellations', '[data-testid="status-question"][data-open="true"] button']
@@ -324,6 +326,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
           <p>Where "{title(priced!)}" repeats on every line of an order, is it for each line{cols.price !== undefined && ' at the price per item'} or the whole order? Compare the file totals before refunds and repeats. A whole order total is shared equally across items, with any spare cents on the first items.</p>
           <div className="row">{(['line', 'order'] as const).map(k => <button key={k} type="button" aria-pressed={scope === k} className={scope === k ? 'btn' : 'btn plain'} onClick={() => setScope(k)}>{k === 'line' ? 'Each line' : 'Whole order'}: {s.$(k === 'line' ? lineSum : lineSum - extra)}</button>)}</div>
         </div>}
+        {marks.ask}
         {ask && <fieldset className="note stack-s" data-testid="ask-price"><legend className="sr">What the {heading[priced!]} column holds</legend>
           <p><span className="strong">Is "{heading[priced!]}" the price of one, or the total for the line?</span> Row {unclear.row + 1} has {unclear.qty} of {grid[unclear.row]![cols.product ?? -1]?.slice(0, 50) || 'one product'} and {s.$(unclear.amount)}.</p>
           <div className="row"><button type="button" className="btn plain" onClick={() => setCol('total', String(priced))}>Total for the line: {unclear.qty} for {s.$(unclear.amount)}</button><button type="button" className="btn plain" onClick={() => setCol('price', String(priced))}>Price of one: {unclear.qty} for {s.$(unclear.amount * unclear.qty)}</button></div></fieldset>}

@@ -35,3 +35,21 @@ test('F10: numbers from an Excel file of sales keep their value', async ({ page 
   await guest(page); await page.goto('/sales/import'); await page.getByLabel('CSV or Excel file').setInputFiles(path);
   await expect(page.getByTestId('sales-totals')).toContainText('Buyers paid $117.50');
 });
+
+const sales = async (page: Page, text: string) => { await guest(page); await page.goto('/sales/import'); await page.getByLabel('Paste your sales').fill(text); await page.getByRole('button', { name: 'Read my sales' }).click(); };
+
+test('F23: a currency code does not hide the decimal mark', async ({ page }) => {
+  await sales(page, 'Date;Item;Price\n2026-03-01;Oak table;EUR 1.250\n2026-03-02;Fig candle;EUR 12,50');
+  await expect(page.getByTestId('sales-totals')).toContainText('Buyers paid $1,262.50');
+});
+
+test('F23: mixed decimal marks in a sales file are asked about', async ({ page }) => {
+  await sales(page, 'Date;Item;Price\n2026-03-01;Oak table;1.250\n2026-03-02;Fig candle;12,50\n2026-03-03;Pine candle;9.50');
+  const ask = page.getByTestId('ask-mark'); const save = page.locator('.savebar .btn');
+  await expect(ask).toContainText('1.250'); await expect(save).toBeDisabled(); await expect(page.getByTestId('sales-totals')).toHaveCount(0);
+  await noSideScroll(page, 'decimal mark'); await axe(page, 'decimal mark');
+  await ask.getByRole('button', { name: /\$1,250\.00/ }).click();
+  await expect(page.getByTestId('sales-totals')).toContainText('Buyers paid $1,272.00'); await expect(save).toBeEnabled();
+  await ask.getByRole('button', { name: /\$1\.25/ }).click();
+  await expect(page.getByTestId('sales-totals')).toContainText('Buyers paid $23.25');
+});

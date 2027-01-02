@@ -1,5 +1,5 @@
 import { M, parseNumber, type DecimalMark } from '../money.ts';
-import { markAt, type Grid } from './grid.ts';
+import { isStored, markAt, type Grid } from './grid.ts';
 
 export type SaleRole = 'date' | 'order' | 'product' | 'qty' | 'price' | 'total' | 'postage' | 'discount' | 'fee' | 'refund' | 'canceled';
 export const SALE_ROLES: { role: SaleRole; name: string; needed: boolean; hint: string }[] = [
@@ -43,12 +43,35 @@ export function unclearPrice(grid: Grid, cols: SaleColumns, mark: DecimalMark, r
   return null;
 }
 
+const bare = (text: string) => text.trim().replace(/^(?:CA|NZ|A)?[$£€]|^(?:USD|GBP|CAD|EUR|AUD|NZD)\s*|\s*(?:USD|GBP|CAD|EUR|AUD|NZD|[$£€])$/i, '').trim();
 /** Never strip a sign, read a recipe expression, or round a seventh decimal. */
 function money(text: string, mark: DecimalMark): number | null {
-  const raw = text.trim().replace(/^(?:CA|NZ|A)?[$£€]|^(?:USD|GBP|CAD|EUR|AUD|NZD)\s*|\s*(?:USD|GBP|CAD|EUR|AUD|NZD|[$£€])$/i, '').trim();
+  const raw = bare(text);
   if (!/^[\d.,]+$/.test(raw) || /[.,]\d{6}\d*[1-9]\d*$/.test(raw)) return null;
   const n = parseNumber(raw, mark);
   return n !== null && n <= 9_000_000 * M ? n : null;
+}
+
+/** The mark a number can only have been written with, or null when it shows none or could be either. */
+function markShown(t: string): DecimalMark | null {
+  const m = /^\d*([.,])(\d+)$/.exec(t);
+  if (m) return m[2]!.length === 3 && /^[1-9]\d{0,2}[.,]/.test(t) ? null : m[1] as DecimalMark;
+  if (/^\d{1,3}(,\d{3})+\.\d+$|^\d{1,3}(,\d{3}){2,}$/.test(t)) return '.';
+  return /^\d{1,3}(\.\d{3})+,\d+$|^\d{1,3}(\.\d{3}){2,}$/.test(t) ? ',' : null;
+}
+/** The decimal mark of the chosen money and quantity columns. `unclear` is an amount that reads two ways in a file that uses both marks. */
+export function salesMark(grid: Grid, cols: SaleColumns): { mark: DecimalMark; unclear: { text: string; point: number; comma: number; money: boolean } | null } {
+  const votes = { '.': 0, ',': 0 }; let open: { text: string; point: number; comma: number; money: boolean } | null = null;
+  const used = (['price', 'total', 'postage', 'discount', 'fee', 'refund', 'qty'] as const).flatMap((role) => (cols[role] === undefined ? [] : [{ role, c: cols[role] }]));
+  for (const { role, c } of used) for (let r = 1; r < grid.length; r++) {
+    const text = grid[r]![c]?.trim(); if (!text || !/[.,]/.test(text) || isStored(grid, r, c)) continue;
+    const t = role === 'qty' ? text : bare(unsigned(text)); if (!/^[\d.,]+$/.test(t)) continue;
+    const shown = markShown(t); if (shown) { votes[shown]++; continue; }
+    if (open) continue;
+    const point = parseNumber(t, '.'); const comma = parseNumber(t, ',');
+    if (point !== null && comma !== null && point !== comma) open = { text, point, comma, money: role !== 'qty' };
+  }
+  return { mark: votes[','] > votes['.'] ? ',' : '.', unclear: votes[','] && votes['.'] ? open : null };
 }
 
 /** Shares a line total between its items to the cent, so the parts always add up to it. */
