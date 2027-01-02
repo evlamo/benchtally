@@ -178,7 +178,7 @@ function EntryDialog<T extends object, R>({ title, label, entry, onClose, onSubm
 }
 
 /** Both versions of what two tabs changed, side by side. */
-function ClashNote<T extends object, R>({ clash: { fields, mine, there }, words }: { clash: Clash<T, R>; words: Words<T> }) {
+export function ClashNote<T extends object, R>({ clash: { fields, mine, there }, words }: { clash: Clash<T, R>; words: Words<T> }) {
   const ref = useRef<HTMLDivElement>(null); const id = useId();
   useLayoutEffect(() => { ref.current!.focus(); }, []);
   return (

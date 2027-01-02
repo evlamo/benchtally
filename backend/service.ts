@@ -7,8 +7,8 @@ import { hash } from '../shared/import/sales.ts';
 import { canUse, finishUses, listed, losesFees, openUses, orderFees, recipeMark, recipeUses, usedOnly, type MaterialLike, type RecipeLike, type SavedUse } from '../shared/recipe.ts';
 import { toBase, unit } from '../shared/units.ts';
 import { storedYear } from '../shared/schema.ts';
-import { yearSum } from '../shared/yearend.ts';
-import type { batchEdit, BatchIn, countIn, FeeIn, ImportIn, lumpIn, MaterialIn, materialEdit, moveEdit, moveIn, openingIn, purchaseEdit, PurchaseIn, RecipeIn, saleEdit, SaleIn, SalesImportIn } from '../shared/schema.ts';
+import { LUMP_KINDS, yearSum, type Lumps } from '../shared/yearend.ts';
+import type { batchEdit, BatchIn, countIn, FeeIn, ImportIn, lumpIn, lumpsEdit, MaterialIn, materialEdit, moveEdit, moveIn, openingIn, purchaseEdit, PurchaseIn, RecipeIn, saleEdit, SaleIn, SalesImportIn } from '../shared/schema.ts';
 import type { Db, Row } from './db.ts';
 import { entriesOf, load, lockedThrough, lumpsOf, recordsOut } from './ledger.ts';
 
@@ -595,6 +595,17 @@ export class Service {
     this.openYear(`${year}-12-31`);
     if (l.value === null) this.db.run('DELETE FROM lumps WHERE shop_id = ? AND year = ? AND kind = ?', this.shopId, year, l.kind);
     else this.db.run('INSERT INTO lumps (shop_id, year, kind, value, extra_ok) VALUES (?, ?, ?, ?, ?) ON CONFLICT (shop_id, year, kind) DO UPDATE SET value = excluded.value, extra_ok = excluded.extra_ok', this.shopId, year, l.kind, l.value, l.extraOk ? 1 : 0);
+  }
+  editLumps(year: number, edit: z.infer<typeof lumpsEdit>) {
+    this.openYear(`${year}-12-31`);
+    const now: Lumps = { opening: null, purchases: null, personal: null, closing: null, extraOk: false };
+    for (const l of lumpsOf(this.db, this.shopId)) if (l.year === year) { now[l.kind] = l.value; if (l.kind === 'purchases') now.extraOk = !!l.extraOk; }
+    const { entry, kept } = this.settle<Lumps>(now, edit as Partial<Lumps> & { was: Partial<Lumps> }, 'set of totals');
+    for (const kind of LUMP_KINDS) {
+      const extraOk = kind === 'purchases' && entry.extraOk;
+      if (entry[kind] !== now[kind] || (kind === 'purchases' && entry[kind] !== null && extraOk !== now.extraOk)) this.setLump(year, { kind, value: entry[kind], extraOk });
+    }
+    return { kept };
   }
   lock(year: number, today: string): void {
     const r = recordsOut(this.db, this.shopId, year, today);

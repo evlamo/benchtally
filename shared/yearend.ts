@@ -2,6 +2,8 @@ import type { YearFlow } from './engine.ts';
 import { cents } from './money.ts';
 
 export type LumpKind = 'opening' | 'purchases' | 'personal' | 'closing';
+export const LUMP_KINDS: LumpKind[] = ['opening', 'purchases', 'personal', 'closing'];
+export type Lumps = Record<LumpKind, number | null> & { extraOk: boolean };
 export interface Lump { year: number; kind: LumpKind; value: number; extraOk?: boolean }
 
 export interface YearSum {

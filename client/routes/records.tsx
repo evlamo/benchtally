@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
-import { plain } from '../../shared/money.ts';
+import { mergeEdit } from '../../shared/edit.ts';
+import { cents, plain } from '../../shared/money.ts';
 import { listed } from '../../shared/recipe.ts';
 import type { RecordsOut } from '../../shared/types.ts';
-import type { LumpKind } from '../../shared/yearend.ts';
+import { LUMP_KINDS, type LumpKind, type Lumps } from '../../shared/yearend.ts';
 import { api, ApiFail, download, today } from '../api.ts';
 import { reworkedNote } from '../parts/backup.tsx';
+import { ClashNote } from '../parts/record.tsx';
 import { Page } from '../parts/shell.tsx';
 import { count, dayText, Dialog, LoadError, Loading, MathButton, MoneyField, readNumber, SaveError, SelectField, useErrors, useSave, useToast, type Step } from '../parts/ui.tsx';
 import { useShop } from '../store.tsx';
@@ -154,33 +156,70 @@ const FIELDS: [LumpKind, string, string][] = [
   ['closing', 'Stock at the end', 'At cost. Or count the shelf instead'],
 ];
 
+const totalsOf = (d: RecordsOut): Lumps => ({ opening: d.sum.lumps.opening ?? null, purchases: d.sum.lumps.purchases ?? null, personal: d.sum.lumps.personal ?? null, closing: d.sum.lumps.closing ?? null, extraOk: d.extraOk });
+const shown = (n: number | null): string => (n === null ? '' : plain(n, 2));
+const textsOf = (t: Lumps) => Object.fromEntries(LUMP_KINDS.map((k) => [k, shown(t[k])])) as Record<LumpKind, string>;
+
+/** `was` is what each field held when it was last filled from the records. Only what differs from it is sent. */
+interface Draft { was: Lumps; v: Record<LumpKind, string>; ok: boolean }
+const draftOf = (t: Lumps): Draft => ({ was: t, v: textsOf(t), ok: t.extraOk });
+
+/** Fields nobody touched here follow what was saved elsewhere. */
+function follow(f: Draft, now: Lumps): Draft {
+  const next: Draft = { was: { ...f.was }, v: { ...f.v }, ok: f.ok };
+  for (const k of LUMP_KINDS) if (f.v[k] === shown(f.was[k])) { next.was[k] = now[k]; next.v[k] = shown(now[k]); }
+  if (f.ok === f.was.extraOk) { next.was.extraOk = now.extraOk; next.ok = now.extraOk; }
+  return next;
+}
+
 function CatchUp({ d, again }: { d: RecordsOut; again: () => void }) {
   const s = useShop();
   const save = useSave();
   const toast = useToast();
-  const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(FIELDS.map(([k]) => [k, d.sum.lumps[k] === undefined ? '' : plain(d.sum.lumps[k]!, 2)])));
-  const [ok, setOk] = useState(d.extraOk);
+  const [form, setForm] = useState<Draft>(() => draftOf(totalsOf(d)));
+  const [seen, setSeen] = useState(d);
+  if (seen !== d) { setSeen(d); setForm(follow(form, totalsOf(d))); }
+  const [clash, setClash] = useState<{ fields: (keyof Lumps)[]; mine: Lumps; there: Lumps; raw: null } | null>(null);
+  const { v, ok } = form;
   const { errors, refuse } = useErrors();
+  const words = { ...Object.fromEntries(FIELDS.map(([k, name]) => [k, [name, (t: Lumps) => (t[k] === null ? '' : s.$(t[k]!))]])), extraOk: ['My total leaves those out', (t: Lumps) => (t.extraOk ? 'Yes' : 'No')] } as { [K in keyof Lumps]: [string, (t: Lumps) => string] };
   const go = (e: React.FormEvent) => {
     e.preventDefault();
-    const bad: Record<string, string> = {}; const out: { kind: LumpKind; value: number | null }[] = [];
-    for (const [k, name] of FIELDS) { const r = readNumber(v[k] ?? '', name.toLowerCase(), { blank: null, money: true }); if (r.error) bad[k] = r.error; else out.push({ kind: k, value: r.value }); }
+    const bad: Record<string, string> = {}; const mine: Lumps = { ...form.was, extraOk: ok };
+    for (const [k, name] of FIELDS) { const r = readNumber(v[k], name.toLowerCase(), { blank: null, money: true }); if (r.error) bad[k] = r.error; else mine[k] = r.value === null ? null : cents(r.value); }
     if (refuse(bad)) return;
+    const { was } = form;
+    const changed = Object.fromEntries((Object.keys(mine) as (keyof Lumps)[]).filter((k) => mine[k] !== was[k]).map((k) => [k, mine[k]]));
     void save.run(async (key) => {
-      for (const l of out) if (l.value !== (d.sum.lumps[l.kind] ?? null) || (l.kind === 'purchases' && ok !== d.extraOk)) await api.send('POST', `/records/${d.year}/lump`, { ...l, extraOk: l.kind === 'purchases' && ok }, `${key}-${l.kind}`);
-      await s.refresh(); again(); toast(`Totals for ${d.year} saved.`);
+      let kept: (keyof Lumps)[] = [];
+      try {
+        if (Object.keys(changed).length) kept = (await api.send<{ kept: (keyof Lumps)[] }>('POST', `/records/${d.year}/lumps`, { ...changed, was }, key)).kept;
+      } catch (err) {
+        if (!(err instanceof ApiFail) || err.code !== 'changed') throw err;
+        const there = totalsOf(await api.get<RecordsOut>(`/records/${d.year}`));
+        setClash({ fields: (err.field ?? '').split(',') as (keyof Lumps)[], mine, there, raw: null }); again();
+        return;
+      }
+      setForm(draftOf(totalsOf(await api.get<RecordsOut>(`/records/${d.year}`))));
+      await s.refresh(); again(); toast(`Totals for ${d.year} saved.${kept.length ? ` What you saved elsewhere was kept too: ${kept.map((k) => words[k][0].toLowerCase()).join(', ')}.` : ''}`);
     });
+  };
+  const settle = (winner: 'mine' | 'saved') => {
+    const { entry } = mergeEdit(form.was, clash!.mine, clash!.there, winner);
+    setForm({ was: clash!.there, v: textsOf(entry), ok: entry.extraOk }); setClash(null);
   };
   const both = !!v.purchases && d.detailedPurchases > 0;
   return (
     <section className="sheet" id="catch-up" aria-labelledby="catch-h" style={{ scrollMarginTop: 16 }}>
+      {clash ? <div className="stack"><h2 id="catch-h">Didn't track {d.year}?</h2><ClashNote clash={clash} words={words} />
+        <div className="row"><button type="button" className="btn" onClick={() => settle('mine')}>Use mine</button><button type="button" className="btn plain" onClick={() => settle('saved')}>Use the saved one</button></div></div> : (
       <form className="stack" onSubmit={go} noValidate>
         <div><h2 id="catch-h">Didn't track {d.year}?</h2><p className="quiet">Four totals are enough. They are added to anything you have recorded.</p></div>
-        <div className="fields">{FIELDS.map(([k, name, hint]) => <MoneyField key={k} currency={s.shop.currency} label={name} hint={hint} value={v[k] ?? ''} error={errors[k]} onChange={(x) => setV({ ...v, [k]: x })} />)}</div>
-        {both && <div className="note"><p>You also recorded {count(d.detailedPurchases, 'purchase')} one by one in {d.year}. Your typed total is added on top, so the same purchase may be counted twice.</p><label className="check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />My total leaves those out</label></div>}
+        <div className="fields">{FIELDS.map(([k, name, hint]) => <MoneyField key={k} currency={s.shop.currency} label={name} hint={hint} value={v[k]} error={errors[k]} onChange={(x) => setForm({ ...form, v: { ...v, [k]: x } })} />)}</div>
+        {both && <div className="note"><p>You also recorded {count(d.detailedPurchases, 'purchase')} one by one in {d.year}. Your typed total is added on top, so the same purchase may be counted twice.</p><label className="check"><input type="checkbox" checked={ok} onChange={(e) => setForm({ ...form, ok: e.target.checked })} />My total leaves those out</label></div>}
         <SaveError error={save.error} />
         <div><button type="submit" className="btn plain" disabled={save.busy}>{save.busy ? 'Saving' : 'Save these totals'}</button></div>
-      </form>
+      </form>)}
     </section>
   );
 }

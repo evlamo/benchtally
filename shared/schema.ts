@@ -94,6 +94,10 @@ export const saleEdit = saleIn.extend({ was: saleIn.optional().catch(undefined) 
 const moveFields = z.object({ date: day, qty: int('The amount').min(0).max(MAX), note: text(500, 'The note'), value: moneyIn('The value') }).partial();
 export const moveEdit = moveFields.extend({ was: moveFields.optional().catch(undefined) });
 
+const lumpFields = z.object({ opening: cashIn('The total').nullable(), purchases: cashIn('The total').nullable(), personal: cashIn('The total').nullable(), closing: cashIn('The total').nullable(), extraOk: z.boolean() }).partial();
+/** The four totals of a year in one go. Only what was changed needs to be sent. */
+export const lumpsEdit = lumpFields.extend({ was: lumpFields });
+
 /** Deleting a set of fees names how many recipes the maker was told use it. */
 export const feeGone = z.object({ recipes: z.number().int().min(0).optional() });
 
