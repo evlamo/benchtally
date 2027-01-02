@@ -49,6 +49,8 @@ export interface ItemState {
   lastCount: string | null;
   /** Whether the maker ever said how much there is, by a count or as starting stock. A purchase alone does not say that. */
   known: boolean;
+  /** What is on the shelf has no known value, or only part of it. */
+  unpriced?: true;
 }
 
 /** More left the shelf than ever arrived. A product counts even if none was ever made. A material nobody has counted or bought is only "not counted yet". */
@@ -230,11 +232,12 @@ function run(
     for (const s of states.values()) if (s.v >= 0) above += s.v; else below += s.v;
     return [above, below];
   };
+  const mark = () => { if (keepEnds) for (const [id, s] of states) { if (s.q > 0 && partStock.has(id)) s.unpriced = true; else delete s.unpriced; } };
   const close = () => { if (flow) [flow.endValue, flow.endBelow] = totals(); };
   const open = (year: number): YearFlow => {
     if (flow && flow.year === year) return flow;
     if (flow) {
-      close();
+      close(); mark();
       const shelf = keepEnds ? new Map([...states].map(([id, s]) => [id, { ...s }])) : null;
       if (shelf) ends.set(flow.year, shelf);
       for (let y = flow.year + 1; y < year; y++) { years.set(y, blank(y, flow.endValue, flow.endBelow)); if (shelf) ends.set(y, shelf); }
@@ -401,7 +404,7 @@ function run(
     }
   }
   placeStarts('9999');
-  close();
+  close(); mark();
   return { items: states, costs, years, ends, before, trace };
 }
 

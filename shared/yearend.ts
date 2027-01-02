@@ -90,6 +90,8 @@ export interface CheckInput {
   neverRecorded: string[];
   belowZero: string[];
   noPrice: string[];
+  /** Some of `noPrice` is stock on the shelf at the end of the year. */
+  unpricedStock?: boolean;
   /** Products with a batch whose recipe had a line that could not be worked out. */
   unfinished: string[];
   /** Entries from before the first day of records, which is `start`. Starting stock does not count for them. */
@@ -120,7 +122,7 @@ export function checklist(c: CheckInput): CheckItem[] {
     add('endtwice', 'You typed an end value and the shelf also has counted stock. The two are being added together.', '#catch-up', 'Keep only one', 'Remove the typed end value if the shelf count covers everything.');
   }
   if (c.belowZero.length) add('below', `${c.belowZero.length} item${s(c.belowZero.length)} below zero, so a purchase or batch is missing.`, '/shelf?show=below', 'See them', list(c.belowZero));
-  if (c.noPrice.length) add('price', `${c.noPrice.length} material${s(c.noPrice.length)} used with no price.`, '/shelf?show=noprice', 'Add prices', list(c.noPrice));
+  if (c.noPrice.length) add('price', c.unpricedStock ? `${c.noPrice.length} item${s(c.noPrice.length)} with no price, so stock counts for too little.` : `${c.noPrice.length} material${s(c.noPrice.length)} used with no price.`, '/shelf?show=noprice', 'Add prices', list(c.noPrice));
   if (c.unfinished.length) add('unfinished', `${c.unfinished.length} product${s(c.unfinished.length)} with a batch recorded before its recipe was finished.`, '/recipes', 'Finish the recipe', list(c.unfinished));
   if (c.early) add('early', `${c.early === 1 ? 'One entry is' : `${c.early} entries are`} from before ${c.start}, the first day of your records.`, '/settings', 'Start your records earlier', 'Your starting stock is left out of what they cost.');
   if (c.unmatchedSales) add('unmatched', `${c.unmatchedSales} sold item${s(c.unmatchedSales)} not matched to a recipe.`, '/sales?show=unmatched', 'Match them');

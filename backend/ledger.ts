@@ -270,6 +270,23 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
   }
   const month12 = today >= `${year}-12-01`;
   const unfinished = new Set(inYear.flatMap((e) => (e.type === 'batch' && e.incomplete ? [e.item] : [])));
+  // Stock on the shelf at the end of the year that counts for less than it cost, or for nothing.
+  const unpriced = new Set<number>();
+  const kindOf = new Map(items.map((r) => [r.id as number, r.kind as string]));
+  for (const [id, s] of shelf) {
+    if (!s.unpriced) continue;
+    if (kindOf.get(id) === 'material') { unpriced.add(id); continue; }
+    // Finished goods get their value from what went into them.
+    let made = false;
+    for (const e of d.entries) {
+      if (e.type !== 'batch' || e.item !== id || e.date > end || !loaded.result.costs.get(e.key)?.missing) continue;
+      made = true;
+      if (e.incomplete) unfinished.add(id);
+      for (const u of e.uses) if (!loaded.result.items.get(u.item)?.last) unpriced.add(u.item);
+    }
+    if (!made) unpriced.add(id);
+  }
+  for (const id of unpriced) usedNoPrice.add(id);
   let unmatchedSales = 0; let missingCostSales = 0;
   const soldBy = new Map<string, { name: string; qty: number; sales: number; cost: number; missing: number }>();
   const nameOf = new Map(items.map((r) => [r.id as number, r.name as string]));
@@ -294,7 +311,7 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
     uncounted: month12 ? names((_, q, __, tracked, last) => tracked && q > 0 && (last ?? '') < `${year}-12-01`) : [],
     neverRecorded: names((r, q, _, tracked) => r.kind === 'material' && !tracked && q < 0),
     belowZero: names((r, q, _, tracked) => belowZero(r.kind, { q, tracked })),
-    noPrice: [...usedNoPrice].map((id) => nameOf.get(id)!).filter(Boolean),
+    noPrice: [...usedNoPrice].map((id) => nameOf.get(id)!).filter(Boolean), unpricedStock: unpriced.size > 0,
     early: earlyOut(db, shopId, `${year}-01-01`, end)?.entries ?? 0, start: longDay(shopStart),
     unfinished: [...unfinished].map((id) => nameOf.get(id)!).filter(Boolean),
     missingCostSales, unmatchedSales, detailedPurchases, extraOk, itemsEndValue: flow?.endValue ?? sum.end - (sum.lumps.closing ?? 0),
