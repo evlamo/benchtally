@@ -90,7 +90,7 @@ export class Service {
     const counts = this.db.all("SELECT item_id, place FROM moves WHERE shop_id = ? AND date = ? AND type = 'count' AND deleted = 0 AND place IS NOT NULL", this.shopId, date);
     let place: number | null = null;
     if (counts.length) {
-      const mine = new Set(entriesOf(this.db, this.shopId, date).filter((e) => Math.floor(e.seq) === seq).flatMap(touches));
+      const mine = new Set(entriesOf(this.db, this.shopId, { date }).filter((e) => Math.floor(e.seq) === seq).flatMap(touches));
       const met = [...new Set(counts.map((r) => r.item_id as number))].filter((i) => mine.has(i));
       const places = counts.map((r) => r.place as number);
       if (met.length && this.side === 'ask') {
@@ -104,7 +104,7 @@ export class Service {
   }
   /** Where in its day a count belongs: after what is recorded for that day, or before all of it. */
   private countPlace(date: string, skip?: number): number {
-    const places = entriesOf(this.db, this.shopId, date).filter((e: Entry) => e.place !== undefined && e.key !== `m${skip}`).map((e) => e.place!);
+    const places = entriesOf(this.db, this.shopId, { date }).filter((e: Entry) => e.place !== undefined && e.key !== `m${skip}`).map((e) => e.place!);
     return this.side === 'before' ? Math.min(this.shop.seq, ...places) - 1 : Math.max(this.seq(), ...places.map((p) => p + 1));
   }
 

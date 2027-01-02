@@ -157,6 +157,13 @@ export class Db {
     } finally { s.reset(true); }
   }
   all(sql: string, ...args: Value[]): Row[] { return this.ask(sql, args, (s) => { const out: Row[] = []; while (s.step()) out.push(s.get({}) as Row); return out; }); }
+  /**
+   * Many rows at once, each a list in the order of `columns`. SQLite hands them over in one piece, many times faster than row by row.
+   * For whole numbers and text only. `from` is everything after the columns, and `order` the order of the rows.
+   */
+  bulk(columns: string, from: string, args: Value[], order = ''): any[][] {
+    return JSON.parse(this.get(`SELECT json_group_array(json_array(${columns})${order ? ` ORDER BY ${order}` : ''}) AS j FROM ${from}`, ...args)!.j);
+  }
   get(sql: string, ...args: Value[]): Row | undefined { return this.ask(sql, args, (s) => (s.step() ? s.get({}) as Row : undefined)); }
   run(sql: string, ...args: Value[]): number {
     this.ask(sql, args, (s) => { s.step(); });

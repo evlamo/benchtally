@@ -3,13 +3,15 @@ import { z, type ZodType } from 'zod';
 import { hash } from '../shared/import/sales.ts';
 import * as S from '../shared/schema.ts';
 import { newMark, type Db, type Row } from './db.ts';
-import { countCheck, effectOf, forget, historyOut, itemTrace, leftAfter, load, oneSale, recordsOut, salesPage, snapshot, stateOut } from './ledger.ts';
+import { countCheck, forget, historyOut, itemTrace, leftAfter, oneSale, previewOf, recordsOut, salesPage, stateOut, withOne, type Loaded } from './ledger.ts';
 import { exportAll, exportFile, FILES, yearCsv, type FileName } from './export.ts';
 import { fillSample } from './sample.ts';
 import { Oops, Service } from './service.ts';
 import { NONE, SAMPLE } from './tab.ts';
 
 const DAY = 86_400_000;
+/** Changes that never rewrite a sale already saved. */
+const ONLY_ADDS = new Set(['post /sales', 'post /batches', 'post /purchases', 'post /moves', 'post /counts', 'post /imports/sales', 'patch /purchases/:id', 'patch /batches/:id', 'patch /moves/:id']);
 
 function read<T extends ZodType>(schema: T, body: unknown): z.infer<T> {
   const r = schema.safeParse(body);
@@ -97,12 +99,17 @@ export function createApp(db: Db): Hono {
       }
       const service = asked(c, shop);
       if (preview) {
-        const before = snapshot(db, shop.id, load(db, shop.id));
+        const one = (out: unknown, after: Loaded) => {
+          const id = (out as { id?: number } | undefined)?.id;
+          return !id ? {} : path === '/sales' ? { sale: oneSale(db, shop.id, id, after) } : path === '/batches' ? { left: leftAfter(after, id) } : {};
+        };
+        // &only=1 asks for the new entry alone, as a form does while it is filled in.
+        if (c.req.query('only') === '1' && (path === '/sales' || path === '/batches')) {
+          return c.json(db.tx(() => { const { out, loaded } = withOne(db, shop.id, () => fn(service, input, c)); return one(out, loaded); }, false));
+        }
         return c.json(db.tx(() => {
-          const out = fn(service, input, c) as { id?: number } | undefined;
-          const after = load(db, shop.id, true);
-          const effect = effectOf(before, snapshot(db, shop.id, after));
-          return { effect, version: shop.version, ...(path === '/sales' && out?.id ? { sale: oneSale(db, shop.id, out.id, after) } : {}), ...(path === '/batches' && out?.id ? { left: leftAfter(after, out.id) } : {}) };
+          const { out, after, effect } = previewOf(db, shop.id, () => fn(service, input, c), !ONLY_ADDS.has(`${method} ${path}`));
+          return { effect, version: shop.version, ...one(out, after) };
         }, false));
       }
       const out = db.tx(() => {
