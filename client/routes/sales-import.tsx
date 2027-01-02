@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { splitText, type Grid } from '../../shared/import/grid.ts';
-import { closeness, mentions, nameKey } from '../../shared/import/names.ts';
+import { nameKey, nearest } from '../../shared/import/names.ts';
 import { dateOrder, fingerprint, resolveColumns, safeColumns, splitRisk, withNumbers, readSales, SALE_ROLES, unclearPrice, type DateOrder, type Counted, type OrderAmount, type SaleColumns, type SaleLine, type SaleOrder, type SaleRole } from '../../shared/import/sales.ts';
 import { movesPast } from '../../shared/edit.ts';
 import type { DecimalMark } from '../../shared/money.ts';
@@ -160,9 +160,7 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   };
   const guess = (key: string, label: string): string => {
     const known = sure(key); if (known !== null) return known;
-    const inside = s.recipes.filter((r) => mentions(label, r.name)).sort((a, b) => b.name.length - a.name.length)[0];
-    const near = s.recipes.find((r) => closeness(r.name, label) !== null);
-    return String((inside ?? near)?.productId ?? '');
+    return String(nearest(label, s.recipes)?.productId ?? '');
   };
   const goesTo = useMemo(() => new Map(labels.map((l) => [l.key, guess(l.key, l.label)])), [labels, picked, known, s.recipes]); // eslint-disable-line
   /** What each order costs to sell: the amount in the file, or the fees and postage picked on this page. */

@@ -38,3 +38,8 @@ export function closeness(a: string, b: string): 0 | 1 | null {
   if (shorter < 5) return null;
   return distance(x, y) <= (shorter >= 9 ? 2 : 1) ? 1 : null;
 }
+
+/** The product a listing most likely is: one whose name it holds, the longest first, or else one spelled nearly the same. */
+export function nearest<T extends { name: string }>(label: string, products: T[]): T | undefined {
+  return products.filter((r) => mentions(label, r.name)).sort((a, b) => b.name.length - a.name.length)[0] ?? products.find((r) => closeness(r.name, label) !== null);
+}
