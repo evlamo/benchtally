@@ -1,5 +1,5 @@
 import { parseNumber, plainFractions, type DecimalMark } from '../money.ts';
-import { findUnit, fromBase, toBase } from '../units.ts';
+import { findUnit, fromBase, toBase, type Unit } from '../units.ts';
 
 export type Grid = string[][];
 export const MAX_ROWS = 5000;
@@ -146,7 +146,9 @@ const MAKES = /\b(?:makes|make|yields?|yielding|batch of|batch size|batch(?=\s*:
 /** "pack of 100" or "100 pack". */
 const PACK_OF = /^(?:(?:pack|pk|box|bag|set|case|roll|bundle)s? of (\d[\d,]*)|(\d[\d,]*)[ -]?(?:pack|pk|count))$/i;
 const PER_COUNT = new RegExp(`^(?:${CUR}\\s*(${NUM})|(${NUM})\\s*${CUR})\\s*(?:\\/|per\\b|for\\b)\\s*(\\d[\\d,]*)$`, 'i');
-const WEIGHS = new RegExp(`^(?:batch(?: size| weight)?|makes|yields?|total(?: batch)?(?: weight)?)\\s*[:=]?\\s*(${NUM})\\s*([\\p{L}.]+)$`, 'iu');
+const WEIGHS = new RegExp(`^(?:batch(?: size| weight| volume| yield)?|makes|yields?|total(?: batch)?(?: weight)?)\\s*[:=]?\\s*(${NUM})\\s*([\\p{L}. ]+)$`, 'iu');
+/** The same with the unit in the label, as in "Yield (g): 500". */
+const WEIGHS_BY = new RegExp(`^((?:(?:total |recipe )?(?:batch|makes?|yields?)|total weight|weight of (?:the )?batch)\\b[^\\d:=]{0,24}?)\\s*[:=]?\\s*(${NUM})$`, 'iu');
 const FACT = /^(?:(sells?(?: for)?|(?:selling|sale|retail|list) price|retail|price)|((?:labou?r )?time|labou?r|minutes))\s*[:=]\s*(\S.*)$/i;
 const M1 = 1_000_000;
 
@@ -170,25 +172,65 @@ const joined = (text: string): string => text.replace(/\b(\d{1,4})( x | ?\+ ?|(?
   (isMeasure(text.slice(at + all.length)) ? all : String(/ (?:x|of) $/i.test(link) ? Number(a) * Number(b) : link.includes('+') ? Number(a) + Number(b) : b)));
 const spelledOut = (text: string): string => joined(inDigits(text).replace(/(?<![\d,])(\d{1,3}),(\d{3})(?![\d,])/g, '$1$2').replace(WORDS, (w) => String(valueOf(w))).replace(/\ban? (?=(?:pair|set|single)\b)/i, '1 '));
 /** "8 oz" after "makes a" is the size of one, not a number of them. Cups can be counted, and so can the 12 of "12 in total". */
-function isMeasure(after: string): boolean {
-  const word = /^[ -]?(\p{L}+)/u.exec(after)?.[1] ?? ''; const u = /^([ML]|in|cups?|pints?|quarts?)$/.test(word) ? null : findUnit(word);
-  return !!u && u.dim !== 'count';
+function measureAfter(after: string): Unit | null {
+  const m = /^[ -]?(\p{L}+)\.?(?:[ -]?(\p{L}+))?/u.exec(after); const word = m?.[1] ?? '';
+  const two = m?.[2] && /^(fl|fluid)$/i.test(word) ? findUnit(word + m[2]) : null;
+  const u = two ?? (/^(M|in|cups?|pints?|quarts?)$/.test(word) ? null : findUnit(word));
+  return u && u.dim !== 'count' ? u : null;
+}
+const isMeasure = (after: string): boolean => measureAfter(after) !== null;
+const SHARE_WORD = /%|\b(percent(age)?|pct|per cent)\b/i;
+const SPAN_WORD = /\b(minutes?|mins?|hours?|hrs?|time|labou?r|duration|seconds?|secs?)\b/i;
+const SIZE_WORD = /\b(weight|wt|volume|vol|mass|length|gewicht)\b/i;
+/** What a figure about a batch stands for. Only a count says how many products are made. */
+export type BatchKind = { kind: 'count' } | { kind: 'measure'; unit: string | null } | { kind: 'time' } | { kind: 'percent' };
+const COUNT: BatchKind = { kind: 'count' };
+/** What the label of a batch size says its figure is: "Yield (g)", "Grams per batch", "Batch time" or "Yield %". */
+export function batchKind(label: string): BatchKind {
+  if (SHARE_WORD.test(label)) return { kind: 'percent' };
+  if (SPAN_WORD.test(label)) return { kind: 'time' };
+  const words = label.split(/[^\p{L}.]+/u).filter(Boolean);
+  for (const [i, w] of words.entries()) {
+    const two = words[i + 1] && /^(fl|fluid)\.?$/i.test(w) ? findUnit(w + words[i + 1]) : null;
+    // "in" is a word here, and cups can be counted.
+    const u = two ?? (/^(in|cups?|pints?|quarts?|drops?)$/i.test(w) ? null : findUnit(w));
+    if (u && u.dim !== 'count') return { kind: 'measure', unit: u.id };
+  }
+  return SIZE_WORD.test(label) ? { kind: 'measure', unit: null } : COUNT;
+}
+/** What follows a number says the same: "90%", "45 min" or "32 fl oz". */
+function kindAfter(after: string): BatchKind {
+  if (/^\s*(%|(percent|pct|per cent)\b)/i.test(after)) return { kind: 'percent' };
+  if (/^[ -]?(minutes?|mins?|hours?|hrs?|seconds?|secs?)\b/i.test(after)) return { kind: 'time' };
+  const noted = /^\s*[([]\s*([^\d)\]]+?)\s*[)\]]$/.exec(after); const u = noted ? findUnit(noted[1]!) : measureAfter(after);
+  return u && u.dim !== 'count' ? { kind: 'measure', unit: u.id } : COUNT;
 }
 function madeIn(raw: string): number | null {
   if (!/make|yield|batch|ergibt|made|produced/i.test(raw)) return null;
   const text = spelledOut(raw); const m = MAKES.exec(text); if (!m) return null;
   const after = text.slice(m.index + m[0].length); const measure = isMeasure(after);
   if (/\ban? \d+$/i.test(m[0]) && (measure || /^[ -]?in(ch)?\b/i.test(after))) return 1;
+  // "Yield (g): 500" and "Yield %: 90" say in the label what the number is.
+  if (m[1] && batchKind(m[0].slice(0, -m[1].length)).kind !== 'count') return null;
   // "4x4 coasters" could be a number of them or their size.
-  return measure || /^x\d/i.test(after) ? null : Number(m[1] ?? m[2]) || null;
+  return kindAfter(after).kind !== 'count' || /^x\d/i.test(after) ? null : Number(m[1] ?? m[2]) || null;
 }
-/** How many products a cell about a batch size stands for. Earrings and socks are sold by the pair, so a pair is one. Null for a weight, a length or no number. */
-export function piecesIn(text: string, c: Cell): number | null {
+/** What a whole batch weighs, from a figure beside or under `label`. */
+export function weightIn(label: string, text: string, c: Cell): { n: number; unit: string } | null {
+  const by = batchKind(label); if (by.kind === 'time' || by.kind === 'percent') return null;
+  if (c.kind === 'amount') return findUnit(c.unit)!.dim !== 'count' ? { n: c.n, unit: c.unit } : null;
+  if (c.kind === 'number') return by.kind === 'measure' && by.unit && c.n > 0 ? { n: c.n, unit: by.unit } : null;
+  const m = c.kind === 'text' ? /^(\d[\d.,]*)(\s*[([][^\d)\]]+[)\]])$/.exec(text) : null; const k = m && kindAfter(m[2]!); const n = m && parseNumber(m[1]!);
+  return k?.kind === 'measure' && k.unit && n ? { n, unit: k.unit } : null;
+}
+/** How many products a cell about a batch size stands for. Earrings and socks are sold by the pair, so a pair is one. Null for a weight, a length, a time, a share or no number, whether the cell or its `label` says so. */
+export function piecesIn(text: string, c: Cell, label = ''): number | null {
+  if (label && batchKind(label).kind !== 'count') return null;
   if (c.kind === 'makes') return c.n;
   if (c.kind === 'number') return Math.round(c.n / M1) || null;
   if (c.kind === 'amount' && findUnit(c.unit)!.dim !== 'count') return null;
   const m = /^(?:about |around |approx\.? |~ ?)?(\d{1,5})(?![\d.,/%]|-\d+-|x\d)(.*)$/i.exec(spelledOut(text));
-  return m && !isMeasure(m[2]!) ? Number(m[1]) || null : null;
+  return m && kindAfter(m[2]!).kind === 'count' ? Number(m[1]) || null : null;
 }
 
 /** "1 hr", "45 min", "1.5 hours", or a bare number when the label says which. */
@@ -238,6 +280,8 @@ export function readCell(raw: string, mark: DecimalMark): Cell {
   if (lot) { const n = num((lot[1] ?? lot[2])!); const per = num(lot[3]!); if (n !== null && per) return { kind: 'rate', n, per, unit: null }; }
   const whole = WEIGHS.exec(text); const by = whole && findUnit(whole[2]!);
   if (whole && by && (by.dim === 'weight' || by.dim === 'volume')) { const n = num(whole[1]!); if (n) return { kind: 'weighs', n, unit: by.id }; }
+  const named = whole ? null : WEIGHS_BY.exec(text); const said = named && batchKind(named[1]!);
+  if (named && said?.kind === 'measure' && said.unit && ['weight', 'volume'].includes(findUnit(said.unit)!.dim)) { const n = num(named[2]!); if (n) return { kind: 'weighs', n, unit: said.unit }; }
   const fact = FACT.exec(text);
   if (fact) {
     const c = readCell(fact[3]!, mark); const n = c.kind === 'number' || (c.kind === 'money' && fact[1]) ? c.n : null;

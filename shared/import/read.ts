@@ -3,8 +3,8 @@ import { M, mulDiv, parseNumber, plain } from '../money.ts';
 import { atRate, type Rate } from '../engine.ts';
 import { POWER } from '../goods.ts';
 import { convertDim, fromBase, toBase, unit, unitName, type Density, type Dim } from '../units.ts';
-import { counted, decimalMark, inDigits, isName, isNumeric, minutesIn, piecesIn, readCell, type Cell, type Grid } from './grid.ts';
-import { AMOUNT_WORD, batchIn, COST_OF, COSTS, countAfter, couldBeRecipe, countInName, findSections, findTables, headAndUnit, headingRole, HOURLY, inside, isAboutRow, isFinishedList, isGroupName, isLineRow, isMaterialLine, isNameRow, isPerOne, isSideways, isTimeRow, isTotalRow, isUnusedOnPurpose, labeledName, LIST_IN_CELL, MADE, MAKES_ROW, NAME_LABEL, nameAndUnit, OF_PRODUCT, pairName, PERCENT, PIECES_ROW, priceFor, REMARK, rolesFor, scaleOf, SELLING_ROW, SELLS_ROW, tidy, TOTAL, WASTE, WEIGHT_ROW, withWaste, type Kind, type Role, type Section } from './layout.ts';
+import { batchKind, counted, decimalMark, inDigits, isName, isNumeric, minutesIn, piecesIn, readCell, weightIn, type Cell, type Grid } from './grid.ts';
+import { AMOUNT_WORD, batchIn, COST_OF, COSTS, countAfter, couldBeRecipe, countInName, findSections, findTables, headAndUnit, headingRole, HOURLY, inside, isAboutRow, isFinishedList, isGroupName, isLineRow, isMaterialLine, isNameRow, isPerOne, isSideways, isTimeRow, isTotalRow, isUnusedOnPurpose, labeledName, LIST_IN_CELL, MADE, MAKES_ROW, NAME_LABEL, nameAndUnit, OF_PRODUCT, pairName, PERCENT, PIECES_ROW, priceFor, REMARK, rolesFor, scaleOf, SELLING_ROW, SELLS_ROW, tidy, TOTAL, WASTE, weightAfter, withWaste, type Kind, type Role, type Section } from './layout.ts';
 import { cleanName, closeness, nameKey } from './names.ts';
 import { frame } from './frame.ts';
 import { dateOrder, fingerprint, readDate } from './sales.ts';
@@ -744,8 +744,10 @@ function unnamed(out: Collected): string {
 const countOver = (heading: string): number | null => { const x = scaleOf(heading); return x && 'count' in x && x.count > 1 ? x.count : null; };
 /** Puts a fact about a product on its recipe, and gives what its cell turned out to be. "$10.00" under "Labor" is money for the time, not ten minutes. */
 function tell(recipe: RawRecipe, role: Role, x: Cell | undefined, text: string, heading: string, add = false): Role | null {
-  const n = figure(x); const pieces = role === 'makes' && x && x.kind !== 'empty' ? piecesIn(text, x) : null; const minutes = role === 'minutes' ? minutesIn(text, bare(x), heading) ?? n : null;
+  const n = figure(x); const pieces = role === 'makes' && x && x.kind !== 'empty' ? piecesIn(text, x, heading) : null; const minutes = role === 'minutes' ? minutesIn(text, bare(x), heading) ?? n : null;
+  const heavy = role === 'makes' && x ? weightIn(heading, text, x) : null;
   if (pieces) recipe.makes = pieces;
+  else if (heavy) recipe.weight ??= heavy;
   else if (role === 'salePrice' && n) recipe.price = n;
   else if (minutes && HOURLY.test(heading)) { recipe.hourly = n; return null; }
   else if (minutes && x?.kind === 'money') { recipe.labor = x.n + (add ? recipe.labor : 0); return 'ignore'; }
@@ -756,7 +758,7 @@ function tell(recipe: RawRecipe, role: Role, x: Cell | undefined, text: string, 
 /** Offers a number in a column nobody has explained as the batch size: one under "Qty made", or one that `fits`. It may as well be all that was made this year, so the maker has to say. */
 function offer(recipe: RawRecipe, s: Section, section: number, row: string[], c: Cell[], fits: (x: { n: number }, col: number) => boolean, head: (col: number) => string) {
   const col = recipe.makes ? -1 : c.findIndex((x, i) => x.kind === 'number' && !s.out?.includes(i) && !['product', 'variant', 'grid', ...COSTS, ...OF_PRODUCT].includes(s.roles[i]!) && (MADE.test(head(i)) || fits(x, i)));
-  const n = col < 0 ? null : piecesIn(row[col]!, c[col]!); if (n) recipe.hint ??= { n, name: recipe.name, at: { section, col, heading: head(col) } };
+  const n = col < 0 ? null : piecesIn(row[col]!, c[col]!, head(col)); if (n) recipe.hint ??= { n, name: recipe.name, at: { section, col, heading: head(col) } };
 }
 
 /** `written` is a unit written after the material's name. */
@@ -834,9 +836,9 @@ function readRows(grid: Grid, cells: Cell[][], s: Section, index: number, out: C
     if (r === s.header || (heading !== null && row.join('|').toLowerCase() === heading)) { drop(out, grid, r, 'Column headings'); continue; }
     const lead = row.find(Boolean)!;
     const mark = (col: number, role: Role) => { if (col >= 0 && row[col]) out.marks[cellId(r, col)] = role; };
-    // "Total oils, 500 g" and "Batch size, 500 g" are what the batch weighs.
-    const heavy = WEIGHT_ROW.test(lead) || MAKES_ROW.test(lead) ? c.find((x) => x.kind === 'amount' && unit(x.unit).dim !== 'count') : undefined;
-    if (heavy?.kind === 'amount' && c.filter((x) => x.kind !== 'empty').length === 2) { (cur ?? early).weight ??= heavy; mark(c.indexOf(heavy), 'makes'); continue; }
+    // "Total oils, 500 g" and "Batch size (g), 500" are what the batch weighs.
+    const heavy = weightAfter(row, c);
+    if (heavy) { (cur ?? early).weight ??= { n: heavy.n, unit: heavy.unit }; mark(heavy.col, 'makes'); continue; }
     if (isTotalRow(row, c) && !(pCol >= 0 && mCol >= 0 && row[mCol] && !TOTAL.test(row[mCol]!))) {
       // "Total, 600" under a grams column is a weight, not money.
       const figures = c.flatMap((x, i) => (i !== oneCol && (x.kind === 'money' || (x.kind === 'number' && !['amount', 'packSize', 'makes', 'minutes', 'yield'].includes(s.roles[i]!))) ? [x.n] : []));
@@ -999,7 +1001,7 @@ function keepLatest(grid: Grid, cells: Cell[][], s: Section, index: number, out:
     const old = new Set(lines.filter((l) => when.get(l.row) !== keep).map((l) => l.row));
     out.lines = out.lines.filter((l) => l.section !== index || !old.has(l.row)); out.prices = out.prices.filter((p) => !old.has(p.row));
     for (const r of old) drop(out, grid, r, `An earlier batch of ${recipe.name}`);
-    const makes = roleCol(s, 'makes'); const size = makes < 0 ? null : batches.get(keep)!.map((l) => piecesIn(grid[l.row]![makes]!, cells[l.row]![makes]!)).find((n) => n); if (size) recipe.makes = size;
+    const makes = roleCol(s, 'makes'); const size = makes < 0 ? null : batches.get(keep)!.map((l) => piecesIn(grid[l.row]![makes]!, cells[l.row]![makes]!, s.header === null ? '' : grid[s.header]![makes])).find((n) => n); if (size) recipe.makes = size;
     out.notices.push(`${recipe.name} is in your sheet ${batches.size} times, as a log of batches. The recipe was taken from the latest one, ${keep}. The others are listed under the rows left out.`);
   }
 }
@@ -1117,15 +1119,15 @@ function readGrid(grid: Grid, cells: Cell[][], s: Section, index: number, out: C
     if (isNameRow(c)) { drop(out, grid, r, 'Title or note'); continue; }
     if (across) {
       if (MADE.test(side) && (costs || !MAKES_ROW.test(side)) && cols.every((col) => ['number', 'empty'].includes(c[col]!.kind))) {
-        for (const col of cols) { const recipe = recipeAt(col); const n = piecesIn(row[col]!, c[col]!); if (n && !recipe.makes) recipe.hint ??= { n, name: recipe.name, at: { section: index, col: -1, heading: side } }; }
+        for (const col of cols) { const recipe = recipeAt(col); const n = piecesIn(row[col]!, c[col]!, row[sideCol]!); if (n && !recipe.makes) recipe.hint ??= { n, name: recipe.name, at: { section: index, col: -1, heading: side } }; }
         drop(out, grid, r, 'How many were made. It is offered as the batch size'); continue;
       }
       const pieces = PIECES_ROW.test(side) && !s.roles.some((role, i) => ['packPrice', 'unitPrice'].includes(role) && row[i]) && cols.every((col) => c[col]!.kind === 'empty' || (bare(c[col]) ?? 1) % M === 0);
-      const special = MAKES_ROW.test(side) || pieces ? 'makes' : SELLS_ROW.test(side) ? 'salePrice' : isTimeRow(side, row, c) || (cols.some((col) => isSpan(row[col])) && cols.every((col) => !row[col] || isSpan(row[col]))) ? 'minutes' : TOTAL.test(side) ? 'total' : null;
+      const label = row[sideCol]!; const special = MAKES_ROW.test(side) && batchKind(label).kind === 'time' ? 'minutes' : MAKES_ROW.test(side) || pieces ? 'makes' : SELLS_ROW.test(side) ? 'salePrice' : isTimeRow(side, row, c) || (cols.some((col) => isSpan(row[col])) && cols.every((col) => !row[col] || isSpan(row[col]))) ? 'minutes' : TOTAL.test(side) ? 'total' : null;
       if (special) {
         for (const col of cols) {
           const recipe = recipeAt(col); const x = figure(c[col]) === null ? c[costAt(col)] ?? c[col] : c[col]; const n = figure(x);
-          if (special !== 'total') { if (tell(recipe, special, x, row[col]!, side, true)) mark(r, col, special); }
+          if (special !== 'total') { if (tell(recipe, special, x, row[col]!, MAKES_ROW.test(side) ? label : side, true)) mark(r, col, special); }
           else if (n !== null) { if (/\b(per|each)\b/i.test(side)) recipe.each = n; else recipe.totals.push(n); }
         }
         if (special === 'total') drop(out, grid, r, 'A total. Used to check the reading');

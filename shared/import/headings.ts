@@ -1,6 +1,6 @@
 import { M, parseNumber, plainFractions } from '../money.ts';
 import { findUnit, type Unit } from '../units.ts';
-import { inDigits } from './grid.ts';
+import { batchKind, inDigits } from './grid.ts';
 
 // What a column heading says about the column under it. Nothing here looks at the cells.
 
@@ -214,6 +214,11 @@ export function headingRole(raw: string): { role: Role; unit: string | null; lot
   }
   const role = RULES.find(([re]) => re.test(words))?.[1];
   if (!role) return null;
+  // "Minutes per batch" is time and "Yield (%)" a share. "Yield (g)" stays, and is read as what the batch weighs.
+  const kind = role === 'makes' && !/\d/.test(raw) ? batchKind(raw) : null;
+  if (kind?.kind === 'time') return { role: 'minutes', unit: null };
+  if (kind?.kind === 'percent') return { role: 'note', unit: null };
+  if (kind?.kind === 'measure' && !unit) return { role, unit: kind.unit };
   if (role !== 'unitPrice' && role !== 'packPrice') return { role, unit: unit?.id ?? null };
   const priced = priceFor(raw);
   if (priced?.kind === 'some' && priced.lot) return { role: 'unitPrice', unit: priced.unit, lot: priced.lot };
