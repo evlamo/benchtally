@@ -19,25 +19,25 @@ const u = (id: string, dim: Dim, num: number, den: number, label: string, many: 
 export const UNITS: Unit[] = [
   u('oz', 'weight', 453592370, 16, 'oz', 'oz', 'oz oz. ozs ounce ounces oz.wt ozwt'),
   u('lb', 'weight', 453592370, 1, 'lb', 'lb', 'lb lb. lbs lbs. pound pounds pfund'),
-  u('g', 'weight', M, 1, 'g', 'g', 'g g. gr gram grams gramm grm gms gm'),
-  u('kg', 'weight', 1000 * M, 1, 'kg', 'kg', 'kg kg. kgs kilo kilos kilogram kilograms kilogramm'),
-  u('mg', 'weight', 1000, 1, 'mg', 'mg', 'mg milligram milligrams'),
+  u('g', 'weight', M, 1, 'g', 'g', 'g g. gr gram grams gramm grm gms gm grms grs gramme grammes'),
+  u('kg', 'weight', 1000 * M, 1, 'kg', 'kg', 'kg kg. kgs kilo kilos kilogram kilograms kilogramm kilogramme kilogrammes'),
+  u('mg', 'weight', 1000, 1, 'mg', 'mg', 'mg mgs milligram milligrams milligramme milligrammes'),
   u('floz', 'volume', 295735295625, 10000, 'fl oz', 'fl oz', 'floz fl.oz fl.oz. fluidounce fluidounces flozs'),
-  u('ml', 'volume', M, 1, 'ml', 'ml', 'ml ml. milliliter milliliters millilitre millilitres cc'),
-  u('l', 'volume', 1000 * M, 1, 'l', 'l', 'l l. ltr liter liters litre litres'),
-  u('tsp', 'volume', 492892159375, 100000, 'tsp', 'tsp', 'tsp tsp. tsps teaspoon teaspoons teelöffel tl'),
-  u('tbsp', 'volume', 1478676478125, 100000, 'tbsp', 'tbsp', 'tbsp tbsp. tbsps tbs tbs. tablespoon tablespoons esslöffel el'),
+  u('ml', 'volume', M, 1, 'ml', 'ml', 'ml ml. mls milliliter milliliters millilitre millilitres cc ccs'),
+  u('l', 'volume', 1000 * M, 1, 'l', 'l', 'l l. ltr ltrs liter liters litre litres'),
+  u('tsp', 'volume', 492892159375, 100000, 'tsp', 'tsp', 'tsp tsp. tsps tspn teaspoon teaspoons teelöffel tl'),
+  u('tbsp', 'volume', 1478676478125, 100000, 'tbsp', 'tbsp', 'tbsp tbsp. tbsps tbs tbs. tblsp tblspn tbls tbl tablespoon tablespoons esslöffel el'),
   u('cup', 'volume', 2365882365, 10, 'cup', 'cups', 'cup cups'),
-  u('pint', 'volume', 473176473, 1, 'pint', 'pints', 'pint pints pt pt.'),
-  u('quart', 'volume', 946352946, 1, 'quart', 'quarts', 'quart quarts qt qt.'),
-  u('gal', 'volume', 3785411784, 1, 'gallon', 'gallons', 'gal gal. gallon gallons'),
+  u('pint', 'volume', 473176473, 1, 'pint', 'pints', 'pint pints pt pt. pts'),
+  u('quart', 'volume', 946352946, 1, 'quart', 'quarts', 'quart quarts qt qt. qts'),
+  u('gal', 'volume', 3785411784, 1, 'gallon', 'gallons', 'gal gal. gals gallon gallons'),
   u('drop', 'volume', 50000, 1, 'drop', 'drops', 'drop drops'),
   u('in', 'length', 25400, 1, 'in', 'in', 'in in. inch inches zoll "'),
   u('ft', 'length', 304800, 1, 'ft', 'ft', "ft ft. foot feet '"),
   u('yd', 'length', 914400, 1, 'yd', 'yd', 'yd yd. yds yard yards'),
   u('mm', 'length', 1000, 1, 'mm', 'mm', 'mm millimeter millimeters millimetre millimetres'),
   u('cm', 'length', 10000, 1, 'cm', 'cm', 'cm centimeter centimeters centimetre centimetres'),
-  u('m', 'length', M, 1, 'm', 'm', 'm meter meters metre metres'),
+  u('m', 'length', M, 1, 'm', 'm', 'm meter meters metre metres mtr mtrs'),
   u('each', 'count', M, 1, 'piece', 'pieces', 'each ea ea. pc pc. pcs pcs. piece pieces ct ct. count unit units stk stk. stück stueck item items x qty'),
   u('pair', 'count', 2 * M, 1, 'pair', 'pairs', 'pair pairs pr prs'),
   u('dozen', 'count', 12 * M, 1, 'dozen', 'dozen', 'dozen dozens doz dz'),
@@ -64,6 +64,10 @@ export function findUnit(text: string): Unit | null {
   const t = text.trim().toLowerCase().replace(/\s+/g, '').replace(/^per/, '').replace(/^\//, '');
   return BY_WORD.get(t) ?? BY_WORD.get(t.replace(/\.$/, '')) ?? null;
 }
+
+/** Centiliters and deciliters, read as so many milliliters. */
+const IN_ML = new Map<string, number>([['cl', 10], ['cls', 10], ['centiliter', 10], ['centiliters', 10], ['centilitre', 10], ['centilitres', 10], ['dl', 100], ['deciliter', 100], ['deciliters', 100], ['decilitre', 100], ['decilitres', 100]]);
+export const inMl = (text: string): number => IN_ML.get(text.trim().toLowerCase().replace(/\.$/, '')) ?? 0;
 
 export const unitsOf = (dim: Dim): Unit[] => UNITS.filter((x) => x.dim === dim);
 

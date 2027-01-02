@@ -1,5 +1,5 @@
 import { parseNumber, plainFractions, type DecimalMark } from '../money.ts';
-import { findUnit, fromBase, toBase, type Unit } from '../units.ts';
+import { findUnit, fromBase, inMl, toBase, type Unit } from '../units.ts';
 
 export type Grid = string[][];
 /** Cells of a workbook that were stored as numbers, as "row,column". However the text around them is written, their point marks decimals. */
@@ -136,7 +136,7 @@ export type Cell =
   | { kind: 'percent'; n: number }
   | { kind: 'money'; n: number }
   /** `loose` means there were extra words after the unit, as in "8oz blue cup". `also` is the same amount in another unit, as in "1 gal (7.6 lb)". */
-  | { kind: 'amount'; n: number; unit: string; loose: boolean; also?: { n: number; unit: string } }
+  | { kind: 'amount'; n: number; unit: string; loose: boolean; also?: { n: number; unit: string }; /** Pieces only because the word after the number is unknown. */ guessed?: true }
   /** Without a unit, as in "2.50 per 10", the price is for that many of whatever the row counts in. */
   | { kind: 'rate'; n: number; per: number; unit: string | null }
   | { kind: 'unit'; unit: string }
@@ -270,7 +270,8 @@ export function readCell(raw: string, mark: DecimalMark): Cell {
   const cents = CENTS.exec(text);
   if (cents) return readCell(`$${(Number(cents[1]) / 100).toFixed(6)} ${cents[2]}`, '.');
   const times = TIMES.exec(text); const one = times && readCell(times[2]!, mark);
-  if (one?.kind === 'amount' && ['weight', 'volume'].includes(findUnit(one.unit)!.dim)) return { ...one, n: one.n * Number(times![1]) };
+  // "5 x 20 pcs" is 100 pieces. "4 x 4 in" is the size of a sheet.
+  if (one?.kind === 'amount' && (['weight', 'volume'].includes(findUnit(one.unit)!.dim) || (findUnit(one.unit)!.dim === 'count' && !one.loose && !/\s*x$/i.test(times![2]!)))) return { ...one, n: one.n * Number(times![1]) };
   const lotFirst = LOT_FIRST.exec(text); const paid = lotFirst && readCell(lotFirst[2]!, mark);
   if (paid?.kind === 'money') return { kind: 'rate', n: paid.n, per: Number(lotFirst![1]) * M1, unit: null };
   if (!text || /^[-\u2013\u2014_.]+$/.test(text) || /^(n\/?a|none|nil)$/i.test(text)) return { kind: 'empty' };
@@ -285,6 +286,7 @@ export function readCell(raw: string, mark: DecimalMark): Cell {
   if (r && (r[1] || r[3] || (r[4] && /^(\/|per)$/i.test(r[4]) && !r[5]))) {
     const n = num(r[2]!);
     const per = r[5] ? num(r[5]) : M1;
+    const ml = inMl(r[6]!); if (n !== null && per && ml) return { kind: 'rate', n, per: per * ml, unit: 'ml' };
     const unit = findUnit(r[6]!) ?? firstUnit(r[6]!)?.unit ?? null;
     if (n !== null && per && unit) return { kind: 'rate', n, per, unit: typeof unit === 'string' ? unit : unit.id };
   }
@@ -316,6 +318,7 @@ export function readCell(raw: string, mark: DecimalMark): Cell {
     if (n !== null) {
       const whole = findUnit(a[2]!);
       if (whole) return { kind: 'amount', n, unit: whole.id, loose: false };
+      const ml = inMl(a[2]!); if (ml) return { kind: 'amount', n: n * ml, unit: 'ml', loose: false };
       const twice = TWICE.exec(a[2]!);
       const one = twice && findUnit(twice[1]!); const other = twice && findUnit(twice[3]!); const same = twice && num(twice[2]!);
       if (one && other && same) return { kind: 'amount', n, unit: one.id, loose: false, also: { n: same, unit: other.id } };
@@ -335,14 +338,23 @@ function firstUnit(text: string): { unit: string } | null {
   return found ? { unit: found.id } : null;
 }
 
+/** Words after a number that are no things to count: containers that could hold anything, measures we have no unit for, multipliers and spans of time. */
+const NOT_COUNTED = /^(box|boxes|bags?|packs?|packages?|pkgs?|pkts?|packets?|cases?|rolls?|spools?|bundles?|cartons?|sets?|kits?|lots?|orders?|containers?|buckets?|pails?|sacks?|crates?|barrels?|tubs?|jugs?|canisters?|pallets?|bales?|reams?|assortments?|tons?|tonnes?|sq|sqft|sqm|sqin|square|cubic|cu|cbm|bushels?|carats?|cwt|pecks?|gills?|drams?|fluid|fl|k|millions?|billions?|x|times|percent|pct|minutes?|mins?|hours?|hrs?|seconds?|secs?|days?|weeks?|months?|years?)$/i;
+const MANY = new Map<string, number>([['gross', 144], ['hundred', 100], ['hundreds', 100], ['thousand', 1000], ['thousands', 1000]]);
 /** "100 sheets" as a pack size or an amount is 100 pieces, whatever they are called. "1 box" is not: a box could hold anything. */
 export function counted(text: string, c: Cell | undefined): Cell | undefined {
-  const m = c?.kind === 'text' ? /^(?:per )?(\d[\d,]*) (\p{L}+)(?: \p{L}+)?$/iu.exec(text) : null;
-  const n = m ? Number(m[1]!.replace(/,/g, '')) : 0;
-  // "5 x 20" in a pack is 100.
-  const packs = /^(\d{1,4})\s*[x\u00d7]\s*(\d{1,4})$/i.exec(text);
-  if (packs) return { kind: 'number', n: Number(packs[1]) * Number(packs[2]) * M1 };
-  return n > 0 && !/^(box|boxes|bags?|packs?|packages?|pkgs?|cases?|rolls?|spools?|bundles?|cartons?|sets?|kits?|lots?|orders?)$/i.test(m![2]!) ? { kind: 'amount', n: n * M1, unit: 'each', loose: true } : c;
+  // "5 x 20" in a pack is 100, and so is "5 x 20 sheets".
+  const packs = /^(\d{1,4})\s*[x\u00d7]\s*(\d{1,4})( \p{L}.*)?$/iu.exec(text);
+  if (packs && !packs[3]) return { kind: 'number', n: Number(packs[1]) * Number(packs[2]) * M1 };
+  // "x" alone reads as pieces, so "3 x 20 sheets" arrives as 3.
+  if (packs && (c?.kind === 'text' || (c?.kind === 'amount' && c.loose && c.unit === 'each'))) {
+    const one = counted(packs[2]! + packs[3], { kind: 'text' }); return one?.kind === 'amount' ? { ...one, n: one.n * Number(packs[1]) } : { kind: 'text' };
+  }
+  const m = c?.kind === 'text' ? /^(?:per )?(\d[\d,]*) (\p{L}+)(?: (\p{L}+))?$/iu.exec(text) : null;
+  const n = m ? Number(m[1]!.replace(/,/g, '')) : 0; if (!(n > 0)) return c;
+  const many = MANY.get(m![2]!.toLowerCase()); const word = many ? m![3] ?? '' : m![2]!;
+  if (NOT_COUNTED.test(word)) return c;
+  return { kind: 'amount', n: n * (many ?? 1) * M1, unit: 'each', loose: true, ...(many ? {} : { guessed: true as const }) };
 }
 
 export const isNumeric = (c: Cell): boolean => c.kind === 'number' || c.kind === 'money' || c.kind === 'rate' || (c.kind === 'amount' && !c.loose);

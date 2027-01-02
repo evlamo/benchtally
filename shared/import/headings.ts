@@ -1,5 +1,5 @@
 import { M, parseNumber, plainFractions } from '../money.ts';
-import { findUnit, type Unit } from '../units.ts';
+import { findUnit, inMl, type Unit } from '../units.ts';
 import { batchKind, inDigits } from './grid.ts';
 
 // What a column heading says about the column under it. Nothing here looks at the cells.
@@ -115,7 +115,7 @@ export function headAndUnit(raw: string): { name: string; unit: string | null } 
 
 const ANY_UNIT = /^(units?|one|each|material|ingredient|amount|measure|uom|single|individual|qty|quantity)$/;
 /** Measures Benchtally has no unit for. What a price for one of these buys is asked. */
-const ODD_MEASURE = /^(tons?|tonnes?|cl|dl|centilit(er|re)s?|decilit(er|re)s?|sq|sqft|sqm|sqin|square|cubic|cu|cbm|bushels?|carats?|reams?|cwt|k|thousand|million|pecks?|gills?|drams?|fluid|fl)$/;
+const ODD_MEASURE = /^(tons?|tonnes?|sq|sqft|sqm|sqin|square|cubic|cu|cbm|bushels?|carats?|reams?|cwt|k|thousand|million|pecks?|gills?|drams?|fluid|fl)$/;
 const LINK = /(\/|@|\b(?:per|pro|je|for|of|by|in)(?=[\s\d.]))\s*/g;
 const QTY = /^(\d+[ -]+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d{1,3}(?: \d{3})+(?![\d.,/])|\d[\d.,']*\d|\d|\.\d+)/;
 const SPELLED: Record<string, number> = { a: 1, an: 1, one: 1, single: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, twenty: 20, fifty: 50, hundred: 100, half: 0.5, quarter: 0.25 };
@@ -147,6 +147,7 @@ function basisAt(text: string, weak: boolean): PriceFor | null {
     if (u && (u.unit.dim !== 'count' || n !== 1)) { rest = after; lot = n === 1 ? null : n * M; }
   }
   const found = unitAt(rest); const word = firstWord(rest);
+  if (inMl(word)) return { kind: 'some', lot: (lot ?? M) * inMl(word), unit: 'ml' };
   // "~100 g" or "about 100 g".
   if (!found && !lot && /^(?:[^\p{L}\d]+|(?:about|approx\.?|around|ca\.?|c\.) ?)\d/u.test(rest)) { const u = measureIn(rest); return weak && !u ? null : { kind: 'unread', unit: u }; }
   if (weak && (!found || found.unit.dim === 'count')) return null;

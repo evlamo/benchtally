@@ -184,6 +184,8 @@ interface RawPrice {
   from?: string;
   /** The heading that says what this buys in a way we can't read. Asked once for all prices under it. */
   waits?: string;
+  /** Counted in pieces only because the word after the number is unknown. */
+  guessed?: true;
 }
 interface RawRecipe {
   key: string; name: string; makes: number | null; minutes: number | null; price: number | null; cells: string[]; perPiece: boolean;
@@ -779,7 +781,7 @@ function priceFrom(s: Reading, texts: string[], row: Cell[], name: string, r: nu
   const lot = perCell?.kind === 'amount' || perCell?.kind === 'number' ? { size: perCell.n, unit: perCell.kind === 'amount' ? perCell.unit : ofPack ?? written ?? pieces } : null;
   const per = perCell?.kind === 'unit' ? perCell.unit : null;
   const cost = money(at('unitPrice')) ?? money(at('packPrice'));
-  if (cost !== null && lot) return { ...base, cost, ...lot };
+  if (cost !== null && lot) return { ...base, cost, ...lot, ...(perCell?.kind === 'amount' && perCell.guessed ? { guessed: true as const } : {}) };
   // A blank, or a word such as "box", doesn't say how much the price buys.
   if (cost !== null && (perCell?.kind === 'text' || perCell?.kind === 'empty')) return { ...base, cost, size: 0, unit: null };
   // A pack with its unit beats a "cost per unit" that names none.
@@ -796,7 +798,7 @@ function priceFrom(s: Reading, texts: string[], row: Cell[], name: string, r: nu
     const named = ofPack ?? (piece ? 'each' : s.units[roleCol(s, 'packSize')] ?? written ?? (!packUnit && beside?.kind === 'unit' ? beside.unit : null));
     const sent = s.roles.reduce((a, role, c) => a + (role === 'delivery' ? money(row[c]) ?? 0 : 0), 0); const packs = at('packs');
     const bought = packs?.kind === 'number' && packs.n > 0 ? packs.n : M;
-    if (size?.kind === 'amount' || size?.kind === 'number') return { ...base, cost: n + sent, size: mulDiv(size.n, bought, M), unit: size.kind === 'amount' ? size.unit : named ?? pieces };
+    if (size?.kind === 'amount' || size?.kind === 'number') return { ...base, cost: n + sent, size: mulDiv(size.n, bought, M), unit: size.kind === 'amount' ? size.unit : named ?? pieces, ...(size.kind === 'amount' && size.guessed ? { guessed: true as const } : {}) };
     if (size?.kind === 'unit') return { ...base, cost: n + sent, size: bought, unit: size.unit };
     if (size?.kind === 'text') return { ...base, cost: n, size: 0, unit: null };
     if (roleCol(s, 'packSize') >= 0 && !per) return null;
@@ -1253,12 +1255,13 @@ function finish(raw: Collected, fixes: Fixes, sections: Section[], questions: Qu
   const groups = new Map<string, { price: Priced; rounded: boolean; rows: number[]; size: number; from: string | null }[]>();
   const unitless = new Set<string>();
   /** Pack prices whose size the sheet does not give. */
-  const packs = new Map<string, number>(); const waiting = new Set<string>();
+  const packs = new Map<string, number>(); const waiting = new Set<string>(); const guessed = new Set<string>();
   for (const p of raw.prices) {
     const key = rootOf(nameKey(p.name));
     if (p.waits !== undefined) { waiting.add(key); continue; }
     if (p.size === 0 && p.cost > 0) packs.set(key, p.cost);
     if (p.size <= 0 || p.cost < 0) continue;
+    if (p.guessed) guessed.add(key);
     const u = p.unit ?? fixes.unit[key] ?? null;
     if (!u) { unitless.add(key); continue; }
     const price: Priced = { rate: { cost: p.cost, qty: toBase(p.size, u) }, dim: unit(u).dim, unit: u };
@@ -1341,8 +1344,8 @@ function finish(raw: Collected, fixes: Fixes, sections: Section[], questions: Qu
         if (!weight) return fail();
         line.amount = mulDiv(weight.n, l.amount, 100 * M); line.unit = weight.unit;
       }
-      // "Amount (g)" over a row of jars: the heading is about the ingredients.
-      if (l.headed && line.unit && m.dim === 'count' && m.price && l.amount % M === 0) line.unit = 'each';
+      // "Amount (g)" over a row of jars: the heading is about the ingredients. A count that was only guessed never outweighs it.
+      if (l.headed && line.unit && m.dim === 'count' && m.price && l.amount % M === 0 && (!guessed.has(key) || fixes.price[key])) line.unit = 'each';
       if (!line.unit) {
         const perOne = m.price && raw.prices.some((p) => rootOf(nameKey(p.name)) === key && p.size === M && p.unit === m.unit);
         if (m.dim === 'count' && m.price) line.unit = m.unit === 'pair' || m.unit === 'dozen' ? 'each' : m.unit;
