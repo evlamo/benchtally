@@ -30,9 +30,13 @@ export interface Settings {
   recordsStart: string;
   /** Years that start with a typed total, their own or carried over, so counts there are differences, not starting stock. */
   declaredYears: ReadonlySet<number>;
-  /** Starting stock is never placed before this day, so a locked year cannot move. */
+  /** Starting stock found by a count on or after this day is never placed before it, so a locked year cannot move. */
   openingFloor?: string;
+  /** Starting stock that was worked out before a year was locked, and stays as it was then. A null value had no price yet. */
+  held?: readonly Held[];
 }
+
+export interface Held { item: number; date: string; qty: number; value: number | null }
 
 export interface ItemState {
   q: number;
@@ -117,21 +121,30 @@ export function replay(items: ItemInfo[], entries: Entry[], settings: Settings, 
   const kinds = new Map(items.map((i) => [i.id, i.kind]));
   const earliest = earliestRates(sorted);
   const wanted = firstCounts(sorted, kinds, settings);
-  let openings: Opening[] = [];
+  const held = (settings.held ?? []).filter((h) => kinds.has(h.item));
+  let openings: Opening[] = held.map((h) => ({ item: h.item, date: h.date, qty: h.qty, value: h.value ?? atRate(h.qty, earliest.get(h.item) ?? null) }));
   if (wanted.size > 0) {
+    // Without any starting stock, as before the lock, so that holding some of it moves nothing else.
     const first = run(items, sorted, earliest, [], wanted);
-    openings = [...wanted.entries()].flatMap(([item, w]) => {
+    openings = [...openings, ...[...wanted.entries()].flatMap(([item, w]) => {
       const before = first.before.get(w.key);
       if (before === undefined) return [];
       const qty = Math.max(0, w.counted - before);
       return qty === 0 ? [] : [{ item, date: w.date, qty, value: atRate(qty, earliest.get(item) ?? null) }];
-    });
+    })];
   }
   const out = run(items, sorted, earliest, openings, new Map(), traceItem);
   return {
     items: out.items, costs: out.costs, years: out.years, trace: out.trace,
     inferred: new Map(openings.map((o) => [o.item, { date: o.date, qty: o.qty, value: o.value }])),
   };
+}
+
+/** The starting stock worked out up to the end of `year`, to hold from the moment that year is locked. */
+export function heldThrough(year: number, entries: Entry[], result: Result): Held[] {
+  const priced = earliestRates(sortEntries(entries));
+  return [...result.inferred].filter(([, o]) => yearOf(o.date) <= year)
+    .map(([item, o]) => ({ item, date: o.date, qty: o.qty, value: priced.has(item) ? o.value : null })).sort((a, b) => a.item - b.item);
 }
 
 function earliestRates(sorted: Entry[]): Map<number, Rate> {
@@ -148,6 +161,7 @@ function firstCounts(sorted: Entry[], kinds: Map<number, string>, settings: Sett
   const touched = new Map<number, string>();
   const wanted = new Map<number, { key: string; date: string; counted: number }>();
   for (const e of sorted) if (e.type === 'opening') opened.add(e.item);
+  for (const h of settings.held ?? []) opened.add(h.item);
   const touch = (item: number, date: string) => { if (!touched.has(item)) touched.set(item, date); };
   for (const e of sorted) {
     if (e.type === 'count') {
@@ -157,7 +171,8 @@ function firstCounts(sorted: Entry[], kinds: Map<number, string>, settings: Sett
       if (isFirst && eligible) {
         let date = touched.get(e.item) ?? e.date;
         if (settings.recordsStart < date) date = settings.recordsStart;
-        if (settings.openingFloor && date < settings.openingFloor) date = settings.openingFloor;
+        // A count inside the locked years was there when they were locked, so its stock stays where it was.
+        if (settings.openingFloor && date < settings.openingFloor && e.date >= settings.openingFloor) date = settings.openingFloor;
         if (date > e.date) date = e.date;
         // Stock worked out here would sit in every year from where it lands to the count. A total declared for any of them already holds it.
         if (!declaredBetween(settings.declaredYears, yearOf(date), yearOf(e.date))) wanted.set(e.item, { key: e.key, date, counted: e.qty });

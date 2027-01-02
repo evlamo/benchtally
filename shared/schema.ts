@@ -118,6 +118,9 @@ export const storedYear = z.object({
     && salesTotal === soldBy.reduce((total, item) => total + item.sales, 0);
 });
 
+/** Starting stock held by a locked year, as a file carries it. */
+export const heldIn = z.array(z.object({ item: id, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), qty: z.number().int().positive(), value: z.number().int().min(0).nullable() }));
+
 export const importIn = z.object({
   date: day,
   /** A material the shop already has keeps its price unless `replace` asks for the one in the sheet. */

@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { sameRate, type Use } from '../shared/engine.ts';
+import { heldThrough, sameRate, type Use } from '../shared/engine.ts';
 import { longDay, mergeEdit } from '../shared/edit.ts';
 import { M, mulDiv } from '../shared/money.ts';
 import { nameKey } from '../shared/import/names.ts';
@@ -560,7 +560,8 @@ export class Service {
   lock(year: number, today: string): void {
     const r = recordsOut(this.db, this.shopId, year, today);
     if (r.status === 'empty') throw new Oops(409, 'empty', `There is nothing recorded for ${year} yet.`);
-    this.db.run('INSERT OR REPLACE INTO year_locks (shop_id, year, locked, snapshot) VALUES (?, ?, ?, ?)', this.shopId, year, today, JSON.stringify(r));
+    const { entries, result } = load(this.db, this.shopId);
+    this.db.run('INSERT OR REPLACE INTO year_locks (shop_id, year, locked, snapshot, held) VALUES (?, ?, ?, ?, ?)', this.shopId, year, today, JSON.stringify(r), JSON.stringify(heldThrough(year, entries, result)));
   }
   /**
    * Gives a lock from a file the figures it was locked with. Older files do not carry those, so they are worked out again and marked as such.

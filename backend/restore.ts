@@ -1,4 +1,5 @@
 import { M } from '../shared/money.ts';
+import { heldIn } from '../shared/schema.ts';
 import { nameKey } from '../shared/import/names.ts';
 import { Db, isDatabase, newMark, NotOurs, type Row, type Value } from './db.ts';
 import { load } from './ledger.ts';
@@ -76,7 +77,7 @@ function openRecords(d: Row): Opened {
       };
       copy('shops', [d.settings], { id: 1, mark: newMark(), sample: 0 });
       for (const table of SHOP_TABLES) copy(table, d.records[table], { shop_id: 1 });
-      for (const l of d.lockedYears) db.insert('year_locks', { shop_id: 1, year: l.year, locked: l.locked, snapshot: JSON.stringify(l.figures ?? null) });
+      for (const l of d.lockedYears) db.insert('year_locks', { shop_id: 1, year: l.year, locked: l.locked, snapshot: JSON.stringify(l.figures ?? null), held: l.held === undefined ? null : JSON.stringify(heldIn.parse(l.held)) });
     });
     const { name, recipes, sales, newest } = ownNow(db)!;
     return { db, shops: [{ id: 1, name, recipes, sales, newest }], changed: 0, ...checkLocks(db) };

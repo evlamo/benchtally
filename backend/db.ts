@@ -5,7 +5,7 @@ import { SAMPLE } from './tab.ts';
  * Goes up when the tables change. An older file is never altered in place: its rows are copied into tables made from here,
  * so nothing an earlier version kept beside them stays in the file.
  */
-const SHAPE = 3;
+const SHAPE = 4;
 
 /**
  * `mark` is which shop this is. A shop brought back from a backup gets a new one, because its rows have the same numbers as before.
@@ -56,7 +56,7 @@ const SCHEMA = `
   CREATE TABLE listing_names (shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE, label_key TEXT NOT NULL,
     item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, PRIMARY KEY (shop_id, label_key));
   CREATE TABLE column_maps (shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE, fingerprint TEXT NOT NULL, columns TEXT NOT NULL, PRIMARY KEY (shop_id, fingerprint));
-  CREATE TABLE year_locks (shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE, year INTEGER NOT NULL, locked TEXT NOT NULL, snapshot TEXT NOT NULL, PRIMARY KEY (shop_id, year));
+  CREATE TABLE year_locks (shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE, year INTEGER NOT NULL, locked TEXT NOT NULL, snapshot TEXT NOT NULL, held TEXT, PRIMARY KEY (shop_id, year));
   CREATE TABLE idem_keys (shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE, key TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (shop_id, key));
   CREATE INDEX items_shop ON items(shop_id);
   CREATE INDEX notes_shop ON price_notes(shop_id);

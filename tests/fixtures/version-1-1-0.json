@@ -1,0 +1,742 @@
+{
+ "about": "Shop records without deleted history entries. Money is in millionths of the currency unit. Quantities are in millionths of a gram, millilitre, metre or piece.",
+ "exported": "2026-06-15T12:00:00.000Z",
+ "format": 2,
+ "settings": {
+  "name": "Fixture 1.1.0",
+  "currency": "USD",
+  "units": "us",
+  "hourly": 20000000,
+  "auto_make": 1,
+  "records_start": "2025-01-01",
+  "seq": 10,
+  "created": 1781524800000,
+  "version": 15
+ },
+ "records": {
+  "items": [
+   {
+    "id": 1,
+    "kind": "material",
+    "name": "Jar",
+    "name_key": "jar",
+    "dim": "count",
+    "unit": "each",
+    "low_at": null,
+    "dens_w": null,
+    "dens_v": null,
+    "archived": 0
+   },
+   {
+    "id": 2,
+    "kind": "material",
+    "name": "Tin",
+    "name_key": "tin",
+    "dim": "count",
+    "unit": "each",
+    "low_at": null,
+    "dens_w": null,
+    "dens_v": null,
+    "archived": 0
+   },
+   {
+    "id": 3,
+    "kind": "product",
+    "name": "Candle",
+    "name_key": "candle",
+    "dim": "count",
+    "unit": "each",
+    "low_at": null,
+    "dens_w": null,
+    "dens_v": null,
+    "archived": 0
+   },
+   {
+    "id": 4,
+    "kind": "product",
+    "name": "Tin candle",
+    "name_key": "tin candle",
+    "dim": "count",
+    "unit": "each",
+    "low_at": null,
+    "dens_w": null,
+    "dens_v": null,
+    "archived": 0
+   }
+  ],
+  "price_notes": [
+   {
+    "id": 1,
+    "item_id": 1,
+    "date": "2025-01-01",
+    "seq": 1,
+    "cost": 2000000,
+    "qty": 1000000
+   },
+   {
+    "id": 2,
+    "item_id": 2,
+    "date": "2025-01-01",
+    "seq": 2,
+    "cost": 3000000,
+    "qty": 1000000
+   }
+  ],
+  "fee_sets": [
+   {
+    "id": 1,
+    "name": "Online shop (example, check your own)",
+    "pct": 95000,
+    "per_order": 250000,
+    "per_item": 200000,
+    "is_default": 0
+   }
+  ],
+  "recipes": [
+   {
+    "id": 1,
+    "product_id": 3,
+    "makes": 1,
+    "waste": 0,
+    "minutes": null,
+    "price": 20000000,
+    "postage": 0,
+    "fee_id": null,
+    "note": "",
+    "deleted": 0
+   },
+   {
+    "id": 2,
+    "product_id": 4,
+    "makes": 1,
+    "waste": 0,
+    "minutes": null,
+    "price": 20000000,
+    "postage": 0,
+    "fee_id": null,
+    "note": "",
+    "deleted": 0
+   }
+  ],
+  "recipe_lines": [
+   {
+    "id": 1,
+    "recipe_id": 1,
+    "item_id": 1,
+    "amount": 1000000,
+    "unit": "each",
+    "pos": 0
+   },
+   {
+    "id": 2,
+    "recipe_id": 2,
+    "item_id": 2,
+    "amount": 1000000,
+    "unit": "each",
+    "pos": 0
+   }
+  ],
+  "purchases": [
+   {
+    "id": 1,
+    "date": "2025-04-01",
+    "seq": 4,
+    "supplier": "Shop",
+    "delivery": 4000000,
+    "note": "",
+    "deleted": 0
+   }
+  ],
+  "purchase_lines": [
+   {
+    "id": 1,
+    "purchase_id": 1,
+    "item_id": 1,
+    "packs": 1000000,
+    "size": 10000000,
+    "unit": "each",
+    "cost": 36000000,
+    "qty": 10000000,
+    "delivered": 40000000,
+    "pos": 0
+   }
+  ],
+  "batches": [
+   {
+    "id": 1,
+    "date": "2026-03-01",
+    "seq": 7,
+    "product_id": 4,
+    "planned": 5,
+    "made": 5,
+    "uses": "[{\"item\":2,\"qty\":5000000}]",
+    "incomplete": 0,
+    "note": "",
+    "deleted": 0
+   },
+   {
+    "id": 2,
+    "date": "2026-04-01",
+    "seq": 9,
+    "product_id": 3,
+    "planned": 6,
+    "made": 6,
+    "uses": "[{\"item\":1,\"qty\":6000000}]",
+    "incomplete": 0,
+    "note": "",
+    "deleted": 0
+   }
+  ],
+  "imports": [],
+  "sales": [
+   {
+    "id": 1,
+    "date": "2025-03-01",
+    "seq": 3,
+    "order_no": "",
+    "channel": "",
+    "postage_charged": 0,
+    "postage_paid": 0,
+    "discount": 0,
+    "refund": 0,
+    "fee": 0,
+    "fee_id": null,
+    "fee_manual": 0,
+    "note": "",
+    "ext_key": null,
+    "import_id": null,
+    "deleted": 0
+   },
+   {
+    "id": 2,
+    "date": "2026-03-01",
+    "seq": 8,
+    "order_no": "",
+    "channel": "",
+    "postage_charged": 0,
+    "postage_paid": 0,
+    "discount": 0,
+    "refund": 0,
+    "fee": 0,
+    "fee_id": null,
+    "fee_manual": 0,
+    "note": "",
+    "ext_key": null,
+    "import_id": null,
+    "deleted": 0
+   },
+   {
+    "id": 3,
+    "date": "2026-05-01",
+    "seq": 10,
+    "order_no": "",
+    "channel": "",
+    "postage_charged": 0,
+    "postage_paid": 0,
+    "discount": 0,
+    "refund": 0,
+    "fee": 0,
+    "fee_id": null,
+    "fee_manual": 0,
+    "note": "",
+    "ext_key": null,
+    "import_id": null,
+    "deleted": 0
+   }
+  ],
+  "sale_lines": [
+   {
+    "id": 1,
+    "sale_id": 1,
+    "item_id": 3,
+    "label": "",
+    "qty": 10,
+    "price": 20000000,
+    "mode": "auto",
+    "snap": "{\"makes\":1000000,\"uses\":[{\"item\":1,\"qty\":1000000}]}",
+    "pos": 0
+   },
+   {
+    "id": 2,
+    "sale_id": 2,
+    "item_id": 4,
+    "label": "",
+    "qty": 2,
+    "price": 20000000,
+    "mode": "auto",
+    "snap": "{\"makes\":1000000,\"uses\":[{\"item\":2,\"qty\":1000000}]}",
+    "pos": 0
+   },
+   {
+    "id": 3,
+    "sale_id": 3,
+    "item_id": 3,
+    "label": "",
+    "qty": 4,
+    "price": 20000000,
+    "mode": "auto",
+    "snap": "{\"makes\":1000000,\"uses\":[{\"item\":1,\"qty\":1000000}]}",
+    "pos": 0
+   }
+  ],
+  "moves": [
+   {
+    "id": 1,
+    "date": "2025-12-31",
+    "seq": 5,
+    "type": "count",
+    "item_id": 1,
+    "qty": 50000000,
+    "value": 0,
+    "note": "",
+    "deleted": 0
+   },
+   {
+    "id": 2,
+    "date": "2026-03-01",
+    "seq": 6,
+    "type": "count",
+    "item_id": 2,
+    "qty": 20000000,
+    "value": 0,
+    "note": "",
+    "deleted": 0
+   }
+  ],
+  "lumps": [
+   {
+    "year": 2026,
+    "kind": "personal",
+    "value": 5000000,
+    "extra_ok": 0
+   }
+  ],
+  "listing_names": [],
+  "column_maps": []
+ },
+ "items": [
+  {
+   "id": 3,
+   "kind": "product",
+   "name": "Candle",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 12000000,
+    "qty": 6000000
+   },
+   "priceDate": null,
+   "priceFrom": null,
+   "pack": null,
+   "onHand": 2000000,
+   "value": 4000000,
+   "tracked": true,
+   "lastCount": null,
+   "known": false,
+   "archived": false
+  },
+  {
+   "id": 1,
+   "kind": "material",
+   "name": "Jar",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 100000000,
+    "qty": 50000000
+   },
+   "priceDate": "2025-04-01",
+   "priceFrom": {
+    "kind": "purchase",
+    "id": 1
+   },
+   "pack": 10000000,
+   "onHand": 44000000,
+   "value": 88000000,
+   "tracked": true,
+   "lastCount": "2025-12-31",
+   "known": true,
+   "archived": false
+  },
+  {
+   "id": 2,
+   "kind": "material",
+   "name": "Tin",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 75000000,
+    "qty": 25000000
+   },
+   "priceDate": "2025-01-01",
+   "priceFrom": null,
+   "pack": null,
+   "onHand": 20000000,
+   "value": 60000000,
+   "tracked": true,
+   "lastCount": "2026-03-01",
+   "known": true,
+   "archived": false
+  },
+  {
+   "id": 4,
+   "kind": "product",
+   "name": "Tin candle",
+   "dim": "count",
+   "unit": "each",
+   "lowAt": null,
+   "density": null,
+   "price": {
+    "cost": 15000000,
+    "qty": 5000000
+   },
+   "priceDate": null,
+   "priceFrom": null,
+   "pack": null,
+   "onHand": 3000000,
+   "value": 9000000,
+   "tracked": true,
+   "lastCount": null,
+   "known": false,
+   "archived": false
+  }
+ ],
+ "recipes": [
+  {
+   "id": 1,
+   "productId": 3,
+   "name": "Candle",
+   "makes": 1,
+   "waste": 0,
+   "minutes": null,
+   "price": 20000000,
+   "postage": 0,
+   "feeId": null,
+   "note": "",
+   "lines": [
+    {
+     "id": 1,
+     "itemId": 1,
+     "amount": 1000000,
+     "unit": "each"
+    }
+   ],
+   "waiting": 0,
+   "unfinished": 0
+  },
+  {
+   "id": 2,
+   "productId": 4,
+   "name": "Tin candle",
+   "makes": 1,
+   "waste": 0,
+   "minutes": null,
+   "price": 20000000,
+   "postage": 0,
+   "feeId": null,
+   "note": "",
+   "lines": [
+    {
+     "id": 2,
+     "itemId": 2,
+     "amount": 1000000,
+     "unit": "each"
+    }
+   ],
+   "waiting": 0,
+   "unfinished": 0
+  }
+ ],
+ "sales": [
+  {
+   "id": 1,
+   "date": "2025-03-01",
+   "orderNo": "",
+   "channel": "",
+   "note": "",
+   "postageCharged": 0,
+   "postagePaid": 0,
+   "discount": 0,
+   "refund": 0,
+   "fee": 0,
+   "feeId": null,
+   "feeManual": false,
+   "lines": [
+    {
+     "id": 1,
+     "itemId": 3,
+     "label": "Candle",
+     "qty": 10,
+     "price": 20000000,
+     "cost": 20000000,
+     "missing": false,
+     "made": 10,
+     "waiting": false,
+     "uses": [
+      {
+       "name": "Jar",
+       "qty": 10000000,
+       "unit": "each",
+       "cost": 20000000
+      }
+     ]
+    }
+   ],
+   "total": 200000000,
+   "cost": 20000000,
+   "kept": 180000000,
+   "missing": false
+  },
+  {
+   "id": 2,
+   "date": "2026-03-01",
+   "orderNo": "",
+   "channel": "",
+   "note": "",
+   "postageCharged": 0,
+   "postagePaid": 0,
+   "discount": 0,
+   "refund": 0,
+   "fee": 0,
+   "feeId": null,
+   "feeManual": false,
+   "lines": [
+    {
+     "id": 2,
+     "itemId": 4,
+     "label": "Tin candle",
+     "qty": 2,
+     "price": 20000000,
+     "cost": 6000000,
+     "missing": false,
+     "made": 0,
+     "waiting": false,
+     "uses": []
+    }
+   ],
+   "total": 40000000,
+   "cost": 6000000,
+   "kept": 34000000,
+   "missing": false
+  },
+  {
+   "id": 3,
+   "date": "2026-05-01",
+   "orderNo": "",
+   "channel": "",
+   "note": "",
+   "postageCharged": 0,
+   "postagePaid": 0,
+   "discount": 0,
+   "refund": 0,
+   "fee": 0,
+   "feeId": null,
+   "feeManual": false,
+   "lines": [
+    {
+     "id": 3,
+     "itemId": 3,
+     "label": "Candle",
+     "qty": 4,
+     "price": 20000000,
+     "cost": 8000000,
+     "missing": false,
+     "made": 0,
+     "waiting": false,
+     "uses": []
+    }
+   ],
+   "total": 80000000,
+   "cost": 8000000,
+   "kept": 72000000,
+   "missing": false
+  }
+ ],
+ "purchases": [
+  {
+   "id": 1,
+   "date": "2025-04-01",
+   "seq": 4,
+   "supplier": "Shop",
+   "delivery": 4000000,
+   "note": "",
+   "deleted": 0
+  }
+ ],
+ "purchaseLines": [
+  {
+   "id": 1,
+   "purchase_id": 1,
+   "item_id": 1,
+   "packs": 1000000,
+   "size": 10000000,
+   "unit": "each",
+   "cost": 36000000,
+   "qty": 10000000,
+   "delivered": 40000000,
+   "pos": 0
+  }
+ ],
+ "batches": [
+  {
+   "id": 1,
+   "date": "2026-03-01",
+   "seq": 7,
+   "product_id": 4,
+   "planned": 5,
+   "made": 5,
+   "uses": [
+    {
+     "item": 2,
+     "qty": 5000000
+    }
+   ],
+   "incomplete": 0,
+   "note": "",
+   "deleted": 0
+  },
+  {
+   "id": 2,
+   "date": "2026-04-01",
+   "seq": 9,
+   "product_id": 3,
+   "planned": 6,
+   "made": 6,
+   "uses": [
+    {
+     "item": 1,
+     "qty": 6000000
+    }
+   ],
+   "incomplete": 0,
+   "note": "",
+   "deleted": 0
+  }
+ ],
+ "shelfEntries": [
+  {
+   "id": 1,
+   "date": "2025-12-31",
+   "seq": 5,
+   "type": "count",
+   "item_id": 1,
+   "qty": 50000000,
+   "value": 0,
+   "note": "",
+   "deleted": 0
+  },
+  {
+   "id": 2,
+   "date": "2026-03-01",
+   "seq": 6,
+   "type": "count",
+   "item_id": 2,
+   "qty": 20000000,
+   "value": 0,
+   "note": "",
+   "deleted": 0
+  }
+ ],
+ "prices": [
+  {
+   "id": 1,
+   "item_id": 1,
+   "date": "2025-01-01",
+   "seq": 1,
+   "cost": 2000000,
+   "qty": 1000000
+  },
+  {
+   "id": 2,
+   "item_id": 2,
+   "date": "2025-01-01",
+   "seq": 2,
+   "cost": 3000000,
+   "qty": 1000000
+  }
+ ],
+ "fees": [
+  {
+   "id": 1,
+   "name": "Online shop (example, check your own)",
+   "pct": 95000,
+   "per_order": 250000,
+   "per_item": 200000,
+   "is_default": 0
+  }
+ ],
+ "yearTotals": [
+  {
+   "year": 2026,
+   "kind": "personal",
+   "value": 5000000,
+   "extra_ok": 0
+  }
+ ],
+ "listingNames": [],
+ "lockedYears": [
+  {
+   "year": 2025,
+   "locked": "2026-06-15",
+   "figures": {
+    "year": 2025,
+    "sum": {
+     "year": 2025,
+     "start": 100000000,
+     "purchases": 40000000,
+     "personal": 0,
+     "end": 120000000,
+     "unrecorded": 0,
+     "cost": 20000000,
+     "other": {
+      "sold": 20000000,
+      "waste": 0,
+      "gift": 0,
+      "countDiff": 0,
+      "late": 0,
+      "lumps": 0,
+      "rounding": 0,
+      "cost": 20000000
+     },
+     "lumps": {},
+     "matches": true
+    },
+    "checks": [],
+    "status": "ready",
+    "lumps": [],
+    "extraOk": false,
+    "locked": null,
+    "locks": [],
+    "soldBy": [
+     {
+      "name": "Candle",
+      "qty": 10,
+      "sales": 200000000,
+      "cost": 20000000,
+      "missing": 0
+     }
+    ],
+    "stock": [
+     {
+      "name": "Jar",
+      "kind": "material",
+      "amount": "50 pieces",
+      "value": 120000000
+     }
+    ],
+    "detailedPurchases": 1,
+    "years": [
+     2026,
+     2025
+    ],
+    "salesTotal": 200000000
+   }
+  }
+ ]
+}

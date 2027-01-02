@@ -3,7 +3,7 @@ import { longDay } from '../shared/edit.ts';
 import { cents, M, money, type Currency } from '../shared/money.ts';
 import { hash } from '../shared/import/sales.ts';
 import { recipeMark, usedOnly } from '../shared/recipe.ts';
-import { storedYear } from '../shared/schema.ts';
+import { heldIn, storedYear } from '../shared/schema.ts';
 import { amountText, toBase } from '../shared/units.ts';
 import { checklist, declaredStarts, yearStatus, yearSum, type CheckInput, type Declared, type Lump } from '../shared/yearend.ts';
 import type { CountCheck, Effect, HistoryRow, Item, MonthSum, RecordsOut, Recipe, SaleOut, Shop, State, TraceOut } from '../shared/types.ts';
@@ -51,6 +51,9 @@ export function derive(db: Db, shopId: number): Omit<Loaded, 'result'> {
   const settings: Settings = {
     recordsStart: shop.records_start, declaredYears: new Set(declared.keys()), ...(locked ? { openingFloor: `${locked + 1}-01-01` } : {}),
   };
+  // The latest lock holds everything up to its own end. A lock from an earlier version holds nothing.
+  const kept = locked ? db.get('SELECT held FROM year_locks WHERE shop_id = ? AND year = ?', shopId, locked)?.held as string | null : null;
+  if (kept) { const held = heldIn.safeParse(JSON.parse(kept)); if (held.success) settings.held = held.data; }
   return { entries, infos, settings, declared };
 }
 
@@ -253,7 +256,7 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
   const d = loaded;
   // The shelf as it stood on the last day. Starting stock found by a later count still belongs to it.
   const cut = d.entries.some((e) => e.date > end)
-    ? replay(d.infos, [...d.entries.filter((e) => e.date <= end), ...startsAsOpenings(loaded.result, d.entries, end)], d.settings)
+    ? replay(d.infos, [...d.entries.filter((e) => e.date <= end), ...startsAsOpenings(loaded.result, d.entries, end)], { ...d.settings, held: [] })
     : loaded.result;
   const items = db.all('SELECT * FROM items WHERE shop_id = ?', shopId);
   const flow = loaded.result.years.get(year);
