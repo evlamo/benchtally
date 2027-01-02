@@ -288,6 +288,7 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
   const extraOk = typed.some((l) => l.kind === 'purchases' && l.extraOk);
   const input: CheckInput = {
     year, today, sum, empty,
+    declared: { start: loaded.declared.get(year)?.value ?? 0, purchases: typed.find((l) => l.kind === 'purchases')?.value, end: typed.find((l) => l.kind === 'closing')?.value },
     hasStart: loaded.declared.has(year) || (flow?.opening ?? 0) !== 0 || (flow?.startValue ?? 0) !== 0 || sum.start !== 0,
     uncounted: month12 ? names((_, q, __, tracked, last) => tracked && q > 0 && (last ?? '') < `${year}-12-01`) : [],
     neverRecorded: names((r, q, _, tracked) => r.kind === 'material' && !tracked && q < 0),

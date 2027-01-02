@@ -169,7 +169,7 @@ The page works it out a second way, from what was sold, thrown away, given away 
 
 **Not included:** selling fees, postage you pay, tools, equipment, sales tax, paid staff and your own time.
 
-**Four totals.** For a year you didn't track, type stock at the start, everything bought, what you took for yourself, and stock at the end. A typed end value becomes the next year's start, unless that year has its own.
+**Four totals.** For a year you didn't track, type stock at the start, everything bought, what you took for yourself, and stock at the end. A typed end value becomes the next year's start, unless that year has its own. A year with typed or carried stock, or typed purchases, asks for its end value until you type one or count the shelf.
 
 **Lock.** The year and earlier dates close to changes. Finish missing costs first. The page, Summary and Stock keep the locked figures. Other files use current entries. If a backup's locked figures do not add up, the page says so and uses totals from the entries.
 
