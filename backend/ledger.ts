@@ -1,4 +1,4 @@
-import { belowZero, replay, yearOf, type Entry, type ItemInfo, type Result, type Settings } from '../shared/engine.ts';
+import { belowZero, itemsAtEnd, replay, yearOf, type Entry, type ItemInfo, type Result, type Settings } from '../shared/engine.ts';
 import { longDay } from '../shared/edit.ts';
 import { cents, M, money, type Currency } from '../shared/money.ts';
 import { hash } from '../shared/import/sales.ts';
@@ -254,17 +254,15 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
   const sum = yearSum(year, loaded.result.years, lumps, loaded.declared);
   const end = `${year}-12-31`;
   const d = loaded;
-  // The shelf as it stood on the last day. Starting stock found by a later count still belongs to it.
-  const cut = d.entries.some((e) => e.date > end)
-    ? replay(d.infos, [...d.entries.filter((e) => e.date <= end), ...startsAsOpenings(loaded.result, d.entries, end)], { ...d.settings, held: [] })
-    : loaded.result;
+  // The shelf as it stood on the last day, from the same replay as the totals.
+  const shelf = itemsAtEnd(loaded.result, year);
   const items = db.all('SELECT * FROM items WHERE shop_id = ?', shopId);
   const flow = loaded.result.years.get(year);
   const inYear = d.entries.filter((e) => e.type !== 'price' && yearOf(e.date) === year);
   const typed = lumps.filter((l) => l.year === year);
   const empty = inYear.length === 0 && typed.length === 0 && sum.start === 0 && sum.end === 0 && sum.cost === 0;
   const names = (test: (r: Row, q: number, v: number, tracked: boolean, lastCount: string | null) => boolean): string[] =>
-    items.filter((r) => { const s = cut.items.get(r.id); return s ? test(r, s.q, s.v, s.tracked, s.lastCount) : false; }).map((r) => r.name as string);
+    items.filter((r) => { const s = shelf.get(r.id); return s ? test(r, s.q, s.v, s.tracked, s.lastCount) : false; }).map((r) => r.name as string);
   const usedNoPrice = new Set<number>();
   for (const e of inYear) {
     const c = loaded.result.costs.get(e.key);
@@ -306,19 +304,11 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
     year, sum, checks, status: yearStatus(input, checks), lumps: typed, extraOk, locked: null, locks,
     soldBy: [...soldBy.values()].sort((a, b) => b.sales - a.sales),
     stock: items.flatMap((r) => {
-      const s = cut.items.get(r.id);
+      const s = shelf.get(r.id);
       return s && s.q !== 0 && (s.tracked || belowZero(r.kind, s)) ? [{ name: r.name, kind: r.kind, amount: amountText(s.q, r.unit), value: s.v }] : [];
     }).sort((a, b) => b.value - a.value),
     detailedPurchases, years: yearList(db, shopId, year, today), salesTotal,
   };
-}
-
-const hasEarlierCount = (entries: Entry[], item: number, end: string): boolean => entries.some((e) => e.type === 'count' && e.item === item && e.date <= end);
-
-/** Starting stock that a later count worked out, written as plain openings so the count itself can be left out. */
-function startsAsOpenings(result: Result, entries: Entry[], end: string): Entry[] {
-  return [...result.inferred].flatMap(([item, o]) =>
-    o.date <= end && !hasEarlierCount(entries, item, end) ? [{ key: `start-${item}`, date: o.date, seq: -1, type: 'opening' as const, item, qty: o.qty, value: o.value }] : []);
 }
 
 function yearList(db: Db, shopId: number, year: number, today: string): number[] {

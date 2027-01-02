@@ -94,7 +94,16 @@ export interface Result {
   years: Map<number, YearFlow>;
   /** Starting stock worked out backward from first counts. */
   inferred: Map<number, { date: string; qty: number; value: number }>;
+  /** Every item as it stood on the last day of each year in `years` that a later one follows. */
+  ends: Map<number, Map<number, ItemState>>;
   trace: TraceRow[];
+}
+
+/** Every item as it stood on the last day of `year`. */
+export function itemsAtEnd(result: Result, year: number): Map<number, ItemState> {
+  let last: number | null = null;
+  for (const y of result.years.keys()) { if (y > year) return last === null ? new Map() : result.ends.get(last)!; last = y; }
+  return result.items;
 }
 
 const RANK: Record<EntryType, number> = {
@@ -133,9 +142,9 @@ export function replay(items: ItemInfo[], entries: Entry[], settings: Settings, 
       return qty === 0 ? [] : [{ item, date: w.date, qty, value: atRate(qty, earliest.get(item) ?? null) }];
     })];
   }
-  const out = run(items, sorted, earliest, openings, new Map(), traceItem);
+  const out = run(items, sorted, earliest, openings, new Map(), traceItem, true);
   return {
-    items: out.items, costs: out.costs, years: out.years, trace: out.trace,
+    items: out.items, costs: out.costs, years: out.years, ends: out.ends, trace: out.trace,
     inferred: new Map(openings.map((o) => [o.item, { date: o.date, qty: o.qty, value: o.value }])),
   };
 }
@@ -195,8 +204,9 @@ const declaredBetween = (years: ReadonlySet<number>, from: number, to: number): 
 
 function run(
   items: ItemInfo[], sorted: Entry[], earliest: Map<number, Rate>, openings: Opening[],
-  watch: Map<number, { key: string }>, traceItem?: number,
+  watch: Map<number, { key: string }>, traceItem?: number, keepEnds = false,
 ) {
+  const ends = new Map<number, Map<number, ItemState>>();
   const states = new Map<number, ItemState>();
   // What on the shelf, and which latest price, holds only part of its cost. It stays that way until the stock is used up.
   const partStock = new Set<number>(); const partRate = new Set<number>();
@@ -225,7 +235,9 @@ function run(
     if (flow && flow.year === year) return flow;
     if (flow) {
       close();
-      for (let y = flow.year + 1; y < year; y++) years.set(y, blank(y, flow.endValue, flow.endBelow));
+      const shelf = keepEnds ? new Map([...states].map(([id, s]) => [id, { ...s }])) : null;
+      if (shelf) ends.set(flow.year, shelf);
+      for (let y = flow.year + 1; y < year; y++) { years.set(y, blank(y, flow.endValue, flow.endBelow)); if (shelf) ends.set(y, shelf); }
     }
     const [above, below] = totals();
     flow = blank(year, above, below);
@@ -390,7 +402,7 @@ function run(
   }
   placeStarts('9999');
   close();
-  return { items: states, costs, years, before, trace };
+  return { items: states, costs, years, ends, before, trace };
 }
 
 const blank = (year: number, startValue: number, startBelow: number): YearFlow => ({
