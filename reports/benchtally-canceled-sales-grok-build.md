@@ -63,3 +63,25 @@ Counts from the fix-up run:
 - `npm run check`: typecheck passed, lint passed, 1366 unit tests passed, browser tests 538 passed and 5 skipped
 
 The same items listed under Not tested still apply. No new browser test was added for the audit examples.
+
+## Fix-up 2
+
+A second audit found one remaining gap. A status such as `Cancel denied Mar 7, 2026` was treated as canceled because the leftover text still contained a date. That silently dropped a valid sale.
+
+The rule now is: after trimming, a status is canceled only when it is a cancel word alone, or a cancel word, then an optional connector (`on`, `at`, `-`, `:`, or a comma), then text that is a date by itself, with nothing else left over. Any other words after the cancel word keep the status unknown, as on main.
+
+Table tests cover:
+
+- Unknown: `Cancel denied Mar 7, 2026`, `Cancellation reversed 2026-03-07`, `Cancel request pending on Mar 7, 2026`
+- Canceled: `Canceled`, `Cancelled on 2026-03-07`, `Canceled: Mar 7, 2026`, `CANCELED Mar 7 2026`
+
+Each of those $50 files still totals $50. Earlier tests still pass. Existing tests were not weakened.
+
+Counts from the fix-up 2 run:
+
+- 42 files, 1373 unit tests passed
+- `npm ci`: passed
+- `npm test`: 1373 passed
+- `npm run check`: typecheck passed, lint passed, 1373 unit tests passed, browser tests 538 passed and 5 skipped
+
+The same items listed under Not tested still apply. No new browser test was added for these status examples.

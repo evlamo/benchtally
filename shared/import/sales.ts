@@ -145,6 +145,18 @@ const kinds = Object.keys(ON_ORDER) as OrderAmount[];
 const unsigned = (text: string) => text.replace(/^\((.*)\)$|^([^\d-]*)-\s*/, '$1$2');
 
 const ordinaryStatus = /^(?:(?:part(?:ly|ially)?[ _-]?)?(?:paid|refunded|fulfilled|shipped)|unpaid|unfulfilled|pending|authorized|open|closed|complete|completed|processed|processing|active|sold|delivered|sent|scheduled|on[ _-]hold|success|succeeded|settled|new|restocked|in[ _-]progress)$/i;
+const cancelWord = /^(?:cancellation|cancelled|canceled|cancel|voided|void)$/i;
+const dateAlone = (text: string) => {
+  const t = text.trim();
+  return Boolean(t && (readDate(t, 'mdy') || readDate(t, 'dmy'))
+    && /^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.](?:\d{4}|\d{2})|[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}|\d{1,2}(?:st|nd|rd|th)?[\s-]+[A-Za-z]{3,9}\.?,?[\s-]+\d{4})$/.test(t));
+};
+const clearCancel = (value: string) => {
+  const t = value.trim();
+  if (cancelWord.test(t)) return true;
+  const m = /^(?:cancellation|cancelled|canceled|cancel|voided|void)\s*(?:(?:on|at)\b|[-:,])?\s*(.+)$/i.exec(t);
+  return Boolean(m && dateAlone(m[1]!));
+};
 
 /** Group first. Only complete, consistent orders reach the preview. */
 export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mark: DecimalMark, addUp: OrderAmount[] = [], whole = false, decisions = new Map<string, boolean>()): SalesRead {
@@ -206,8 +218,7 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
         const tick = dated || /^(?:yes|y|true)$/i.test(value);
         const own = reading.flags.has(i) || !reading.statuses.includes(i);
         if (tick && !own && /refund/i.test(grid[0]![i]!)) { refunded = true; continue; }
-        const afterCancel = /^(?:cancell?ed|cancel|void(?:ed)?)\s+(?:on\s+)?(.+)$/i.exec(value)?.[1];
-        const clear = /^(?:cancell?ed|cancel|void(?:ed)?)$/i.test(value) || Boolean(afterCancel && (readDate(afterCancel, 'mdy') || readDate(afterCancel, 'dmy'))) || (tick && own)
+        const clear = clearCancel(value) || (tick && own)
           || (reading.flags.has(i) && /reason/i.test(grid[0]![i]!) && /^[a-z]+(?: [a-z]+)+$/i.test(value) && !/cancel|void|refund/i.test(value));
         if (!clear) {
           if (!reading.flags.has(i) && ordinaryStatus.test(value)) continue;

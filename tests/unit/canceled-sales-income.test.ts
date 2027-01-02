@@ -62,6 +62,27 @@ test('a cancel word followed by a date still leaves a $50 file totaling $50', ()
   }
 });
 
+test.each([
+  ['Cancel denied Mar 7, 2026', 'unknown'],
+  ['Cancellation reversed 2026-03-07', 'unknown'],
+  ['Cancel request pending on Mar 7, 2026', 'unknown'],
+  ['Canceled', 'canceled'],
+  ['Cancelled on 2026-03-07', 'canceled'],
+  ['Canceled: Mar 7, 2026', 'canceled'],
+  ['CANCELED Mar 7 2026', 'canceled'],
+] as const)('status %s is %s and the kept sales still total 50 dollars', (value, want) => {
+  const { out, total } = paid(fifty('Status', 'Paid', value));
+  if (want === 'canceled') {
+    expect(out.canceled, value).toEqual(['C']);
+    expect(out.unknown, value).toEqual([]);
+  } else {
+    expect(out.canceled, value).toEqual([]);
+    expect(out.unknown.length, value).toBeGreaterThan(0);
+  }
+  expect(out.orders.map(o => o.order), value).toEqual(['A', 'B']);
+  expect(total, value).toBe(50e6);
+});
+
 test('a charge, cost, price or fee heading is a cancel flag only for yes or no values', () => {
   const { reading, out, total } = paid(fifty('Cancelled (no charge)', 'No', 'Yes'));
   expect(reading.statuses).toEqual([4]);
