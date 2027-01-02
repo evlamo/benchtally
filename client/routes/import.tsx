@@ -228,7 +228,7 @@ function Prices({ clashes, pick }: { clashes: PriceClash[]; pick: (keys: string[
 
 function Ask({ q, draft, fixes, fix, openPart, later }: { q: Question; draft: Draft; fixes: Fixes; fix: (f: Partial<Fixes>) => void; openPart: (section: number) => void; later: () => void }) {
   const s = useShop();
-  const [n, setN] = useState(q.kind === 'makes' && q.suggest ? String(q.suggest) : ''); const [u, setU] = useState(q.kind === 'unit' ? q.suggest ?? '' : q.kind === 'weight' && s.shop.units === 'us' ? 'oz' : 'g'); const { errors, refuse } = useErrors();
+  const [n, setN] = useState(q.kind === 'makes' && q.suggest ? String(q.suggest) : ''); const [u, setU] = useState(q.kind === 'unit' ? q.suggest ?? '' : q.kind === 'priceFor' ? q.unit ?? '' : q.kind === 'weight' && s.shop.units === 'us' ? 'oz' : 'g'); const { errors, refuse } = useErrors();
   const number = (e: React.FormEvent, what: string, opts: Parameters<typeof readNumber>[2]) => { e.preventDefault(); const r = readNumber(n, what, opts); return refuse(r.error ? { it: r.error } : {}, e.currentTarget) ? null : r.value; };
   const perUnit = (p: Priced) => `${s.$(atRate(toBase(M, p.unit), p.rate), true)} ${perOne(p.unit)}`;
   const layout = (section: number, kind: Kind) => fix({ sections: draft.sections.map((x, i) => (i === section ? resection(draft.grid, x, kind, draft.mark) : x)) });
@@ -284,6 +284,10 @@ function Ask({ q, draft, fixes, fix, openPart, later }: { q: Question; draft: Dr
         return <div className="stack-s">{q.example && <p className="small quiet wrap-any">Your sheet says {q.example}. Is that:</p>}<div className="row">{ways.map(([role, name]) => <button type="button" className="btn plain" key={role} onClick={() => set(role)}>{name}</button>)}<button type="button" className="btn plain" onClick={() => fix({ agreed: [...fixes.agreed, ...all.map((x) => `unused:${x.section}:${x.col}`)] })}>Something else, leave it out</button></div></div>;
       }
       case 'amountUnit': return <div className="row">{SMALLER[unit(q.unit).dim]!.map((x) => <button type="button" className="btn plain" key={x} onClick={() => fix({ sections: setAmountUnit(draft.sections, q.section, x) })}>{unit(x).many}</button>)}<span className="small quiet">For anything else, set the column's unit just below.</span></div>;
+      case 'priceFor': return (
+        <form className="row" style={{ alignItems: 'end' }} noValidate onSubmit={(e) => { e.preventDefault(); const r = readNumber(n, 'how much that buys', { min: 1 }); if (!refuse({ ...(r.error ? { it: r.error } : {}), ...(u ? {} : { unit: 'Pick a unit.' }) }, e.currentTarget) && r.value) fix({ priceFor: { ...fixes.priceFor, [q.heading]: { n: r.value, unit: u } } }); }}>
+          <div style={{ width: 160 }}><NumField label="Each price is for" value={n} onChange={setN} error={errors.it} /></div><div style={{ width: 160 }}><UnitSelect label="Unit" value={u} onChange={setU} error={errors.unit} /></div><button type="submit" className="btn">Save</button>
+          <button type="button" className="link" onClick={() => openPart(q.section)}>Check the columns</button></form>);
       case 'weight': return (
         <form className="row" style={{ alignItems: 'end' }} noValidate onSubmit={(e) => { const v = number(e, 'the weight', { min: 1 }); if (v) fix({ weight: { ...fixes.weight, [q.key]: { n: v, unit: u } } }); }}>
           <div style={{ width: 160 }}><NumField label="A batch weighs" value={n} onChange={setN} error={errors.it} /></div><div style={{ width: 120 }}><UnitSelect label="Unit" dims={['weight']} value={u} onChange={setU} /></div><button type="submit" className="btn">Save</button>

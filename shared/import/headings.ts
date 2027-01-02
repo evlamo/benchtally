@@ -1,5 +1,5 @@
-import { parseNumber } from '../money.ts';
-import { findUnit } from '../units.ts';
+import { M, parseNumber, plainFractions } from '../money.ts';
+import { findUnit, type Unit } from '../units.ts';
 import { inDigits } from './grid.ts';
 
 // What a column heading says about the column under it. Nothing here looks at the cells.
@@ -107,9 +107,87 @@ export function headAndUnit(raw: string): { name: string; unit: string | null } 
   return u && u.dim !== 'count' && !/^[MLml"']$/.test(m![2]!) ? { name: m![1]!, unit: u.id } : plain;
 }
 
-/** What a price is for, at the end of a heading: "per 100 g", "/lb", "per 5 lb bag". */
-export const PRICE_FOR = /(?:\/|\b(?:per|pro|je|for) )\s*(\d[\d.,]*)?\s*(\p{L}[\p{L}.]*)?(?: \p{L}+)?\)?$/u;
-const ANY_UNIT = /^(units?|one|each|material|ingredient|amount|measure|uom)$/;
+const ANY_UNIT = /^(units?|one|each|material|ingredient|amount|measure|uom|single|individual|qty|quantity)$/;
+/** Measures Benchtally has no unit for. What a price for one of these buys is asked. */
+const ODD_MEASURE = /^(tons?|tonnes?|cl|dl|centilit(er|re)s?|decilit(er|re)s?|sq|sqft|sqm|sqin|square|cubic|cu|cbm|bushels?|carats?|reams?|cwt|k|thousand|million|pecks?|gills?|drams?|fluid|fl)$/;
+const LINK = /(\/|@|\b(?:per|pro|je|for|of|by|in)(?=[\s\d.]))\s*/g;
+const QTY = /^(\d+[ -]+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d{1,3}(?: \d{3})+(?![\d.,/])|\d[\d.,']*\d|\d|\.\d+)/;
+const SPELLED: Record<string, number> = { a: 1, an: 1, one: 1, single: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, twenty: 20, fifty: 50, hundred: 100, half: 0.5, quarter: 0.25 };
+const SPELLED_QTY = new RegExp(`^(?:an? )?(${Object.keys(SPELLED).join('|')})(?: of)?(?: an?)?[ -]+`);
+/** What a price is for. `lot` is null when no number is given, and `unit` is null for whatever unit the row uses. `noun` is a word such as "bottle". */
+export type PriceFor = { kind: 'some'; lot: number | null; unit: string | null } | { kind: 'noun' } | { kind: 'unread'; unit: string | null };
+const ANY: PriceFor = { kind: 'some', lot: null, unit: null };
+const firstWord = (text: string): string => /^\p{L}+/u.exec(text)?.[0] ?? '';
+const measureIn = (text: string): string | null => text.split(/[^\p{L}.]+/u).map((w) => findUnit(w)).find((u) => u && u.dim !== 'count')?.id ?? null;
+
+/** The unit at the start of some words, in one word or two, and what follows it. */
+function unitAt(text: string): { unit: Unit; rest: string } | null {
+  const m = /^((?:linear|lineal|running) )?([\p{L}."']+)(?:[ -]?([\p{L}.]+))?/u.exec(text); if (!m) return null;
+  const two = m[3] ? findUnit(m[2]! + m[3]) : null; const one = two ?? findUnit(m[2]!);
+  if (!one || (m[1] && one.dim !== 'length')) return null;
+  return { unit: one, rest: text.slice(two ? m[0].length : (m[1]?.length ?? 0) + m[2]!.length) };
+}
+
+/** "100 g", "1/2 kg bag" or "fl oz incl tax" after "per". After a `weak` link such as "of" only a real measure counts. */
+function basisAt(text: string, weak: boolean): PriceFor | null {
+  const digits = QTY.exec(text); const said = digits ? null : SPELLED_QTY.exec(text); let lot: number | null = null; let rest = text;
+  if (digits) {
+    lot = parseNumber(digits[1]!); rest = text.slice(digits[0].length).trimStart();
+    // "10-20 g", "2x3" and "0 g" name an amount that is no single number. "2025/26" is a year.
+    if (!lot || /^\d{4}\s*\//.test(digits[1]!) || /^(?:[-–/+x×&~]|to\b|or\b|and\b)\s*\.?\d|^[/+]/.test(rest)) { const u = measureIn(rest); return weak && !u ? null : { kind: 'unread', unit: u }; }
+    rest = rest.replace(/^-\s*/, '');
+  } else if (said) {
+    const after = text.slice(said[0].length); const u = unitAt(after); const n = SPELLED[said[1]!]!;
+    if (u && (u.unit.dim !== 'count' || n !== 1)) { rest = after; lot = n === 1 ? null : n * M; }
+  }
+  const found = unitAt(rest); const word = firstWord(rest);
+  // "~100 g" or "about 100 g".
+  if (!found && !lot && /^(?:[^\p{L}\d]+|(?:about|approx\.?|around|ca\.?|c\.) ?)\d/u.test(rest)) { const u = measureIn(rest); return weak && !u ? null : { kind: 'unread', unit: u }; }
+  if (weak && (!found || found.unit.dim === 'count')) return null;
+  if (!found) {
+    if (ODD_MEASURE.test(word)) return { kind: 'unread', unit: null };
+    if (lot) return { kind: 'some', lot, unit: null };
+    if (!word) return null;
+    if (ANY_UNIT.test(word)) return ANY;
+    // "Per dry oz" names a measure in words we don't know.
+    const next = /^\p{L}+\.?[ -]+(?!(?:in|m|l)\b)(.*)$/u.exec(rest)?.[1]; const then = next ? unitAt(next) : null;
+    return then && then.unit.dim !== 'count' ? { kind: 'unread', unit: null } : { kind: 'noun' };
+  }
+  const { unit: u, rest: after } = found;
+  // "Per oz or g" is a price for one of whichever unit the row uses.
+  const other = /^\s*(?:\/|,|&|\+|or\b|and\b)\s*(?:per )?(.+)$/.exec(after)?.[1]; const also = other ? unitAt(other) : null;
+  if (also && also.unit.id !== u.id) return lot ? { kind: 'unread', unit: u.id } : ANY;
+  if (lot && other && /^\.?\d/.test(other) && measureIn(other)) return { kind: 'unread', unit: u.id };
+  return { kind: 'some', lot, unit: !lot && /^units?$/.test(word) ? null : u.id };
+}
+
+/** What the price under a heading is for, wherever that stands in it: "Cost (USD) per 1/2 kg", "$/100g" or "Price (per fl oz)". */
+export function priceFor(raw: string): PriceFor | null {
+  const text = plainFractions(inDigits(raw)).toLowerCase().replace(/⁄/g, '/').replace(/[:*#]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const parts = [text.replace(/[([][^)\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim(), ...[...text.matchAll(/[([]([^)\]]*)[)\]]/g)].map((m) => m[1]!.trim())];
+  const all: PriceFor[] = [];
+  parts.forEach((part, i) => {
+    const before = all.length;
+    for (const m of part.matchAll(LINK)) {
+      const link = m[1]!; const rest = part.slice(m.index + m[0].length); const lead = part.slice(0, m.index);
+      // "w/ tax", "n/a" and dates are no prices.
+      if (link === '/' && /(^|\s)(w|n|s|c)$|\d$/.test(lead)) continue;
+      if (link === '/' && /^(costs?|prices?|value|paid)\b/.test(rest)) { all.push({ kind: 'noun' }); continue; }
+      if (link === 'in') { const u = /^units?$/.test(rest) ? null : findUnit(rest); if (u) all.push({ kind: 'some', lot: null, unit: u.id }); continue; }
+      const b = basisAt(link === 'by' ? rest.replace(/^the /, '') : rest, /^(of|by|@)$/.test(link) || (link === 'for' && (i > 0 || !measureIn(rest) && /^(?:\d{4}|\d+\s*[-–/])/.test(rest))));
+      if (b) all.push(b);
+      if (b && b.kind !== 'noun') break;
+    }
+    if (!i || all.length > before) return;
+    // "(kg)" or "(100 g)" alone in brackets.
+    const u = /^units?$/.test(part) ? null : findUnit(part); const b = u ? { kind: 'some' as const, lot: null, unit: u.id } : QTY.test(part) ? basisAt(part, true) : null;
+    if (b) all.push(b);
+  });
+  const unread = all.find((b) => b.kind === 'unread'); if (unread) return unread;
+  const some = all.flatMap((b) => (b.kind === 'some' && (b.unit || b.lot) ? [b] : [])); const [one] = some;
+  if (one && some.some((b) => b.unit !== one.unit || (b.lot ?? M) !== (one.lot ?? M))) return { kind: 'unread', unit: one.unit };
+  return one ?? all.find((b) => b.kind === 'some') ?? all[0] ?? null;
+}
 
 export function headingRole(raw: string): { role: Role; unit: string | null; lot?: number } | null {
   raw = inDigits(raw); const text = raw.toLowerCase().replace(/[:*]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -119,17 +197,20 @@ export function headingRole(raw: string): { role: Role; unit: string | null; lot
   const unit = inside && !/^units?$/.test((inside[1] ?? inside[2])!.trim()) ? findUnit((inside[1] ?? inside[2])!) : null;
   const words = tidy(raw);
   if (unit && unit.dim !== 'count' && /^per\b/.test(words)) return { role: 'unitPrice', unit: unit.id };
+  const per = !unit && words.startsWith('per ') ? priceFor(raw) : null;
+  if (per?.kind === 'some' && !per.lot && per.unit && findUnit(per.unit)!.dim !== 'count') return { role: 'unitPrice', unit: per.unit };
   const bare = findUnit(text);
   if (bare && bare.dim !== 'count') return { role: 'amount', unit: bare.id };
   if (isPerOne(raw)) return { role: 'amount', unit: findUnit(words.split(' ')[0]!)?.id ?? null };
   const role = RULES.find(([re]) => re.test(words))?.[1];
   if (!role) return null;
   if (role !== 'unitPrice' && role !== 'packPrice') return { role, unit: unit?.id ?? null };
-  const priced = PRICE_FOR.exec(text); const lot = priced?.[1] ? parseNumber(priced[1]) : null; const by = priced?.[2] ? findUnit(priced[2]) : null;
-  if (lot) return { role: 'unitPrice', unit: by?.id ?? null, lot };
+  const priced = priceFor(raw);
+  if (priced?.kind === 'some' && priced.lot) return { role: 'unitPrice', unit: priced.unit, lot: priced.lot };
+  if (priced?.kind === 'unread') return { role: 'unitPrice', unit: null };
   // "Cost per bottle" could be a pack, and "Cost per candle" the cost in one product. Neither is the price of one ounce.
-  if (role === 'unitPrice' && priced?.[2] && !unit && !by && !ANY_UNIT.test(priced[2])) return { role: 'packPrice', unit: null };
-  return { role: unit ? 'unitPrice' : role, unit: unit?.id ?? null };
+  if (role === 'unitPrice' && priced?.kind === 'noun') return { role: 'packPrice', unit: null };
+  return priced?.kind === 'some' && priced.unit ? { role: 'unitPrice', unit: priced.unit } : { role, unit: null };
 }
 
 /** "Clay (oz)", "Clay [oz]" or "Clay, oz" to a name and a unit. A capital M or L is more likely a shirt size. */
