@@ -1,7 +1,7 @@
 import { M } from '../shared/money.ts';
 import { heldIn } from '../shared/schema.ts';
 import { nameKey } from '../shared/import/names.ts';
-import { Db, isDatabase, newMark, NotOurs, type Row, type Value } from './db.ts';
+import { Db, isDatabase, LATER_COLUMNS, newMark, NotOurs, PIN_COUNTS, type Row, type Value } from './db.ts';
 import { load } from './ledger.ts';
 import { SHOP_TABLES } from './export.ts';
 import { orderKey, Service } from './service.ts';
@@ -71,13 +71,14 @@ function openRecords(d: Row): Opened {
         if (!Array.isArray(rows)) throw new NotOurs(BAD);
         const columns = db.all('PRAGMA table_info(' + table + ')').map(c => String(c.name)).filter(k => !(k in fixed));
         for (const row of rows) {
-          if (!columns.every(k => Object.hasOwn(row, k))) throw new NotOurs(BAD);
-          db.insert(table, { ...fixed, ...Object.fromEntries(columns.map(k => [k, row[k]])) });
+          if (!columns.every(k => Object.hasOwn(row, k) || LATER_COLUMNS.has(k))) throw new NotOurs(BAD);
+          db.insert(table, { ...fixed, ...Object.fromEntries(columns.map(k => [k, row[k] ?? null])) });
         }
       };
       copy('shops', [d.settings], { id: 1, mark: newMark(), sample: 0 });
       for (const table of SHOP_TABLES) copy(table, d.records[table], { shop_id: 1 });
       for (const l of d.lockedYears) db.insert('year_locks', { shop_id: 1, year: l.year, locked: l.locked, snapshot: JSON.stringify(l.figures ?? null), held: l.held === undefined ? null : JSON.stringify(heldIn.parse(l.held)) });
+      db.run(PIN_COUNTS);
     });
     const { name, recipes, sales, newest } = ownNow(db)!;
     return { db, shops: [{ id: 1, name, recipes, sales, newest }], changed: 0, ...checkLocks(db) };
@@ -139,6 +140,7 @@ function openJson(bytes: Uint8Array): Opened {
         });
       }
       db.run('UPDATE shops SET seq = ?', seq);
+      db.run(PIN_COUNTS);
     });
     let changed = 0;
     const lines = db.all('SELECT id, sale_id, pos, snap FROM sale_lines ORDER BY sale_id, pos');

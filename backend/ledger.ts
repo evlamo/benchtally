@@ -1,4 +1,4 @@
-import { belowZero, itemsAtEnd, replay, yearOf, type Entry, type ItemInfo, type Result, type Settings } from '../shared/engine.ts';
+import { belowZero, itemsAtEnd, replay, touches, yearOf, type Entry, type ItemInfo, type Result, type Settings } from '../shared/engine.ts';
 import { longDay } from '../shared/edit.ts';
 import { cents, M, money, type Currency } from '../shared/money.ts';
 import { hash } from '../shared/import/sales.ts';
@@ -25,25 +25,38 @@ export function lockedThrough(db: Db, shopId: number): number | null {
   return (db.get('SELECT MAX(year) AS y FROM year_locks WHERE shop_id = ?', shopId)?.y as number | null) ?? null;
 }
 
-/** Turns the saved records into the plain list of entries the engine reads. */
-export function derive(db: Db, shopId: number): Omit<Loaded, 'result'> {
+/** The entries of one day, or of every day. */
+export function entriesOf(db: Db, shopId: number, date?: string): Entry[] {
   const entries: Entry[] = [];
-  for (const r of db.all('SELECT id, item_id, date, seq, cost, qty FROM price_notes WHERE shop_id = ?', shopId)) {
+  const on = (col: string) => (date === undefined ? '' : ` AND ${col} = ?`); const args = date === undefined ? [shopId] : [shopId, date];
+  const at = (r: Row) => ({ place: (r.place ?? r.seq) as number });
+  for (const r of db.all(`SELECT id, item_id, date, seq, cost, qty FROM price_notes WHERE shop_id = ?${on('date')}`, ...args)) {
     entries.push({ key: `n${r.id}`, date: r.date, seq: r.seq, type: 'price', item: r.item_id, rate: { cost: r.cost, qty: r.qty } });
   }
-  for (const r of db.all('SELECT l.id, l.item_id, l.qty, l.delivered, l.pos, p.date, p.seq FROM purchase_lines l JOIN purchases p ON p.id = l.purchase_id WHERE l.shop_id = ? AND p.deleted = 0', shopId)) {
-    entries.push({ key: `p${r.id}`, date: r.date, seq: r.seq + r.pos / 1000, type: 'purchase', item: r.item_id, qty: r.qty, value: r.delivered });
+  for (const r of db.all(`SELECT l.id, l.item_id, l.qty, l.delivered, l.pos, p.date, p.seq, p.place FROM purchase_lines l JOIN purchases p ON p.id = l.purchase_id WHERE l.shop_id = ? AND p.deleted = 0${on('p.date')}`, ...args)) {
+    entries.push({ key: `p${r.id}`, date: r.date, seq: r.seq + r.pos / 1000, ...at(r), type: 'purchase', item: r.item_id, qty: r.qty, value: r.delivered });
   }
-  for (const r of db.all('SELECT id, date, seq, product_id, made, uses, incomplete FROM batches WHERE shop_id = ? AND deleted = 0', shopId)) {
-    entries.push({ key: `b${r.id}`, date: r.date, seq: r.seq, type: 'batch', item: r.product_id, qty: r.made * M, uses: usedOnly(JSON.parse(r.uses)), incomplete: r.incomplete === 1 });
+  for (const r of db.all(`SELECT id, date, seq, place, product_id, made, uses, incomplete FROM batches WHERE shop_id = ? AND deleted = 0${on('date')}`, ...args)) {
+    entries.push({ key: `b${r.id}`, date: r.date, seq: r.seq, ...at(r), type: 'batch', item: r.product_id, qty: r.made * M, uses: usedOnly(JSON.parse(r.uses)), incomplete: r.incomplete === 1 });
   }
-  for (const r of db.all('SELECT l.id, l.item_id, l.qty, l.mode, l.snap, l.pos, s.date, s.seq FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND s.deleted = 0', shopId)) {
-    entries.push({ key: `s${r.id}`, date: r.date, seq: r.seq + r.pos / 1000, type: 'sale', item: r.item_id, qty: r.qty * M, mode: r.mode, recipe: r.snap ? soldWith(r.snap) : null });
+  for (const r of db.all(`SELECT l.id, l.item_id, l.qty, l.mode, l.snap, l.pos, s.date, s.seq, s.place FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND s.deleted = 0${on('s.date')}`, ...args)) {
+    entries.push({ key: `s${r.id}`, date: r.date, seq: r.seq + r.pos / 1000, ...at(r), type: 'sale', item: r.item_id, qty: r.qty * M, mode: r.mode, recipe: r.snap ? soldWith(r.snap) : null });
   }
-  for (const r of db.all('SELECT id, date, seq, type, item_id, qty, value FROM moves WHERE shop_id = ? AND deleted = 0', shopId)) {
+  for (const r of db.all(`SELECT id, date, seq, place, type, item_id, qty, value FROM moves WHERE shop_id = ? AND deleted = 0${on('date')}`, ...args)) {
     const base = { key: `m${r.id}`, date: r.date, seq: r.seq, item: r.item_id, qty: r.qty };
-    entries.push(r.type === 'opening' ? { ...base, type: 'opening', value: r.value } : { ...base, type: r.type });
+    entries.push(r.type === 'opening' ? { ...base, type: 'opening', value: r.value } : { ...base, type: r.type, ...(r.type === 'count' && r.place === null ? {} : at(r)) });
   }
+  return entries;
+}
+
+/** How many entries of that day move any of these items, counts left out. */
+export function sameDay(db: Db, shopId: number, date: string, items: Set<number>): number {
+  return new Set(entriesOf(db, shopId, date).filter((e) => e.type !== 'count' && touches(e).some((i) => items.has(i))).map((e) => Math.floor(e.seq))).size;
+}
+
+/** Turns the saved records into the plain list of entries the engine reads. */
+export function derive(db: Db, shopId: number): Omit<Loaded, 'result'> {
+  const entries = entriesOf(db, shopId);
   const infos = db.all('SELECT id, kind FROM items WHERE shop_id = ?', shopId) as unknown as ItemInfo[];
   const shop = db.get('SELECT records_start FROM shops WHERE id = ?', shopId)!;
   const locked = lockedThrough(db, shopId);
@@ -429,7 +442,13 @@ export function countCheck(db: Db, shopId: number, save: () => number[]): CountC
       return { itemId, expected: (c.expected ?? 0) - start, start, gap: c.gap ?? 0, cost: c.cost, missing: c.missing };
     }),
     total: years.reduce((a, y) => a + y.after - y.before, 0),
+    sameDay: ids.length ? sameDay(db, shopId, db.get('SELECT date FROM moves WHERE id = ?', ids[0]!)!.date, new Set(ids.map((id) => db.get('SELECT item_id FROM moves WHERE id = ?', id)!.item_id as number))) : 0,
   };
+}
+
+/** What is left on the shelf of everything a batch uses, once it is saved. */
+export function leftAfter(loaded: Loaded, batchId: number): Record<number, number> {
+  return Object.fromEntries((loaded.result.costs.get(`b${batchId}`)?.uses ?? []).map((u) => [u.item, loaded.result.items.get(u.item)?.q ?? 0]));
 }
 
 export function effectOf(before: Snapshot, after: Snapshot): Effect {

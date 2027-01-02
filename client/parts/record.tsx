@@ -6,10 +6,10 @@ import { orderDefaults, orderFees, recipeUses } from '../../shared/recipe.ts';
 import { amountText, fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
 import type { BatchIn, PurchaseIn, SaleIn } from '../../shared/schema.ts';
 import { type Effect, type SaleOut, type State } from '../../shared/types.ts';
-import { api, ApiFail, today } from '../api.ts';
+import { answers, api, ApiFail, today, type Side } from '../api.ts';
 import { feeRule, keptWord, rateText, useShop, viewRecipe, type Shop } from '../store.tsx';
 import { costsNow, type NewCost, newCosts, Ripple } from './ripple.tsx';
-import { count, Cross, dayText, Cancel, Dialog, EarlyNote, inField, LoadError, Loading, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from './ui.tsx';
+import { count, Cross, dayText, Cancel, Dialog, EarlyNote, inField, LoadError, Loading, MoneyField, NumField, readNumber, SaveError, SelectField, SideNote, TextField, UnitSelect, useErrors, useSave, useToast } from './ui.tsx';
 
 type Kind = 'batch' | 'sale' | 'purchase' | 'move';
 interface Preset { id?: number; recipeId?: number; itemId?: number; productId?: number }
@@ -113,43 +113,54 @@ function useEntry<T extends object, R>(onClose: () => void, { id, path, read, fi
   const save = useSave();
   const [effect, setLook] = useState<Effect | null>(null);
   const [early, setEarly] = useState<ApiFail | null>(null);
-  const setEffect = (e: Effect | null) => { setLook(e); if (!e) setEarly(null); };
+  /** A count on the same day: the question, the answer, and the entry both are about. */
+  const [asked, setAsked] = useState<{ ask: ApiFail; of: string; side: Side | null } | null>(null);
+  const chosen = useRef<Side | null>(null);
+  /** Answers, and sends the form again as it stands now. */
+  const pick = (side: Side) => { chosen.current = side; (document.getElementById('record-form') as HTMLFormElement | null)?.requestSubmit(); chosen.current = null; };
+  const setEffect = (e: Effect | null) => { setLook(e); if (!e) { setEarly(null); setAsked(null); } };
   const [clash, setClash] = useState<Clash<T, R> | null>(null);
   const [opened, setOpened] = useState<T | null>(null);
   const at = id ? `${path}/${id}` : path; const method = id ? 'PATCH' : 'POST';
   const load = () => save.run(async () => { const raw = await api.get<R>(at); const entry = read(raw); setOpened(entry); fill(entry, raw); });
   useEffect(() => { if (id) void load(); }, [id]); // eslint-disable-line
-  const commit = (mine: T, { check, done }: { check: boolean; done: (next: State | null, out: { id?: number }, also: string) => void }) => save.run(async (key) => {
-    const body = opened ? { ...mine, was: opened } : mine; const to = early ? `${at}?early=1` : at;
+  const commit = (mine: T, how: { check: boolean; done: (next: State | null, out: { id?: number }, also: string, before: boolean) => void }) => { const now = chosen.current; return save.run(async (key) => {
+    const { check, done } = how; const of = JSON.stringify(mine);
+    const side = now ?? (asked?.of === of ? asked.side : null);
+    if (asked) setAsked(now ? { ...asked, of, side: now } : side ? asked : null);
+    const body = opened ? { ...mine, was: opened } : mine; const to = `${at}${answers(!!early, side ?? 'ask')}`;
     try {
-      if (check && !effect) {
+      if (check && (!effect || now)) {
         const e = await api.preview(method, to, body);
         if (needsLook(e, today()) || (id && (path === '/batches' || path === '/purchases') && e.years.length > 0)) { setEffect(e); return; }
       }
       const out = await api.send<{ id?: number; kept?: (keyof T)[] }>(method, to, body, key);
       const next = await s.refresh();
       onClose();
-      done(next, out, out.kept?.length ? ` What you saved elsewhere was kept too: ${out.kept.map((k) => words[k]![0].toLowerCase()).join(', ')}.` : '');
+      done(next, out, out.kept?.length ? ` What you saved elsewhere was kept too: ${out.kept.map((k) => words[k]![0].toLowerCase()).join(', ')}.` : '', side === 'before');
     } catch (e) {
       if (e instanceof ApiFail && e.code === 'early') { setEarly(e); return; }
+      if (e instanceof ApiFail && e.code === 'side') {
+        setLook(null); setAsked({ ask: e, of, side: null }); return;
+      }
       if (!opened || !(e instanceof ApiFail) || e.code !== 'changed') throw e;
       const raw = await api.get<R>(at);
       setEffect(null); setClash({ fields: (e.field ?? '').split(',') as (keyof T)[], mine, there: read(raw), raw });
     }
-  });
+  }); };
   /** Fills the form with the choice made. From here on it counts as opened after the other change. */
   const settle = (winner: 'mine' | 'saved') => {
     const { mine, there, raw } = clash!;
     fill(mergeEdit(opened!, mine, there, winner).entry, raw); setOpened(there); setClash(null);
     setTimeout(() => document.querySelector<HTMLElement>('dialog[open] button[form="record-form"]')?.focus(), 0);
   };
-  return { save, effect, early, setEffect, commit, clash, settle, words, ready: !id || !!opened, load };
+  return { save, effect, early, asked, pick, setEffect, commit, clash, settle, words, ready: !id || !!opened, load };
 }
 type Entry<T extends object, R> = ReturnType<typeof useEntry<T, R>>;
 
 function EntryDialog<T extends object, R>({ title, label, entry, onClose, onSubmit, children }: { title: string; label: string; entry: Entry<T, R>; onClose: () => void; onSubmit: (e: React.FormEvent) => void; children: ReactNode }) {
   const s = useShop();
-  const { save, effect, early, clash, settle, words, ready, load } = entry;
+  const { save, effect, early, asked, clash, settle, words, ready, load } = entry;
   const cancel = <Cancel />;
   if (clash) return <Dialog title={title} onClose={onClose} foot={<><button key="mine" type="button" className="btn" onClick={() => settle('mine')}>Use mine</button><button type="button" className="btn plain" onClick={() => settle('saved')}>Use the saved one</button>{cancel}</>}><ClashNote clash={clash} words={words} /></Dialog>;
   return (
@@ -158,6 +169,7 @@ function EntryDialog<T extends object, R>({ title, label, entry, onClose, onSubm
         <form id="record-form" className="stack" onSubmit={onSubmit} noValidate>
           {children}
           {early && <EarlyNote early={early} />}
+          {asked && <SideNote ask={asked.ask} side={asked.side} pick={entry.pick} />}
           {effect && <EffectNote effect={effect} s={s} arrive />}
           <SaveError error={save.error} />
         </form>)}
@@ -183,6 +195,7 @@ function ClashNote<T extends object, R>({ clash: { fields, mine, there }, words 
 /** The name of a product, also after it was deleted. */
 const nameOf = (s: Shop, productId: number): string => `${s.byId.get(productId)?.name ?? 'A product'} (deleted)`;
 const earlier = (date: string): boolean => date < today();
+const IN_COUNT = 'Already in your count.';
 const dateError = (d: string): string | null => (!d ? 'Pick a date.' : d > today() ? 'That date is in the future. Use today or earlier.' : d < '2000-01-01' ? 'That date is too long ago.' : null);
 
 // A batch
@@ -209,6 +222,19 @@ function BatchForm({ preset, onClose }: { preset: Preset; onClose: () => void })
     },
   });
   const { setEffect, commit } = entry;
+  // What the batch leaves on the shelf, worked out by the same steps that will save it.
+  const whole = (t: string) => readNumber(t, '', { whole: true }).value;
+  const [p0, m0] = [whole(planned), whole(made ?? planned)];
+  const wanted = preset.id || !recipe || !p0 || m0 === null || dateError(date) ? 'null' : JSON.stringify({ date, recipeId: recipe.id, planned: p0, made: m0, note: '' });
+  const sideNow = entry.asked?.side ? `&side=${entry.asked.side}` : '';
+  const [exact, setExact] = useState<{ of: string; left: Record<number, number> } | null>(null);
+  useEffect(() => {
+    if (wanted === 'null') return;
+    let live = true;
+    const wait = setTimeout(() => { void api.tryBatch(JSON.parse(wanted), sideNow).then((left) => { if (live) setExact({ of: wanted + sideNow, left }); }, () => {}); }, 150);
+    return () => { live = false; clearTimeout(wait); };
+  }, [wanted, sideNow]);
+  const sure = exact?.of === wanted + sideNow ? exact.left : null;
   if (!s.recipes.length && !preset.id) {
     return <Dialog title="Made a batch" onClose={onClose}><p>A batch needs a recipe first, so Benchtally knows what to take off the shelf.</p><NewRecipeLink onClose={onClose} /></Dialog>;
   }
@@ -225,7 +251,7 @@ function BatchForm({ preset, onClose }: { preset: Preset; onClose: () => void })
     if (refuse(bad)) return;
     void commit({ date, recipeId: Number(recipeId), planned: p.value!, made: m.value!, note }, {
       check: !!preset.id || earlier(date),
-      done: (_, __, also) => toast(preset.id ? `Batch updated.${also}` : `${m.value ? `${m.value} ${recipe!.name} made` : `Lost batch of ${recipe!.name} recorded`}. ${uses.slice(0, 3).map((u) => `-${amountText(u.qty, u.item.unit)} ${u.item.name}`).join(', ')}${uses.length > 3 ? ' and more' : ''}`),
+      done: (_, __, also, before) => toast(preset.id ? `Batch updated.${also}` : `${m.value ? `${m.value} ${recipe!.name} made` : `Lost batch of ${recipe!.name} recorded`}. ${before ? IN_COUNT : `${uses.slice(0, 3).map((u) => `-${amountText(u.qty, u.item.unit)} ${u.item.name}`).join(', ')}${uses.length > 3 ? ' and more' : ''}`}`),
     });
   };
   return (
@@ -243,7 +269,7 @@ function BatchForm({ preset, onClose }: { preset: Preset; onClose: () => void })
         {uses.length > 0 && !preset.id && (
           <div><h3>Comes off the shelf</h3>
             <table><thead><tr><th>Material</th><th className="right">Used</th><th className="right">Left after</th></tr></thead><tbody>
-              {uses.map((u) => <tr key={u.item.id}><th scope="row" className="wrap-any">{u.item.name}</th><td className="right num">{amountText(u.qty, u.item.unit)}</td><td className="right num">{!u.item.tracked ? <span className="quiet">Not counted</span> : <span className={u.item.onHand - u.qty < 0 ? 'loss' : ''}>{amountText(u.item.onHand - u.qty, u.item.unit)}{u.item.onHand - u.qty < 0 ? ' short' : ''}</span>}</td></tr>)}
+              {uses.map((u) => { const left = sure?.[u.item.id] ?? u.item.onHand - u.qty; return <tr key={u.item.id}><th scope="row" className="wrap-any">{u.item.name}</th><td className="right num">{amountText(u.qty, u.item.unit)}</td><td className="right num">{!u.item.tracked ? <span className="quiet">Not counted</span> : <span className={left < 0 ? 'loss' : ''}>{amountText(left, u.item.unit)}{left < 0 ? ' short' : ''}</span>}</td></tr>; })}
             </tbody></table></div>)}
         {gap && <p className="note wrap-any" role="status">{recipe!.name}: {gap}. Until then part of the cost is missing, here and on every sale from this batch. It is filled in by itself after that.</p>}
         {preset.id && <p className="small quiet">This batch keeps the recipe it was made with, even if you have changed the recipe since.</p>}
@@ -339,15 +365,15 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
       feeId: fee === 'none' || fee === 'typed' ? null : Number(fee), fee: fee === 'typed' ? money(feeAmount) : null, lines: whole.map((l) => ({ ...l, price: l.price! })),
     };
   };
-  const wanted = JSON.stringify(trial());
+  const wanted = JSON.stringify(trial()); const sideNow = entry.asked?.side ? `&side=${entry.asked.side}` : '';
   const [exact, setExact] = useState<{ of: string; sale: SaleOut } | null>(null);
   useEffect(() => {
     if (wanted === 'null') return;
     let live = true;
-    const wait = setTimeout(() => { void api.trySale(JSON.parse(wanted)).then((sale) => { if (live) setExact({ of: wanted, sale }); }, () => {}); }, 150);
+    const wait = setTimeout(() => { void api.trySale(JSON.parse(wanted), sideNow).then((sale) => { if (live) setExact({ of: wanted + sideNow, sale }); }, () => {}); }, 150);
     return () => { live = false; clearTimeout(wait); };
-  }, [wanted]);
-  const sure = exact?.of === wanted && !exact.sale.missing ? exact.sale : null;
+  }, [wanted, sideNow]);
+  const sure = exact?.of === wanted + sideNow && !exact.sale.missing ? exact.sale : null;
   const kept = sure?.kept ?? total - fees - money(paid) - money(refund) - cost;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -366,11 +392,11 @@ function SaleForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
     if (refuse(bad)) return;
     void commit(body, {
       check: !!preset.id || earlier(date),
-      done: (_, r, also) => {
+      done: (_, r, also, before) => {
         if (preset.id) { toast(`Sale updated.${also}`); return; }
         void api.get<SaleOut>(`/sales/${r.id}`).then((o) => {
           const made = o.lines.reduce((a, l) => a + l.made, 0);
-          toast(<>Sale saved. {o.missing ? 'Its cost is still missing.' : `${keptWord(o.kept)} ${s.$(Math.abs(o.kept))}.`}{made > 0 && ` ${made} made for this sale, materials taken off.`}</>);
+          toast(<>Sale saved. {o.missing ? 'Its cost is still missing.' : `${keptWord(o.kept)} ${s.$(Math.abs(o.kept))}.`}{before ? ` ${IN_COUNT}` : made > 0 && ` ${made} made for this sale, materials taken off.`}</>);
         }).catch(() => toast('Sale saved.'));
       },
     });
@@ -476,9 +502,9 @@ function PurchaseForm({ preset, onClose }: { preset: Preset; onClose: () => void
     const before = costsNow(s);
     void commit({ date, supplier, delivery: dl.value!, note, lines: read.map((r) => ({ ...(r.l.itemId === 'new' ? { itemId: 0, newName: r.l.name } : { itemId: Number(r.l.itemId) }), packs: r.packs!, size: r.size!, unit: r.l.unit, cost: r.cost! })) }, {
       check: true,
-      done: (next, _, also) => {
+      done: (next, _, also, counted) => {
         const changed = next ? newCosts(before, next, s) : [];
-        toast(preset.id ? `Purchase updated.${also}` : `Purchase saved. ${read.slice(0, 2).map((r) => `+${plain(mulDiv(r.packs!, r.size!, M), 2)} ${unitName(r.l.unit)} ${r.l.itemId === 'new' ? r.l.name : s.byId.get(Number(r.l.itemId))?.name}`).join(', ')}${read.length > 2 ? ' and more' : ''}`);
+        toast(preset.id ? `Purchase updated.${also}` : `Purchase saved. ${counted ? IN_COUNT : `${read.slice(0, 2).map((r) => `+${plain(mulDiv(r.packs!, r.size!, M), 2)} ${unitName(r.l.unit)} ${r.l.itemId === 'new' ? r.l.name : s.byId.get(Number(r.l.itemId))?.name}`).join(', ')}${read.length > 2 ? ' and more' : ''}`}`);
         if (changed.length) setRipple(changed); else onClose();
       },
     });
@@ -560,7 +586,7 @@ function MoveForm({ preset, onClose }: { preset: Preset; onClose: () => void }) 
     const base = exact?.qty === qty && exact.unitId === unitId ? exact.base : toBase(q.value!, unitId);
     void commit({ date, qty: base, note, ...(preset.id ? (type === 'opening' ? { value: v.value! } : {}) : { type, itemId: Number(itemId) }) }, {
       check: !!preset.id || earlier(date),
-      done: (_, __, also) => toast(preset.id ? `Entry updated.${also}` : `${MOVE_NAMES[type]}: -${amountText(base, unitId)} ${item?.name}`),
+      done: (_, __, also, before) => toast(preset.id ? `Entry updated.${also}` : `${MOVE_NAMES[type]}: -${amountText(base, unitId)} ${item?.name}${before ? `. ${IN_COUNT}` : ''}`),
     });
   };
   return (

@@ -8,11 +8,11 @@ import type { DecimalMark } from '../../shared/money.ts';
 import { orderDefaults, orderFees } from '../../shared/recipe.ts';
 import type { Review } from '../../backend/repeats.ts';
 import type { Effect } from '../../shared/types.ts';
-import { api, ApiFail, today } from '../api.ts';
+import { answers, api, ApiFail, today, type Side } from '../api.ts';
 import { EffectNote } from '../parts/record.tsx';
 import { useRemembered } from '../parts/remembered.tsx';
 import { Page } from '../parts/shell.tsx';
-import { count, dayText, EarlyNote, SaveError, SelectField, TextField, toFirstError, useSave } from '../parts/ui.tsx';
+import { count, dayText, EarlyNote, SaveError, SelectField, SideNote, TextField, toFirstError, useSave } from '../parts/ui.tsx';
 import { feeRule, useShop } from '../store.tsx';
 import { PasteBox } from '../parts/paste.tsx';
 import { LastSales, SalesGo, UndoImport } from '../parts/undo.tsx';
@@ -194,9 +194,13 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
   useEffect(() => setEarly(null), [first]);
   const [effect, setEffect] = useState<Effect | null>(null);
   useEffect(() => setEffect(null), [read, here, channel, fee, ownPostage, goesTo]);
+  const [sameDay, setSameDay] = useState<{ ask: ApiFail; side: Side | null } | null>(null);
+  useEffect(() => setSameDay(null), [read, here, goesTo]);
   const [uncertain, setUncertain] = useState(false);
-  const confirm = () => save.run(async (key) => {
-    const to = `/imports/sales${early ? '?early=1' : ''}`; const body = {
+  const confirm = (now?: Side) => save.run(async (key) => {
+    const side = now ?? sameDay?.side ?? null;
+    if (now && sameDay) setSameDay({ ...sameDay, side: now });
+    const to = `/imports/sales${answers(!!early, side ?? 'ask')}`; const body = {
       version: result?.version, different: choice === 'different',
       fingerprint: print, columns: { ...cols, ...(priceKnown ? { priceKnown: 1 } : {}), ...(settled === null && order ? { dayFirst: order === 'dmy' ? 1 : 0 } : {}) }, channel, feeId: null,
       match: labels.map((l) => ({ label: l.label.slice(0, 300), itemId: Number(goesTo.get(l.key)) || null })),
@@ -204,13 +208,14 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
     };
     let writing = false;
     try {
-      if (!effect) { const e = await api.preview('POST', to, body); if (movesPast(e, today())) { setEffect(e); return; } }
+      if (!effect || now) { setEffect(null); const e = await api.preview('POST', to, body); if (movesPast(e, today())) { setEffect(e); return; } }
       writing = true;
       const r = await api.send<Result>('POST', to, body, key);
       if (!Number.isInteger(r.added)) throw Error();
       await s.refresh(); window.scrollTo(0, 0); onDone(r);
     } catch (e) {
       if (e instanceof ApiFail && e.code === 'early') { setEarly(e); return; }
+      if (e instanceof ApiFail && e.code === 'side') { setSameDay({ ask: e, side: null }); return; }
       setCheck({ request, result: null });
       if (writing && (!(e instanceof ApiFail) || e.code === 'fault' || e.code === 'storage')) {
         setUncertain(true); return;
@@ -362,11 +367,12 @@ function Match({ sheet, back, onDone }: { sheet: Sheet; back: () => void; onDone
         </details>)}
       {inLocked > 0 && <p id="locked-year" className="note bad">{count(inLocked, 'order is', 'orders are')} in {locked} or earlier, which you have locked. <Link to={`/records?year=${locked}`}>Unlock the year</Link> before importing them.</p>}
       {early && <EarlyNote early={early} />}
+      {sameDay && <SideNote ask={sameDay.ask} side={sameDay.side} pick={(k) => void confirm(k)} many />}
       {effect && <EffectNote effect={effect} s={s} arrive />}
       <SaveError error={save.error} />
       <div className="savebar"><span className="strong">{result === null ? uncertain ? 'Save not confirmed. Check Sales.' : 'Check failed. Nothing saved.' : issue?.[0] ?? status}</span><div className="row">
         {result === null ? <button type="button" className="link" onClick={retryCheck}>Try again</button> : issue && <button type="button" className="link" onClick={showOpen}>Show me</button>}
-        <button type="button" className="btn" disabled={!!issue || !result || save.busy} onClick={confirm}>{save.busy ? 'Saving' : `${effect ? 'Save anyway:' : early ? 'Start earlier and save' : 'Save'} ${count(orders.length, 'order')}, ${left} left out`}</button></div></div>
+        <button type="button" className="btn" disabled={!!issue || !result || save.busy} onClick={() => void confirm()}>{save.busy ? 'Saving' : `${effect ? 'Save anyway:' : early ? 'Start earlier and save' : 'Save'} ${count(orders.length, 'order')}, ${left} left out`}</button></div></div>
     </Page>
   );
 }

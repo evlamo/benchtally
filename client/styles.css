@@ -362,7 +362,7 @@ dialog { scroll-padding: 76px 0 92px; }
 .tabs button[aria-selected='true'] { color: var(--mat); border-bottom-color: var(--mat); }
 .savebar { position: sticky; bottom: calc(65px + env(safe-area-inset-bottom)); z-index: 10; background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px 6px 0 0; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; box-shadow: 0 -4px 24px rgb(10 40 30 / 0.12); }
 @media (min-width: 1024px) { .savebar { bottom: 0; } }
-.early { scroll-margin-bottom: 104px; }
+.early, [data-testid="side"] { scroll-margin-bottom: 104px; }
 .question { padding: 16px; border-bottom: 1px solid var(--rule); display: grid; gap: 12px; }
 .question:last-child { border-bottom: 0; }
 @media (max-width: 359px) { .question th, .question td { padding-inline: 3px; } }

@@ -3,7 +3,7 @@ import { useLocation } from 'react-router';
 import { longDay } from '../../shared/edit.ts';
 import { CURRENCIES, parseMoney, parseNumber, plain, type Currency } from '../../shared/money.ts';
 import { UNITS, unitsOf, type Dim } from '../../shared/units.ts';
-import { ApiFail, isGone, newKey } from '../api.ts';
+import { ApiFail, isGone, newKey, type Side } from '../api.ts';
 import { showing } from '../desk.ts';
 import { useStore } from '../store.tsx';
 
@@ -259,6 +259,18 @@ export function EarlyNote({ early }: { early: ApiFail }) {
     <div className="note stack-s early" ref={ref} role="group" tabIndex={-1} aria-labelledby={`${id}-h`} aria-describedby={`${id}-p`} data-testid="early">
       <p className="strong" id={`${id}-h`}>{early.message}</p>
       <p id={`${id}-p`}>This goes back to {day}. Starting stock counts from the first day of your records, so without an earlier start the cost would be worked out as if that stock was not there. Starting earlier moves the first day, and your starting stock with it, to {day}.</p>
+    </div>
+  );
+}
+/** Asks whether an entry happened before or after a count on the same day. The answer comes from `Service`, with that day in `field`. */
+export function SideNote({ ask, side, pick, many = false }: { ask: ApiFail; side: Side | null; pick: (side: Side) => void; many?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null); const id = useId();
+  useLayoutEffect(() => { ref.current!.scrollIntoView({ block: 'nearest' }); ref.current!.focus({ preventScroll: true }); }, [ask]);
+  return (
+    <div className="note stack-s" ref={ref} role="group" tabIndex={-1} aria-labelledby={`${id}-h`} data-testid="side">
+      <p className="strong wrap-any" id={`${id}-h`}>{ask.message}</p>
+      <p>Before: the count already includes {many ? 'them' : 'it'}, so what you counted stays. After: {many ? 'they change' : 'it changes'} what is on the shelf now.</p>
+      <div className="row">{(['after', 'before'] as const).map((k) => <button key={k} type="button" aria-pressed={side === k} className={side === k ? 'btn' : 'btn plain'} onClick={() => pick(k)}>{k === 'after' ? 'After the count' : 'Before the count'}</button>)}</div>
     </div>
   );
 }

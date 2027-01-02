@@ -3,7 +3,7 @@ import { z, type ZodType } from 'zod';
 import { hash } from '../shared/import/sales.ts';
 import * as S from '../shared/schema.ts';
 import { newMark, type Db, type Row } from './db.ts';
-import { countCheck, effectOf, forget, historyOut, itemTrace, load, oneSale, recordsOut, salesPage, snapshot, stateOut } from './ledger.ts';
+import { countCheck, effectOf, forget, historyOut, itemTrace, leftAfter, load, oneSale, recordsOut, salesPage, snapshot, stateOut } from './ledger.ts';
 import { exportAll, exportFile, FILES, yearCsv, type FileName } from './export.ts';
 import { fillSample } from './sample.ts';
 import { Oops, Service } from './service.ts';
@@ -73,8 +73,12 @@ export function createApp(db: Db): Hono {
     try { return JSON.parse(text); } catch { throw new Oops(400, 'input', 'That request could not be read.'); }
   };
 
-  /** ?early=1 says yes to starting the records earlier, see Service.fromStart. */
-  const asked = (c: Context, shop: Row): Service => { const s = new Service(db, shop.id); s.startEarlier = c.req.query('early') === '1'; return s; };
+  /** ?early=1 says yes to starting the records earlier, see Service.fromStart. ?side= says where an entry goes against a count on its day. */
+  const asked = (c: Context, shop: Row): Service => {
+    const s = new Service(db, shop.id); s.startEarlier = c.req.query('early') === '1';
+    const side = c.req.query('side'); if (side === 'ask' || side === 'before' || side === 'after') s.side = side;
+    return s;
+  };
 
   /**
    * Every change goes through here. It runs in one transaction, a repeated key returns the first answer,
@@ -98,7 +102,7 @@ export function createApp(db: Db): Hono {
           const out = fn(service, input, c) as { id?: number } | undefined;
           const after = load(db, shop.id, true);
           const effect = effectOf(before, snapshot(db, shop.id, after));
-          return { effect, ...(path === '/sales' && out?.id ? { sale: oneSale(db, shop.id, out.id, after) } : {}) };
+          return { effect, ...(path === '/sales' && out?.id ? { sale: oneSale(db, shop.id, out.id, after) } : {}), ...(path === '/batches' && out?.id ? { left: leftAfter(after, out.id) } : {}) };
         }, false));
       }
       const out = db.tx(() => {

@@ -6,7 +6,8 @@ export interface Use { item: number; qty: number }
 
 export interface ItemInfo { id: number; kind: 'material' | 'product' }
 
-interface Base { key: string; date: string; seq: number }
+/** `place` says where in its day an entry stands against that day's counts. A count without one comes last in its day. */
+interface Base { key: string; date: string; seq: number; place?: number }
 export type Entry = Base & (
   | { type: 'opening' | 'purchase'; item: number; qty: number; value: number }
   | { type: 'price'; item: number; rate: Rate }
@@ -112,8 +113,34 @@ const RANK: Record<EntryType, number> = {
   opening: 0, purchase: 1, price: 1, batch: 2, sale: 3, waste: 4, gift: 4, personal: 4, count: 5,
 };
 
-export const sortEntries = (entries: Entry[]): Entry[] =>
-  [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : RANK[a.type] - RANK[b.type] || a.seq - b.seq));
+export function sortEntries(entries: Entry[]): Entry[] {
+  // Each count with a place cuts its day in two. On either side the usual order holds.
+  const cuts = new Map<string, number[]>();
+  for (const e of entries) {
+    if (e.type !== 'count' || e.place === undefined) continue;
+    const list = cuts.get(e.date); if (list) list.push(e.place); else cuts.set(e.date, [e.place]);
+  }
+  for (const [date, list] of cuts) cuts.set(date, [...new Set(list)].sort((a, b) => a - b));
+  const part = new Map<Entry, number>();
+  if (cuts.size) for (const e of entries) {
+    const list = cuts.get(e.date);
+    // A price holds for its whole day, so a count taken early in the day knows it too.
+    if (!list || e.type === 'opening' || e.type === 'price') continue;
+    if (e.type === 'count') { part.set(e, e.place === undefined ? list.length * 2 + 1 : list.indexOf(e.place) * 2 + 1); continue; }
+    const at = e.place ?? e.seq; let n = 0;
+    while (n < list.length && list[n]! < at) n++;
+    part.set(e, n * 2);
+  }
+  return [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (part.size ? (part.get(a) ?? 0) - (part.get(b) ?? 0) : 0) || RANK[a.type] - RANK[b.type] || a.seq - b.seq));
+}
+
+/** The items an entry can move on the shelf. */
+export function touches(e: Entry): number[] {
+  if (e.type === 'price' || e.type === 'opening' || e.item === null) return [];
+  if (e.type === 'batch') return [e.item, ...e.uses.map((u) => u.item)];
+  if (e.type === 'sale') return e.mode === 'none' ? [] : [e.item, ...(e.mode === 'auto' ? e.recipe?.uses.map((u) => u.item) ?? [] : [])];
+  return [e.item];
+}
 
 export const yearOf = (date: string): number => Number(date.slice(0, 4));
 

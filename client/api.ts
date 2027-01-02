@@ -47,7 +47,16 @@ export const api = {
   send: <T = { ok: true }>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body: unknown = {}, key = newKey()) => call<T>(method, path, body, key),
   preview: (method: 'POST' | 'PATCH' | 'DELETE', path: string, body: unknown = {}) => call<{ effect: Effect }>(method, `${path}${path.includes('?') ? '&' : '?'}preview=1`, body).then((r) => r.effect),
   /** What a sale would cost and keep, worked out by saving it and throwing it away again. For an old one, as it will be once the records start earlier. */
-  trySale: (body: unknown) => call<{ sale: SaleOut }>('POST', '/sales?early=1&preview=1', body).then((r) => r.sale),
+  trySale: (body: unknown, side = '') => call<{ sale: SaleOut }>('POST', `/sales?early=1&preview=1${side}`, body).then((r) => r.sale),
+  /** What a batch would leave on the shelf of each material it uses. */
+  tryBatch: (body: unknown, side = '') => call<{ left: Record<number, number> }>('POST', `/batches?early=1&preview=1${side}`, body).then((r) => r.left),
+};
+
+export type Side = 'before' | 'after';
+/** The answers a save carries in its address: to start the records earlier, and on which side of a count on the same day it goes. */
+export const answers = (early: boolean, side: Side | 'ask' | null): string => {
+  const q = [early ? 'early=1' : '', side ? `side=${side}` : ''].filter(Boolean).join('&');
+  return q ? `?${q}` : '';
 };
 
 /** Hands a file to the browser to save. */

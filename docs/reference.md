@@ -39,6 +39,8 @@ On a phone, History, Year-end records and Settings are under **Menu**.
 | **Counted the shelf** | Sets one item to what you found. Use **Count the shelf** to do many at once. |
 | **Threw away or took home** | Thrown away, given away, or kept for yourself. Each has its own line in the year. |
 
+A count sits in its day where you recorded it. What you recorded before it comes before it, and what you record later comes after. When a new entry, or a file of sales, falls on a day you counted the same items, Benchtally asks whether it happened before or after the count. When you count on a day that already has entries, you can say the count came first. Counts saved by earlier versions stay at the end of their day, after everything recorded up to then.
+
 Before saving a file, check any changes to earlier orders. Each shows its cost and what you kept, before and after, with the same rounding as **Sales**. **Year end** works from purchases and stock for the whole year, including new sales, before rounding. It can differ from the sum of the lines.
 
 An entry from before the day your records start would leave your starting stock out of its cost. So Benchtally asks whether to start your records earlier, and saves nothing until you answer. A file of sales asks once, for its oldest row. The day never moves into a locked year.

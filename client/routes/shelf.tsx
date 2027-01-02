@@ -4,7 +4,7 @@ import { full, M, mulDiv, plain } from '../../shared/money.ts';
 import { amountText, fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
 import { needsLook } from '../../shared/edit.ts';
 import type { CountCheck, Effect, Item, TraceOut } from '../../shared/types.ts';
-import { api, type ApiFail, today } from '../api.ts';
+import { answers, api, type ApiFail, today, type Side } from '../api.ts';
 import { Page } from '../parts/shell.tsx';
 import { EffectNote, useRecord } from '../parts/record.tsx';
 import { costsNow, type NewCost, newCosts, Ripple } from '../parts/ripple.tsx';
@@ -259,13 +259,14 @@ export function Count() {
   });
   const body = JSON.stringify({ date, lines });
   // The review is worked out with the same steps that will save it, then throws them away.
-  const [check, setCheck] = useState<{ body: string; out: CountCheck } | null>(null);
+  const [check, setCheck] = useState<{ body: string; from: string; out: CountCheck } | null>(null);
   const [fail, setFail] = useState<ApiFail | null>(null); const [again, setAgain] = useState(0);
-  const [early, setEarly] = useState(false); const from = early ? '?early=1' : '';
+  const [early, setEarly] = useState(false); const [side, setSide] = useState<Side>('after');
+  const from = answers(early, side === 'before' ? side : null);
   useEffect(() => {
     if (!review) return;
     let on = true;
-    const t = setTimeout(() => { setFail(null); api.send<CountCheck>('POST', `/counts/check${from}`, JSON.parse(body)).then((out) => { if (on) setCheck({ body, out }); }, (e: ApiFail) => { if (on) setFail(e); }); }, check ? 250 : 0);
+    const t = setTimeout(() => { setFail(null); api.send<CountCheck>('POST', `/counts/check${from}`, JSON.parse(body)).then((out) => { if (on) setCheck({ body, from, out }); }, (e: ApiFail) => { if (on) setFail(e); }); }, check ? 250 : 0);
     return () => { on = false; clearTimeout(t); };
   }, [review, body, again, from]); // eslint-disable-line
   const apply = () => save.run(async (key) => {
@@ -296,16 +297,19 @@ export function Count() {
           <tr><th scope="row" className="strong">{check && check.out.total < 0 ? 'Taken off cost of goods' : 'Added to cost of goods'}</th><td className="desk-only" /><td className="desk-only" /><td className="right num strong" data-testid="count-total">{check ? s.$(Math.abs(check.out.total)) : 'Working it out'}</td></tr>
         </tbody></table></div>
         {fail && (fail.code === 'early' ? <><EarlyNote early={fail} /><button type="button" className="btn plain" onClick={() => setEarly(true)}>Start earlier</button></> : <LoadError message={fail.message} retry={() => setAgain(again + 1)} />)}
+        {!!check?.out.sameDay && <fieldset className="choice"><legend className="label">When did you count?</legend>
+          <label><input type="radio" name="side" checked={side === 'after'} onChange={() => setSide('after')} /><span><span className="strong">After what I recorded that day</span><br /><span className="small quiet">{count(check.out.sameDay, 'entry', 'entries')} for these items on {dayText(date)}</span></span></label>
+          <label><input type="radio" name="side" checked={side === 'before'} onChange={() => setSide('before')} /><span><span className="strong">Before what I recorded that day</span><br /><span className="small quiet">Those entries change the shelf after this count</span></span></label></fieldset>}
         {seen.some((l) => l.start > 0) && <p className="quiet">You had more than your records show, so the first count adds that as starting stock. It isn't a loss or a gain.</p>}
         {needPrice.length > 0 && <section className="sheet stack"><h2>What did these cost?</h2><p className="quiet">They have no price yet, so their value would be $0.</p><div className="fields">{needPrice.map((r) => <MoneyField key={r.i.id} currency={s.shop.currency} label={`${r.i.name}, for 1 ${unitName(r.i.unit, M)}`} value={prices[r.i.id] ?? ''} onChange={(v) => setPrices({ ...prices, [r.i.id]: v })} />)}</div></section>}
         <SaveError error={save.error} />
-        <div className="row"><button type="button" className="btn" disabled={save.busy || check?.body !== body} onClick={apply}>{save.busy ? 'Saving' : 'Apply this count'}</button><button type="button" className="btn plain" onClick={() => setReview(false)}>Go back</button></div>
+        <div className="row"><button type="button" className="btn" disabled={save.busy || check?.body !== body || check.from !== from} onClick={apply}>{save.busy ? 'Saving' : 'Apply this count'}</button><button type="button" className="btn plain" onClick={() => setReview(false)}>Go back</button></div>
       </Page>
     );
   }
   return (
     <Page title="Count the shelf" record={false}>
-      <div className="between"><p className="measure">Type what is really there. Leave the rest empty.{!loose && ' It saves as you go, so you can put the phone down.'}</p><div style={{ width: 200 }}><TextField label="Counted on" type="date" value={date} max={today()} onChange={(v) => { setDate(v); setEarly(false); }} /></div></div>
+      <div className="between"><p className="measure">Type what is really there. Leave the rest empty.{!loose && ' It saves as you go, so you can put the phone down.'}</p><div style={{ width: 200 }}><TextField label="Counted on" type="date" value={date} max={today()} onChange={(v) => { setDate(v); setEarly(false); setSide('after'); }} /></div></div>
       {warning}
       {!date && <p className="note" role="status">This count has no saved date. Choose the day you counted before going on.</p>}
       {(['material', 'product'] as const).map((k) => {
