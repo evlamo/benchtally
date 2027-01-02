@@ -144,6 +144,6 @@ export function exportAll(db: Db, shopId: number) {
     sales: db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0 ORDER BY date, seq', shopId).map((s) => saleOut(s, lines.get(s.id) ?? [], loaded, byId))
       .map((s) => ({ ...s, lines: s.lines.map((l) => (unfinished.has(l.id) ? { ...l, unfinished: unfinished.get(l.id) } : l)) })),
     purchases: records.purchases!, purchaseLines: records.purchase_lines, batches: records.batches!.map((b) => ({ ...b, uses: JSON.parse(b.uses) })),
-    shelfEntries: records.moves!, prices: records.price_notes!, fees: records.fee_sets!, yearTotals: records.lumps!, listingNames: records.listing_names!, lockedYears: table('year_locks').map((l) => ({ year: l.year, locked: l.locked, figures: JSON.parse(l.snapshot) })),
+    shelfEntries: records.moves!, prices: records.price_notes!, fees: records.fee_sets!, yearTotals: records.lumps!, listingNames: records.listing_names!, lockedYears: table('year_locks').map((l) => ({ year: l.year, locked: l.locked, figures: JSON.parse(l.snapshot), ...(l.held ? { held: JSON.parse(l.held) } : {}) })),
   };
 }

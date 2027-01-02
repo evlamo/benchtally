@@ -81,6 +81,7 @@ const CHANGES: Record<string, (x: Made) => [path: string, body?: unknown]> = {
   'DELETE /entries/:kind/:id': (x) => [`/entries/sale/${x.sale}`],
   'POST /entries/:kind/:id/restore': (x) => [`/entries/sale/${x.sale}/restore`],
   'POST /records/:year/lump': () => [`/records/${YEAR}/lump`, { kind: 'purchases', value: c(5) }],
+  'POST /records/:year/lumps': () => [`/records/${YEAR}/lumps`, { purchases: c(5), was: { purchases: null } }],
   'POST /records/:year/lock': () => [`/records/${YEAR - 1}/lock`],
   'POST /records/:year/unlock': () => [`/records/${YEAR}/unlock`],
   'POST /imports/recipes': (x) => ['/imports/recipes', x.sheet],

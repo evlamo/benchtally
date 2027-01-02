@@ -2,6 +2,8 @@ import type { YearFlow } from './engine.ts';
 import { cents } from './money.ts';
 
 export type LumpKind = 'opening' | 'purchases' | 'personal' | 'closing';
+export const LUMP_KINDS: LumpKind[] = ['opening', 'purchases', 'personal', 'closing'];
+export type Lumps = Record<LumpKind, number | null> & { extraOk: boolean };
 export interface Lump { year: number; kind: LumpKind; value: number; extraOk?: boolean }
 
 export interface YearSum {
@@ -23,17 +25,27 @@ export interface YearSum {
   matches: boolean;
 }
 
+/** The stock a year starts with as one typed total: its own start value, or else the end value typed for the year before. */
+export interface Declared { value: number; carried: boolean }
+
+/** Every year that starts with such a total. The sums, the first counts and the checklist all read this one answer. */
+export function declaredStarts(lumps: Lump[]): Map<number, Declared> {
+  const out = new Map<number, Declared>();
+  for (const l of lumps) if (l.kind === 'closing') out.set(l.year + 1, { value: l.value, carried: true });
+  for (const l of lumps) if (l.kind === 'opening') out.set(l.year, { value: l.value, carried: false });
+  return out;
+}
+
 /**
  * A typed end value becomes the next year's start value unless that year has its own.
  * Both sums come from separate parts of the replay, which is why showing both means something.
  * Every line is a whole cent and the total is the sum of the lines, so the page adds up by hand.
  */
-export function yearSum(year: number, flows: Map<number, YearFlow>, lumps: Lump[]): YearSum {
+export function yearSum(year: number, flows: Map<number, YearFlow>, lumps: Lump[], declared: ReadonlyMap<number, Declared> = declaredStarts(lumps)): YearSum {
   const flow = flows.get(year) ?? carried(year, flows);
   const typed: Partial<Record<LumpKind, number>> = {};
   for (const l of lumps) if (l.year === year) typed[l.kind] = l.value;
-  const lastEnd = lumps.find((l) => l.year === year - 1 && l.kind === 'closing')?.value ?? 0;
-  const lumpStart = typed.opening ?? lastEnd;
+  const lumpStart = declared.get(year)?.value ?? 0;
   const lumpBuys = typed.purchases ?? 0;
   const lumpOwn = typed.personal ?? 0;
   const lumpEnd = typed.closing ?? 0;
@@ -74,10 +86,14 @@ export interface CheckInput {
   sum: YearSum;
   empty: boolean;
   hasStart: boolean;
+  /** The totals typed for this year, with the starting stock it carried over. */
+  declared?: { start: number; purchases: number | undefined; end: number | undefined };
   uncounted: string[];
   neverRecorded: string[];
   belowZero: string[];
   noPrice: string[];
+  /** Some of `noPrice` is stock on the shelf at the end of the year. */
+  unpricedStock?: boolean;
   /** Products with a batch whose recipe had a line that could not be worked out. */
   unfinished: string[];
   /** Entries from before the first day of records, which is `start`. Starting stock does not count for them. */
@@ -98,20 +114,22 @@ export function checklist(c: CheckInput): CheckItem[] {
   const add = (id: string, text: string, to: string, action: string, detail?: string, blocking = true) => out.push({ id, blocking, text, detail, to, action });
   if (c.empty) return out;
   if (!c.hasStart) add('start', `Say what you had on the shelf at the start of ${c.year}.`, '#catch-up', 'Add starting value', 'If you started with nothing, enter 0.');
-  if (c.sum.lumps.closing === undefined) {
+  const typed = c.declared ?? { start: c.sum.lumps.opening ?? 0, purchases: c.sum.lumps.purchases, end: c.sum.lumps.closing };
+  if (typed.end === undefined) {
     if (c.neverRecorded.length) add('never', `${c.neverRecorded.length} material${s(c.neverRecorded.length)} used but never bought or counted.`, '/count', 'Count the shelf', list(c.neverRecorded));
     if (c.uncounted.length) add('uncounted', `${c.uncounted.length} item${s(c.uncounted.length)} not counted in December ${c.year}.`, '/count', 'Count the shelf', list(c.uncounted));
-    if (c.sum.lumps.purchases !== undefined && c.itemsEndValue === 0 && !c.uncounted.length) add('end', `Say what was left at the end of ${c.year}.`, '#catch-up', 'Add end value', 'Type one total, or count the shelf.');
+    // Without an end value, all of a typed total counts as used up.
+    if ((typed.purchases !== undefined || typed.start > 0) && c.itemsEndValue === 0 && !c.uncounted.length) add('end', `Say what was left at the end of ${c.year}.`, '#catch-up', 'Add end value', 'Type one total, or count the shelf.');
   } else if (c.itemsEndValue > 0) {
     add('endtwice', 'You typed an end value and the shelf also has counted stock. The two are being added together.', '#catch-up', 'Keep only one', 'Remove the typed end value if the shelf count covers everything.');
   }
   if (c.belowZero.length) add('below', `${c.belowZero.length} item${s(c.belowZero.length)} below zero, so a purchase or batch is missing.`, '/shelf?show=below', 'See them', list(c.belowZero));
-  if (c.noPrice.length) add('price', `${c.noPrice.length} material${s(c.noPrice.length)} used with no price.`, '/shelf?show=noprice', 'Add prices', list(c.noPrice));
+  if (c.noPrice.length) add('price', c.unpricedStock ? `${c.noPrice.length} item${s(c.noPrice.length)} with no price, so stock counts for too little.` : `${c.noPrice.length} material${s(c.noPrice.length)} used with no price.`, '/shelf?show=noprice', 'Add prices', list(c.noPrice));
   if (c.unfinished.length) add('unfinished', `${c.unfinished.length} product${s(c.unfinished.length)} with a batch recorded before its recipe was finished.`, '/recipes', 'Finish the recipe', list(c.unfinished));
   if (c.early) add('early', `${c.early === 1 ? 'One entry is' : `${c.early} entries are`} from before ${c.start}, the first day of your records.`, '/settings', 'Start your records earlier', 'Your starting stock is left out of what they cost.');
   if (c.unmatchedSales) add('unmatched', `${c.unmatchedSales} sold item${s(c.unmatchedSales)} not matched to a recipe.`, '/sales?show=unmatched', 'Match them');
   if (c.missingCostSales > c.unmatchedSales) add('nocost', `${c.missingCostSales - c.unmatchedSales} sold item${s(c.missingCostSales - c.unmatchedSales)} with no cost worked out.`, '/sales?show=missing', 'See them');
-  if (c.sum.lumps.purchases !== undefined && c.detailedPurchases > 0 && !c.extraOk) {
+  if (typed.purchases !== undefined && c.detailedPurchases > 0 && !c.extraOk) {
     add('twice', 'You typed a purchase total and also recorded purchases one by one. They may be counted twice.', '#catch-up', 'Check the total', 'Remove the typed total, or confirm it leaves out the recorded ones.');
   }
   if (c.year >= Number(c.today.slice(0, 4))) add('open', `${c.year} isn't over yet. Come back after December 31 to finish.`, '', '', undefined, false);

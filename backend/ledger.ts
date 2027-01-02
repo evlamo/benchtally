@@ -1,15 +1,15 @@
-import { belowZero, replay, yearOf, type Entry, type ItemInfo, type Result, type Settings } from '../shared/engine.ts';
+import { belowZero, itemsAtEnd, replay, touches, yearOf, type Entry, type EntryCost, type ItemInfo, type Result, type Settings } from '../shared/engine.ts';
 import { longDay } from '../shared/edit.ts';
 import { cents, M, money, type Currency } from '../shared/money.ts';
 import { hash } from '../shared/import/sales.ts';
 import { recipeMark, usedOnly } from '../shared/recipe.ts';
-import { storedYear } from '../shared/schema.ts';
+import { heldIn, storedYear } from '../shared/schema.ts';
 import { amountText, toBase } from '../shared/units.ts';
-import { checklist, yearStatus, yearSum, type CheckInput, type Lump } from '../shared/yearend.ts';
+import { checklist, declaredStarts, yearStatus, yearSum, type CheckInput, type Declared, type Lump } from '../shared/yearend.ts';
 import type { CountCheck, Effect, HistoryRow, Item, MonthSum, RecordsOut, Recipe, SaleOut, Shop, State, TraceOut } from '../shared/types.ts';
-import type { Db, Row } from './db.ts';
+import type { Db, Row, Value } from './db.ts';
 
-export interface Loaded { entries: Entry[]; infos: ItemInfo[]; settings: Settings; result: Result }
+export interface Loaded { entries: Entry[]; infos: ItemInfo[]; settings: Settings; declared: Map<number, Declared>; result: Result }
 
 const caches = new WeakMap<Db, Map<number, { version: number; loaded: Loaded }>>();
 const cacheOf = (db: Db) => {
@@ -25,33 +25,52 @@ export function lockedThrough(db: Db, shopId: number): number | null {
   return (db.get('SELECT MAX(year) AS y FROM year_locks WHERE shop_id = ?', shopId)?.y as number | null) ?? null;
 }
 
+/** The entries of one day, those recorded after a given one, or every entry. */
+export function entriesOf(db: Db, shopId: number, only?: { date: string } | { after: number }): Entry[] {
+  const entries: Entry[] = [];
+  const on = (t = '') => (!only ? '' : 'date' in only ? ` AND ${t}date = ?` : ` AND ${t}seq > ?`);
+  const args = !only ? [shopId] : [shopId, 'date' in only ? only.date : only.after];
+  for (const [id, item, date, seq, cost, qty] of db.bulk('id, item_id, date, seq, cost, qty', `price_notes WHERE shop_id = ?${on()}`, args)) {
+    entries.push({ key: `n${id}`, date, seq, type: 'price', item, rate: { cost, qty } });
+  }
+  for (const [id, item, qty, value, pos, date, seq, place] of db.bulk('l.id, l.item_id, l.qty, l.delivered, l.pos, p.date, p.seq, p.place', `purchase_lines l JOIN purchases p ON p.id = l.purchase_id WHERE l.shop_id = ? AND p.deleted = 0${on('p.')}`, args)) {
+    entries.push({ key: `p${id}`, date, seq: seq + pos / 1000, place: place ?? seq, type: 'purchase', item, qty, value });
+  }
+  for (const [id, date, seq, place, item, made, uses, incomplete] of db.bulk('id, date, seq, place, product_id, made, uses, incomplete', `batches WHERE shop_id = ? AND deleted = 0${on()}`, args)) {
+    entries.push({ key: `b${id}`, date, seq, place: place ?? seq, type: 'batch', item, qty: made * M, uses: usedOnly(JSON.parse(uses)), incomplete: incomplete === 1 });
+  }
+  // Most sales of a product were sold with the same recipe.
+  const recipes = new Map<string, ReturnType<typeof soldWith>>();
+  const recipe = (snap: string) => { let r = recipes.get(snap); if (!r) { r = soldWith(snap); recipes.set(snap, r); } return r; };
+  for (const [id, item, qty, mode, snap, pos, date, seq, place] of db.bulk('l.id, l.item_id, l.qty, l.mode, l.snap, l.pos, s.date, s.seq, s.place', `sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND s.deleted = 0${on('s.')}`, args)) {
+    entries.push({ key: `s${id}`, date, seq: seq + pos / 1000, place: place ?? seq, type: 'sale', item, qty: qty * M, mode, recipe: snap ? recipe(snap) : null });
+  }
+  for (const [id, date, seq, place, type, item, qty, value] of db.bulk('id, date, seq, place, type, item_id, qty, value', `moves WHERE shop_id = ? AND deleted = 0${on()}`, args)) {
+    const base = { key: `m${id}`, date, seq, item, qty };
+    entries.push(type === 'opening' ? { ...base, type: 'opening', value } : { ...base, type, ...(type === 'count' && place === null ? {} : { place: place ?? seq }) });
+  }
+  return entries;
+}
+
+/** How many entries of that day move any of these items, counts left out. */
+export function sameDay(db: Db, shopId: number, date: string, items: Set<number>): number {
+  return new Set(entriesOf(db, shopId, { date }).filter((e) => e.type !== 'count' && touches(e).some((i) => items.has(i))).map((e) => Math.floor(e.seq))).size;
+}
+
 /** Turns the saved records into the plain list of entries the engine reads. */
 export function derive(db: Db, shopId: number): Omit<Loaded, 'result'> {
-  const entries: Entry[] = [];
-  for (const r of db.all('SELECT id, item_id, date, seq, cost, qty FROM price_notes WHERE shop_id = ?', shopId)) {
-    entries.push({ key: `n${r.id}`, date: r.date, seq: r.seq, type: 'price', item: r.item_id, rate: { cost: r.cost, qty: r.qty } });
-  }
-  for (const r of db.all('SELECT l.id, l.item_id, l.qty, l.delivered, l.pos, p.date, p.seq FROM purchase_lines l JOIN purchases p ON p.id = l.purchase_id WHERE l.shop_id = ? AND p.deleted = 0', shopId)) {
-    entries.push({ key: `p${r.id}`, date: r.date, seq: r.seq + r.pos / 1000, type: 'purchase', item: r.item_id, qty: r.qty, value: r.delivered });
-  }
-  for (const r of db.all('SELECT id, date, seq, product_id, made, uses, incomplete FROM batches WHERE shop_id = ? AND deleted = 0', shopId)) {
-    entries.push({ key: `b${r.id}`, date: r.date, seq: r.seq, type: 'batch', item: r.product_id, qty: r.made * M, uses: usedOnly(JSON.parse(r.uses)), incomplete: r.incomplete === 1 });
-  }
-  for (const r of db.all('SELECT l.id, l.item_id, l.qty, l.mode, l.snap, l.pos, s.date, s.seq FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND s.deleted = 0', shopId)) {
-    entries.push({ key: `s${r.id}`, date: r.date, seq: r.seq + r.pos / 1000, type: 'sale', item: r.item_id, qty: r.qty * M, mode: r.mode, recipe: r.snap ? soldWith(r.snap) : null });
-  }
-  for (const r of db.all('SELECT id, date, seq, type, item_id, qty, value FROM moves WHERE shop_id = ? AND deleted = 0', shopId)) {
-    const base = { key: `m${r.id}`, date: r.date, seq: r.seq, item: r.item_id, qty: r.qty };
-    entries.push(r.type === 'opening' ? { ...base, type: 'opening', value: r.value } : { ...base, type: r.type });
-  }
+  const entries = entriesOf(db, shopId);
   const infos = db.all('SELECT id, kind FROM items WHERE shop_id = ?', shopId) as unknown as ItemInfo[];
   const shop = db.get('SELECT records_start FROM shops WHERE id = ?', shopId)!;
   const locked = lockedThrough(db, shopId);
-  const declared = db.all("SELECT year FROM lumps WHERE shop_id = ? AND kind = 'opening'", shopId).map((r) => r.year as number);
+  const declared = declaredStarts(lumpsOf(db, shopId));
   const settings: Settings = {
-    recordsStart: shop.records_start, declaredYears: new Set(declared), ...(locked ? { openingFloor: `${locked + 1}-01-01` } : {}),
+    recordsStart: shop.records_start, declaredYears: new Set(declared.keys()), ...(locked ? { openingFloor: `${locked + 1}-01-01` } : {}),
   };
-  return { entries, infos, settings };
+  // The latest lock holds everything up to its own end. A lock from an earlier version holds nothing.
+  const kept = locked ? db.get('SELECT held FROM year_locks WHERE shop_id = ? AND year = ?', shopId, locked)?.held as string | null : null;
+  if (kept) { const held = heldIn.safeParse(JSON.parse(kept)); if (held.success) settings.held = held.data; }
+  return { entries, infos, settings, declared };
 }
 
 const soldWith = (snap: string) => { const r = JSON.parse(snap); return { ...r, uses: usedOnly(r.uses) }; };
@@ -71,6 +90,17 @@ export function load(db: Db, shopId: number, fresh = false): Loaded {
   return loaded;
 }
 
+/** The ledger with one new sale or batch added by `add`, without reading the rest again. The caller throws the change away afterward. */
+export function withOne<T>(db: Db, shopId: number, add: () => T): { out: T; loaded: Loaded } {
+  const was = load(db, shopId);
+  const after = db.get('SELECT seq FROM shops WHERE id = ?', shopId)!.seq as number;
+  const out = add();
+  // Starting the records earlier moves the starting stock, so then everything is read again.
+  if (db.get('SELECT records_start FROM shops WHERE id = ?', shopId)!.records_start !== was.settings.recordsStart) return { out, loaded: load(db, shopId, true) };
+  const entries = [...was.entries, ...entriesOf(db, shopId, { after })];
+  return { out, loaded: { ...was, entries, result: replay(was.infos, entries, was.settings) } };
+}
+
 export function lumpsOf(db: Db, shopId: number): Lump[] {
   return db.all('SELECT year, kind, value, extra_ok FROM lumps WHERE shop_id = ?', shopId).map((r) => ({ year: r.year, kind: r.kind, value: r.value, extraOk: r.extra_ok === 1 }));
 }
@@ -87,8 +117,8 @@ export function itemsOut(db: Db, shopId: number, result: Result): Item[] {
   for (const r of db.all(`SELECT item_id, MAX(date) AS d FROM (
       SELECT item_id, date FROM price_notes WHERE shop_id = ?1 UNION ALL
       SELECT l.item_id, p.date FROM purchase_lines l JOIN purchases p ON p.id = l.purchase_id WHERE l.shop_id = ?1 AND p.deleted = 0) GROUP BY item_id`, shopId)) priceDates.set(r.item_id, r.d);
-  const packs = new Map(db.all('SELECT l.item_id, l.size, l.unit FROM purchase_lines l JOIN purchases p ON p.id = l.purchase_id WHERE l.shop_id = ? AND p.deleted = 0 ORDER BY p.date, p.seq, l.pos', shopId).map((r) => [r.item_id as number, toBase(r.size, r.unit)]));
-  const buyOf = new Map(db.all('SELECT id, purchase_id FROM purchase_lines WHERE shop_id = ?', shopId).map((r) => [`p${r.id}`, r.purchase_id as number]));
+  const packs = new Map(db.bulk('l.item_id, l.size, l.unit', 'purchase_lines l JOIN purchases p ON p.id = l.purchase_id WHERE l.shop_id = ? AND p.deleted = 0', [shopId], 'p.date, p.seq, l.pos').map(([item, size, unit]) => [item as number, toBase(size, unit)]));
+  const buyOf = new Map(db.bulk('id, purchase_id', 'purchase_lines WHERE shop_id = ?', [shopId]).map(([id, buy]) => [`p${id}`, buy as number]));
   const cameFrom = (key = ''): Item['priceFrom'] => (key[0] === 'p' ? { kind: 'purchase', id: buyOf.get(key)! } : key[0] === 'm' ? { kind: 'move', id: Number(key.slice(1)) } : null);
   return db.all('SELECT * FROM items WHERE shop_id = ? ORDER BY name COLLATE NOCASE', shopId).map((r) => {
     const s = result.items.get(r.id);
@@ -115,6 +145,15 @@ export function recipesOut(db: Db, shopId: number, late = new Map<number, number
   }));
 }
 
+/** What one sale comes to. Every place that adds up sales uses this. */
+interface Charged { postage_charged: number; postage_paid: number; discount: number; refund: number; fee: number }
+function saleSums(sale: Charged, goods: number, cost: number): { total: number; net: number; kept: number } {
+  const total = goods + sale.postage_charged - sale.discount; const net = total - sale.refund;
+  return { total, net, kept: net - sale.fee - sale.postage_paid - cost };
+}
+/** The lines of a sale are shown in whole cents, so its cost is the sum of those. */
+const lineCost = (c: EntryCost | undefined): number => cents(c?.cost ?? 0);
+
 /** Adds up what each sale cost and kept. Costs come from the replay, everything else from the saved sale. */
 export function saleOut(sale: Row, lines: Row[], loaded: Loaded, items: Map<number, Item>): SaleOut {
   const outLines = lines.map((l) => {
@@ -126,47 +165,67 @@ export function saleOut(sale: Row, lines: Row[], loaded: Loaded, items: Map<numb
     };
   });
   const goods = outLines.reduce((a, l) => a + l.price * l.qty, 0);
-  const total = goods + sale.postage_charged - sale.discount;
-  // The lines are shown in whole cents, so the total is the sum of those.
   const cost = outLines.reduce((a, l) => a + cents(l.cost), 0);
+  const { total, kept } = saleSums(sale as Charged, goods, cost);
   return {
     id: sale.id, date: sale.date, orderNo: sale.order_no, channel: sale.channel, note: sale.note,
     postageCharged: sale.postage_charged, postagePaid: sale.postage_paid, discount: sale.discount, refund: sale.refund,
     fee: sale.fee, feeId: sale.fee_id, feeManual: sale.fee_manual === 1, lines: outLines, total, cost,
-    kept: total - sale.refund - sale.fee - sale.postage_paid - cost, missing: outLines.some((l) => l.missing),
+    kept, missing: outLines.some((l) => l.missing),
   };
 }
 
 export function linesBySale(db: Db, shopId: number, saleIds?: number[]): Map<number, Row[]> {
   const out = new Map<number, Row[]>();
   const rows = saleIds
-    ? saleIds.flatMap((id) => db.all('SELECT * FROM sale_lines WHERE shop_id = ? AND sale_id = ? ORDER BY pos', shopId, id))
-    : db.all('SELECT id, sale_id, item_id, label, qty, price, mode, pos FROM sale_lines WHERE shop_id = ? ORDER BY pos', shopId);
+    ? db.all('SELECT * FROM sale_lines WHERE shop_id = ? AND sale_id IN (SELECT value FROM json_each(?)) ORDER BY pos', shopId, JSON.stringify(saleIds))
+    : db.bulk('id, sale_id, item_id, label, qty, price, mode, pos', 'sale_lines WHERE shop_id = ?', [shopId], 'pos').map(([id, sale_id, item_id, label, qty, price, mode, pos]) => ({ id, sale_id, item_id, label, qty, price, mode, pos }));
   for (const l of rows) { const list = out.get(l.sale_id); if (list) list.push(l); else out.set(l.sale_id, [l]); }
   return out;
 }
 
-function monthSums(db: Db, shopId: number, loaded: Loaded): { months: MonthSum[]; unmatched: number; missing: number; sold: Record<number, number> } {
+/** Every saved sale in brief, read once for each ledger. */
+interface Brief { id: number; date: string; orderNo: string; goods: number; cost: number; net: number; kept: number; missing: boolean; lines: { key: string; item: number | null; qty: number; missing: boolean }[]; charged: Charged }
+interface Book { sales: Map<number, Brief>; months?: ReturnType<typeof monthSums> }
+const books = new WeakMap<Loaded, Book>();
+
+function briefOf([id, date, orderNo, postage_charged, postage_paid, discount, refund, fee]: any[]): Brief {
+  return { id, date, orderNo, goods: 0, cost: 0, net: 0, kept: 0, missing: false, lines: [], charged: { postage_charged, postage_paid, discount, refund, fee } };
+}
+const BRIEF = 'id, date, order_no, postage_charged, postage_paid, discount, refund, fee';
+function settleBrief(b: Brief): Brief { const { net, kept } = saleSums(b.charged, b.goods, b.cost); b.net = net; b.kept = kept; return b; }
+function addLine(b: Brief, costs: Map<string, EntryCost>, id: number, item: number | null, qty: number, price: number): void {
+  const key = `s${id}`; const c = costs.get(key);
+  const missing = c?.missing ?? true;
+  b.goods += price * qty; b.cost += lineCost(c); b.missing ||= missing; b.lines.push({ key, item, qty, missing });
+}
+function bookOf(db: Db, shopId: number, loaded: Loaded): Book {
+  let book = books.get(loaded);
+  if (book) return book;
+  const sales = new Map<number, Brief>();
+  for (const r of db.bulk(BRIEF, 'sales WHERE shop_id = ? AND deleted = 0', [shopId], 'id')) sales.set(r[0], briefOf(r));
+  for (const [id, sale, item, qty, price] of db.bulk('id, sale_id, item_id, qty, price', 'sale_lines WHERE shop_id = ?', [shopId], 'pos')) {
+    const b = sales.get(sale); if (b) addLine(b, loaded.result.costs, id, item, qty, price);
+  }
+  for (const b of sales.values()) settleBrief(b);
+  book = { sales }; books.set(loaded, book);
+  return book;
+}
+
+function monthSums({ sales }: Book): { months: MonthSum[]; unmatched: number; missing: number; sold: Record<number, number> } {
   const by = new Map<string, MonthSum>();
-  const lines = linesBySale(db, shopId);
   const sold: Record<number, number> = {};
   let unmatched = 0; let missing = 0;
-  for (const s of db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0', shopId)) {
-    const month = s.date.slice(0, 7) as string;
+  for (const s of sales.values()) {
+    const month = s.date.slice(0, 7);
     let m = by.get(month);
     if (!m) { m = { month, orders: 0, items: 0, sales: 0, kept: 0, missing: 0 }; by.set(month, m); }
-    let goods = 0; let cost = 0;
-    for (const l of lines.get(s.id) ?? []) {
-      goods += l.price * l.qty; m.items += l.qty;
-      const c = loaded.result.costs.get(`s${l.id}`);
-      cost += cents(c?.cost ?? 0);
-      if (l.item_id === null) unmatched++; else sold[l.item_id] = (sold[l.item_id] ?? 0) + l.qty;
-      if (c?.missing ?? true) { missing++; m.missing += l.qty; }
+    for (const l of s.lines) {
+      m.items += l.qty;
+      if (l.item === null) unmatched++; else sold[l.item] = (sold[l.item] ?? 0) + l.qty;
+      if (l.missing) { missing++; m.missing += l.qty; }
     }
-    const total = goods + s.postage_charged - s.discount;
-    m.orders++;
-    m.sales += total - s.refund;
-    m.kept += total - s.refund - s.fee - s.postage_paid - cost;
+    m.orders++; m.sales += s.net; m.kept += s.kept;
   }
   return { months: [...by.values()].sort((a, b) => (a.month < b.month ? 1 : -1)), unmatched, missing, sold };
 }
@@ -188,7 +247,7 @@ export function earlyOut(db: Db, shopId: number, from = '0000', to = '9999'): St
 
 export function stateOut(db: Db, shop: Row, late?: Map<number, number>): State {
   const loaded = load(db, shop.id);
-  const m = monthSums(db, shop.id, loaded);
+  const book = bookOf(db, shop.id, loaded); const m = (book.months ??= monthSums(book));
   const count = (sql: string) => db.get(sql, shop.id)!.n as number;
   const lastOf = (kind: string) => db.get('SELECT * FROM imports WHERE shop_id = ? AND kind = ? AND undone = 0 ORDER BY id DESC LIMIT 1', shop.id, kind);
   const last = lastOf('recipes'); const sheet = lastOf('sales');
@@ -213,21 +272,23 @@ export function stateOut(db: Db, shop: Row, late?: Map<number, number>): State {
 export function salesPage(db: Db, shopId: number, opts: { offset: number; limit: number; show: string; q: string }): { sales: SaleOut[]; more: boolean; total: number } {
   const loaded = load(db, shopId);
   const items = new Map(itemsOut(db, shopId, loaded.result).map((i) => [i.id, i]));
-  let rows = db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0 ORDER BY date DESC, seq DESC', shopId);
+  const live = 'sales WHERE shop_id = ? AND deleted = 0';
+  let where = live; const args: Value[] = [shopId];
   if (opts.show === 'unmatched' || opts.show === 'missing' || opts.q) {
-    const lines = linesBySale(db, shopId);
-    const q = opts.q.toLowerCase();
-    rows = rows.filter((s) => {
-      const ls = lines.get(s.id) ?? [];
-      if (opts.show === 'unmatched' && !ls.some((l) => l.item_id === null)) return false;
-      if (opts.show === 'missing' && !ls.some((l) => loaded.result.costs.get(`s${l.id}`)?.missing)) return false;
-      if (q && ![s.order_no, s.channel, s.date, s.note, ...ls.flatMap((l) => [l.label, l.item_id ? items.get(l.item_id)?.name ?? '' : ''])].some((t) => String(t).toLowerCase().includes(q))) return false;
-      return true;
-    });
+    let ids = [...bookOf(db, shopId, loaded).sales.values()].filter((s) => (opts.show === 'unmatched' ? s.lines.some((l) => l.item === null)
+      : opts.show === 'missing' ? s.lines.some((l) => loaded.result.costs.get(l.key)?.missing) : true)).map((s) => s.id);
+    if (opts.q) {
+      const q = opts.q.toLowerCase(); const hit = (t: unknown) => String(t).toLowerCase().includes(q); const found = new Set<number>();
+      for (const [id, no, channel, date, note] of db.bulk('id, order_no, channel, date, note', live, [shopId])) if (hit(no) || hit(channel) || hit(date) || hit(note)) found.add(id);
+      for (const [sale, item, label] of db.bulk('sale_id, item_id, label', 'sale_lines WHERE shop_id = ?', [shopId])) if (!found.has(sale) && (hit(label) || (item && hit(items.get(item)?.name ?? '')))) found.add(sale);
+      ids = ids.filter((id) => found.has(id));
+    }
+    where += ' AND id IN (SELECT value FROM json_each(?))'; args.push(JSON.stringify(ids));
   }
-  const page = rows.slice(opts.offset, opts.offset + opts.limit);
+  const total = db.get(`SELECT COUNT(*) AS n FROM ${where}`, ...args)!.n as number;
+  const page = db.all(`SELECT * FROM ${where} ORDER BY date DESC, seq DESC LIMIT ? OFFSET ?`, ...args, opts.limit, opts.offset);
   const lines = linesBySale(db, shopId, page.map((s) => s.id));
-  return { sales: page.map((s) => saleOut(s, lines.get(s.id) ?? [], loaded, items)), more: rows.length > opts.offset + opts.limit, total: rows.length };
+  return { sales: page.map((s) => saleOut(s, lines.get(s.id) ?? [], loaded, items)), more: total > opts.offset + opts.limit, total };
 }
 
 export function oneSale(db: Db, shopId: number, id: number, loaded = load(db, shopId)): SaleOut | null {
@@ -248,20 +309,18 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
   }
   const loaded = load(db, shopId);
   const lumps = lumpsOf(db, shopId);
-  const sum = yearSum(year, loaded.result.years, lumps);
+  const sum = yearSum(year, loaded.result.years, lumps, loaded.declared);
   const end = `${year}-12-31`;
   const d = loaded;
-  // The shelf as it stood on the last day. Starting stock found by a later count still belongs to it.
-  const cut = d.entries.some((e) => e.date > end)
-    ? replay(d.infos, [...d.entries.filter((e) => e.date <= end), ...startsAsOpenings(loaded.result, d.entries, end)], d.settings)
-    : loaded.result;
+  // The shelf as it stood on the last day, from the same replay as the totals.
+  const shelf = itemsAtEnd(loaded.result, year);
   const items = db.all('SELECT * FROM items WHERE shop_id = ?', shopId);
   const flow = loaded.result.years.get(year);
   const inYear = d.entries.filter((e) => e.type !== 'price' && yearOf(e.date) === year);
   const typed = lumps.filter((l) => l.year === year);
   const empty = inYear.length === 0 && typed.length === 0 && sum.start === 0 && sum.end === 0 && sum.cost === 0;
   const names = (test: (r: Row, q: number, v: number, tracked: boolean, lastCount: string | null) => boolean): string[] =>
-    items.filter((r) => { const s = cut.items.get(r.id); return s ? test(r, s.q, s.v, s.tracked, s.lastCount) : false; }).map((r) => r.name as string);
+    items.filter((r) => { const s = shelf.get(r.id); return s ? test(r, s.q, s.v, s.tracked, s.lastCount) : false; }).map((r) => r.name as string);
   const usedNoPrice = new Set<number>();
   for (const e of inYear) {
     const c = loaded.result.costs.get(e.key);
@@ -269,11 +328,29 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
   }
   const month12 = today >= `${year}-12-01`;
   const unfinished = new Set(inYear.flatMap((e) => (e.type === 'batch' && e.incomplete ? [e.item] : [])));
+  // Stock on the shelf at the end of the year that counts for less than it cost, or for nothing.
+  const unpriced = new Set<number>();
+  const kindOf = new Map(items.map((r) => [r.id as number, r.kind as string]));
+  for (const [id, s] of shelf) {
+    if (!s.unpriced) continue;
+    if (kindOf.get(id) === 'material') { unpriced.add(id); continue; }
+    // Finished goods get their value from what went into them.
+    let made = false;
+    for (const e of d.entries) {
+      if (e.type !== 'batch' || e.item !== id || e.date > end || !loaded.result.costs.get(e.key)?.missing) continue;
+      made = true;
+      if (e.incomplete) unfinished.add(id);
+      for (const u of e.uses) if (!loaded.result.items.get(u.item)?.last) unpriced.add(u.item);
+    }
+    if (!made) unpriced.add(id);
+  }
+  for (const id of unpriced) usedNoPrice.add(id);
   let unmatchedSales = 0; let missingCostSales = 0;
   const soldBy = new Map<string, { name: string; qty: number; sales: number; cost: number; missing: number }>();
   const nameOf = new Map(items.map((r) => [r.id as number, r.name as string]));
   let salesTotal = 0;
-  for (const l of db.all('SELECT l.id, l.item_id, l.label, l.qty, l.price FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND s.deleted = 0 AND s.date >= ? AND s.date <= ?', shopId, `${year}-01-01`, end)) {
+  for (const [id, item_id, label, qty, price] of db.bulk('l.id, l.item_id, l.label, l.qty, l.price', 'sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.shop_id = ? AND s.deleted = 0 AND s.date >= ? AND s.date <= ?', [shopId, `${year}-01-01`, end])) {
+    const l = { id, item_id, label, qty, price };
     const c = loaded.result.costs.get(`s${l.id}`);
     if (l.item_id === null) unmatchedSales++;
     if (c?.missing) missingCostSales++;
@@ -288,11 +365,12 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
   const extraOk = typed.some((l) => l.kind === 'purchases' && l.extraOk);
   const input: CheckInput = {
     year, today, sum, empty,
-    hasStart: typed.some((l) => l.kind === 'opening') || lumps.some((l) => l.year === year - 1 && l.kind === 'closing') || (flow?.opening ?? 0) !== 0 || (flow?.startValue ?? 0) !== 0 || sum.start !== 0,
+    declared: { start: loaded.declared.get(year)?.value ?? 0, purchases: typed.find((l) => l.kind === 'purchases')?.value, end: typed.find((l) => l.kind === 'closing')?.value },
+    hasStart: loaded.declared.has(year) || (flow?.opening ?? 0) !== 0 || (flow?.startValue ?? 0) !== 0 || sum.start !== 0,
     uncounted: month12 ? names((_, q, __, tracked, last) => tracked && q > 0 && (last ?? '') < `${year}-12-01`) : [],
     neverRecorded: names((r, q, _, tracked) => r.kind === 'material' && !tracked && q < 0),
     belowZero: names((r, q, _, tracked) => belowZero(r.kind, { q, tracked })),
-    noPrice: [...usedNoPrice].map((id) => nameOf.get(id)!).filter(Boolean),
+    noPrice: [...usedNoPrice].map((id) => nameOf.get(id)!).filter(Boolean), unpricedStock: unpriced.size > 0,
     early: earlyOut(db, shopId, `${year}-01-01`, end)?.entries ?? 0, start: longDay(shopStart),
     unfinished: [...unfinished].map((id) => nameOf.get(id)!).filter(Boolean),
     missingCostSales, unmatchedSales, detailedPurchases, extraOk, itemsEndValue: flow?.endValue ?? sum.end - (sum.lumps.closing ?? 0),
@@ -302,19 +380,11 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
     year, sum, checks, status: yearStatus(input, checks), lumps: typed, extraOk, locked: null, locks,
     soldBy: [...soldBy.values()].sort((a, b) => b.sales - a.sales),
     stock: items.flatMap((r) => {
-      const s = cut.items.get(r.id);
+      const s = shelf.get(r.id);
       return s && s.q !== 0 && (s.tracked || belowZero(r.kind, s)) ? [{ name: r.name, kind: r.kind, amount: amountText(s.q, r.unit), value: s.v }] : [];
     }).sort((a, b) => b.value - a.value),
     detailedPurchases, years: yearList(db, shopId, year, today), salesTotal,
   };
-}
-
-const hasEarlierCount = (entries: Entry[], item: number, end: string): boolean => entries.some((e) => e.type === 'count' && e.item === item && e.date <= end);
-
-/** Starting stock that a later count worked out, written as plain openings so the count itself can be left out. */
-function startsAsOpenings(result: Result, entries: Entry[], end: string): Entry[] {
-  return [...result.inferred].flatMap(([item, o]) =>
-    o.date <= end && !hasEarlierCount(entries, item, end) ? [{ key: `start-${item}`, date: o.date, seq: -1, type: 'opening' as const, item, qty: o.qty, value: o.value }] : []);
 }
 
 function yearList(db: Db, shopId: number, year: number, today: string): number[] {
@@ -327,47 +397,56 @@ function yearList(db: Db, shopId: number, year: number, today: string): number[]
 }
 
 /** One plain list of everything recorded, newest first. */
+const HISTORY: Record<string, [table: string, order: number]> = { purchase: ['purchases', 0], batch: ['batches', 1], sale: ['sales', 2], move: ['moves', 3], price: ['price_notes', 4] };
+
 export function historyOut(db: Db, shopId: number, opts: { type: string; offset: number; limit: number }): { rows: HistoryRow[]; more: boolean } {
   const loaded = load(db, shopId);
+  const kinds = Object.keys(HISTORY).filter((t) => !opts.type || opts.type === t);
+  if (!kinds.length) return { rows: [], more: false };
+  const all = kinds.map((k) => `SELECT '${k}' AS kind, ${HISTORY[k]![1]} AS k, id, date, seq FROM ${HISTORY[k]![0]} WHERE shop_id = ?1${k === 'price' ? '' : ' AND deleted = 0'}`).join(' UNION ALL ');
+  const found = db.all(`SELECT kind, id FROM (${all}) ORDER BY date DESC, seq DESC, k, id LIMIT ?2 OFFSET ?3`, shopId, opts.limit + 1, opts.offset);
+  const page = found.slice(0, opts.limit);
   const items = new Map(db.all('SELECT id, name, unit, dim FROM items WHERE shop_id = ?', shopId).map((r) => [r.id as number, r]));
-  const rows: (HistoryRow & { seq: number })[] = [];
-  const want = (t: string) => !opts.type || opts.type === t;
-  if (want('purchase')) {
-    const lines = db.all('SELECT * FROM purchase_lines WHERE shop_id = ? ORDER BY pos', shopId);
-    const by = Map.groupBy(lines, (l) => l.purchase_id as number);
-    for (const p of db.all('SELECT * FROM purchases WHERE shop_id = ? AND deleted = 0', shopId)) {
+  const rows = new Map<string, HistoryRow>();
+  const ids = (k: string) => JSON.stringify(page.filter((r) => r.kind === k).map((r) => r.id));
+  const of = (k: string) => (page.some((r) => r.kind === k) ? db.all(`SELECT * FROM ${HISTORY[k]![0]} WHERE id IN (SELECT value FROM json_each(?))`, ids(k)) : []);
+  const put = (r: HistoryRow) => rows.set(`${r.kind}${r.id}`, r);
+  const bought = of('purchase');
+  if (bought.length) {
+    const by = Map.groupBy(db.all('SELECT * FROM purchase_lines WHERE purchase_id IN (SELECT value FROM json_each(?)) ORDER BY pos', ids('purchase')), (l) => l.purchase_id as number);
+    for (const p of bought) {
       const ls = by.get(p.id) ?? [];
-      rows.push({ kind: 'purchase', id: p.id, date: p.date, seq: p.seq, title: ls.map((l) => items.get(l.item_id)?.name).join(', '), detail: p.supplier || `${ls.length} line${ls.length === 1 ? '' : 's'}`, amount: ls.reduce((a, l) => a + l.delivered, 0) });
+      put({ kind: 'purchase', id: p.id, date: p.date, title: ls.map((l) => items.get(l.item_id)?.name).join(', '), detail: p.supplier || `${ls.length} line${ls.length === 1 ? '' : 's'}`, amount: ls.reduce((a, l) => a + l.delivered, 0) });
     }
   }
-  if (want('batch')) for (const b of db.all('SELECT * FROM batches WHERE shop_id = ? AND deleted = 0', shopId)) {
-    rows.push({ kind: 'batch', id: b.id, date: b.date, seq: b.seq, title: items.get(b.product_id)?.name ?? '', detail: b.made ? `${b.made} made` : 'None came out, counted as thrown away', amount: loaded.result.costs.get(`b${b.id}`)?.cost ?? null, missing: loaded.result.costs.get(`b${b.id}`)?.missing ?? false });
+  for (const b of of('batch')) {
+    put({ kind: 'batch', id: b.id, date: b.date, title: items.get(b.product_id)?.name ?? '', detail: b.made ? `${b.made} made` : 'None came out, counted as thrown away', amount: loaded.result.costs.get(`b${b.id}`)?.cost ?? null, missing: loaded.result.costs.get(`b${b.id}`)?.missing ?? false });
   }
-  if (want('sale')) {
-    const lines = linesBySale(db, shopId);
-    for (const s of db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0', shopId)) {
+  const sold = of('sale');
+  if (sold.length) {
+    const lines = linesBySale(db, shopId, sold.map((s) => s.id));
+    for (const s of sold) {
       const ls = lines.get(s.id) ?? [];
-      rows.push({ kind: 'sale', id: s.id, date: s.date, seq: s.seq, title: ls.map((l) => (l.item_id ? items.get(l.item_id)?.name : l.label)).join(', '), detail: s.order_no ? `Order ${s.order_no}` : `${ls.reduce((a, l) => a + l.qty, 0)} sold`, amount: ls.reduce((a, l) => a + l.qty * l.price, 0) + s.postage_charged - s.discount });
+      put({ kind: 'sale', id: s.id, date: s.date, title: ls.map((l) => (l.item_id ? items.get(l.item_id)?.name : l.label)).join(', '), detail: s.order_no ? `Order ${s.order_no}` : `${ls.reduce((a, l) => a + l.qty, 0)} sold`, amount: ls.reduce((a, l) => a + l.qty * l.price, 0) + s.postage_charged - s.discount });
     }
   }
-  if (want('move')) for (const m of db.all('SELECT * FROM moves WHERE shop_id = ? AND deleted = 0', shopId)) {
+  for (const m of of('move')) {
     const item = items.get(m.item_id);
-    rows.push({ kind: 'move', type: m.type, id: m.id, date: m.date, seq: m.seq, title: item?.name ?? '', detail: amountText(m.qty, item?.unit ?? 'each'), amount: loaded.result.costs.get(`m${m.id}`)?.cost ?? null });
+    put({ kind: 'move', type: m.type, id: m.id, date: m.date, title: item?.name ?? '', detail: amountText(m.qty, item?.unit ?? 'each'), amount: loaded.result.costs.get(`m${m.id}`)?.cost ?? null });
   }
-  if (want('price')) for (const n of db.all('SELECT * FROM price_notes WHERE shop_id = ?', shopId)) {
+  for (const n of of('price')) {
     const item = items.get(n.item_id);
-    rows.push({ kind: 'price', id: n.id, date: n.date, seq: n.seq, title: item?.name ?? '', detail: `Price set for ${amountText(n.qty, item?.unit ?? 'each')}`, amount: n.cost });
+    put({ kind: 'price', id: n.id, date: n.date, title: item?.name ?? '', detail: `Price set for ${amountText(n.qty, item?.unit ?? 'each')}`, amount: n.cost });
   }
-  rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.seq - a.seq));
-  return { rows: rows.slice(opts.offset, opts.offset + opts.limit).map(({ seq: _, ...r }) => r), more: rows.length > opts.offset + opts.limit };
+  return { rows: page.map((r) => rows.get(`${r.kind}${r.id}`)!), more: found.length > opts.limit };
 }
 
 export function itemTrace(db: Db, shopId: number, itemId: number): TraceOut[] {
   const l = load(db, shopId);
   const traced = replay(l.infos, l.entries, l.settings, itemId).trace;
   const names = new Map(db.all('SELECT id, name FROM items WHERE shop_id = ?', shopId).map((r) => [r.id as number, r.name as string]));
-  const saleOf = new Map(db.all('SELECT id, sale_id, item_id FROM sale_lines WHERE shop_id = ?', shopId).map((r) => [`s${r.id}`, r]));
-  const buyOf = new Map(db.all('SELECT id, purchase_id FROM purchase_lines WHERE shop_id = ?', shopId).map((r) => [`p${r.id}`, r.purchase_id as number]));
+  const saleOf = new Map(db.bulk('id, sale_id, item_id', 'sale_lines WHERE shop_id = ?', [shopId]).map(([id, sale_id, item_id]) => [`s${id}`, { sale_id, item_id }]));
+  const buyOf = new Map(db.bulk('id, purchase_id', 'purchase_lines WHERE shop_id = ?', [shopId]).map(([id, buy]) => [`p${id}`, buy as number]));
   const batchOf = new Map(db.all('SELECT id, product_id FROM batches WHERE shop_id = ?', shopId).map((r) => [`b${r.id}`, r]));
   const item = db.get('SELECT i.unit, s.currency FROM items i JOIN shops s ON s.id = i.shop_id WHERE i.id = ?', itemId)!;
   const priceOf = new Map(db.all('SELECT id, cost, qty FROM price_notes WHERE shop_id = ? AND item_id = ?', shopId, itemId).map((r) => [`n${r.id}`, `to ${money(r.cost, item.currency as Currency)} for ${amountText(r.qty, item.unit)}`]));
@@ -381,25 +460,45 @@ export function itemTrace(db: Db, shopId: number, itemId: number): TraceOut[] {
 }
 
 /** `years` are the ones to compare. `cost` also answers for a year without entries: stock typed for the year before can be used up in it. */
-type SaleFigures = Pick<SaleOut, 'id' | 'date' | 'orderNo' | 'cost' | 'kept' | 'missing'>;
-export interface Snapshot { sales: Map<number, SaleFigures>; years: Set<number>; cost: (year: number) => number; below: Set<string> }
+export interface Snapshot { years: Set<number>; cost: (year: number) => number; below: Set<string> }
 
 export function snapshot(db: Db, shopId: number, loaded: Loaded): Snapshot {
   const lumps = lumpsOf(db, shopId);
-  const sales = new Map<number, SaleFigures>(); const lines = linesBySale(db, shopId);
-  const labels = new Map<number, Item>(); // Names of materials are not used in this comparison.
-  for (const row of db.all('SELECT * FROM sales WHERE shop_id = ? AND deleted = 0', shopId)) {
-    const { id, date, orderNo, cost, kept, missing } = saleOut(row, lines.get(row.id) ?? [], loaded, labels);
-    sales.set(id, { id, date, orderNo, cost, kept, missing });
-  }
   const items = db.all('SELECT id, name, kind FROM items WHERE shop_id = ?', shopId);
   const years = new Set([...loaded.result.years.keys(), ...lumps.map((l) => l.year)]);
   // Year end shows the saved figures for these years, even if a past sale now has a cost.
   for (const lock of db.all('SELECT year FROM year_locks WHERE shop_id = ?', shopId)) years.delete(lock.year);
   return {
-    sales, years, cost: (y) => yearSum(y, loaded.result.years, lumps).cost,
+    years, cost: (y) => yearSum(y, loaded.result.years, lumps, loaded.declared).cost,
     below: new Set(items.filter((r) => { const s = loaded.result.items.get(r.id); return s && belowZero(r.kind, s); }).map((r) => r.name as string)),
   };
+}
+
+/**
+ * What a change does to costs already worked out. Only sales whose cost moved are looked at closely.
+ * `rewritten`: the change may have rewritten saved sales themselves, so those are read again.
+ */
+export function previewOf(db: Db, shopId: number, change: () => unknown, rewritten: boolean): { out: unknown; after: Loaded; effect: Effect } {
+  const was = load(db, shopId); const before = snapshot(db, shopId, was); const book = bookOf(db, shopId, was);
+  const out = change();
+  const after = load(db, shopId, true);
+  const now = rewritten ? bookOf(db, shopId, after).sales : null;
+  const changes: NonNullable<Effect['changes']> = []; let costBefore = 0; let costAfter = 0;
+  for (const old of book.sales.values()) {
+    let cost = 0; let kept: number; let missing = false;
+    if (now) {
+      const b = now.get(old.id);
+      if (!b || b.cost === old.cost) continue;
+      ({ cost, kept, missing } = b);
+    } else {
+      for (const l of old.lines) { const c = after.result.costs.get(l.key); cost += lineCost(c); missing ||= c?.missing ?? true; }
+      if (cost === old.cost) continue;
+      kept = saleSums(old.charged, old.goods, cost).kept;
+    }
+    costBefore += old.cost; costAfter += cost;
+    changes.push({ id: old.id, date: old.date, order: old.orderNo, before: old.cost, after: cost, keptBefore: old.kept, keptAfter: kept, missing: old.missing || missing });
+  }
+  return { out, after, effect: { salesChanged: changes.length, changes, costBefore, costAfter, ...effectOf(before, snapshot(db, shopId, after)) } };
 }
 
 /**
@@ -418,20 +517,18 @@ export function countCheck(db: Db, shopId: number, save: () => number[]): CountC
       return { itemId, expected: (c.expected ?? 0) - start, start, gap: c.gap ?? 0, cost: c.cost, missing: c.missing };
     }),
     total: years.reduce((a, y) => a + y.after - y.before, 0),
+    sameDay: ids.length ? sameDay(db, shopId, db.get('SELECT date FROM moves WHERE id = ?', ids[0]!)!.date, new Set(ids.map((id) => db.get('SELECT item_id FROM moves WHERE id = ?', id)!.item_id as number))) : 0,
   };
 }
 
-export function effectOf(before: Snapshot, after: Snapshot): Effect {
-  const changes = []; let costBefore = 0; let costAfter = 0;
-  for (const [id, old] of before.sales) {
-    const now = after.sales.get(id);
-    if (!now || now.cost === old.cost) continue;
-    costBefore += old.cost; costAfter += now.cost;
-    changes.push({ id, date: old.date, order: old.orderNo, before: old.cost, after: now.cost, keptBefore: old.kept, keptAfter: now.kept, missing: old.missing || now.missing });
-  }
+/** What is left on the shelf of everything a batch uses, once it is saved. */
+export function leftAfter(loaded: Loaded, batchId: number): Record<number, number> {
+  return Object.fromEntries((loaded.result.costs.get(`b${batchId}`)?.uses ?? []).map((u) => [u.item, loaded.result.items.get(u.item)?.q ?? 0]));
+}
+
+export function effectOf(before: Snapshot, after: Snapshot): Pick<Effect, 'years' | 'below'> {
   const years = [...new Set([...before.years, ...after.years])].sort();
   return {
-    salesChanged: changes.length, changes, costBefore, costAfter,
     years: years.flatMap((year) => {
       const b = before.cost(year); const a = after.cost(year);
       return a === b ? [] : [{ year, before: b, after: a }];

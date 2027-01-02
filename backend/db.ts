@@ -5,7 +5,7 @@ import { SAMPLE } from './tab.ts';
  * Goes up when the tables change. An older file is never altered in place: its rows are copied into tables made from here,
  * so nothing an earlier version kept beside them stays in the file.
  */
-const SHAPE = 3;
+const SHAPE = 4;
 
 /**
  * `mark` is which shop this is. A shop brought back from a backup gets a new one, because its rows have the same numbers as before.
@@ -31,32 +31,32 @@ const SCHEMA = `
     recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE, item_id INTEGER NOT NULL REFERENCES items(id),
     amount INTEGER NOT NULL, unit TEXT NOT NULL, pos INTEGER NOT NULL);
   CREATE TABLE purchases (id INTEGER PRIMARY KEY AUTOINCREMENT, shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
-    date TEXT NOT NULL, seq INTEGER NOT NULL, supplier TEXT NOT NULL DEFAULT '', delivery INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0);
+    date TEXT NOT NULL, seq INTEGER NOT NULL, supplier TEXT NOT NULL DEFAULT '', delivery INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0, place INTEGER);
   CREATE TABLE purchase_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
     purchase_id INTEGER NOT NULL REFERENCES purchases(id) ON DELETE CASCADE, item_id INTEGER NOT NULL REFERENCES items(id),
     packs INTEGER NOT NULL, size INTEGER NOT NULL, unit TEXT NOT NULL, cost INTEGER NOT NULL, qty INTEGER NOT NULL, delivered INTEGER NOT NULL, pos INTEGER NOT NULL);
   CREATE TABLE batches (id INTEGER PRIMARY KEY AUTOINCREMENT, shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
     date TEXT NOT NULL, seq INTEGER NOT NULL, product_id INTEGER NOT NULL REFERENCES items(id), planned INTEGER NOT NULL, made INTEGER NOT NULL,
-    uses TEXT NOT NULL, incomplete INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0);
+    uses TEXT NOT NULL, incomplete INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0, place INTEGER);
   CREATE TABLE imports (id INTEGER PRIMARY KEY AUTOINCREMENT, shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
     kind TEXT NOT NULL, date TEXT NOT NULL, detail TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE sales (id INTEGER PRIMARY KEY AUTOINCREMENT, shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
     date TEXT NOT NULL, seq INTEGER NOT NULL, order_no TEXT NOT NULL DEFAULT '', channel TEXT NOT NULL DEFAULT '',
     postage_charged INTEGER NOT NULL DEFAULT 0, postage_paid INTEGER NOT NULL DEFAULT 0, discount INTEGER NOT NULL DEFAULT 0, refund INTEGER NOT NULL DEFAULT 0,
     fee INTEGER NOT NULL DEFAULT 0, fee_id INTEGER REFERENCES fee_sets(id) ON DELETE SET NULL, fee_manual INTEGER NOT NULL DEFAULT 0,
-    note TEXT NOT NULL DEFAULT '', ext_key TEXT, import_id INTEGER REFERENCES imports(id), deleted INTEGER NOT NULL DEFAULT 0);
+    note TEXT NOT NULL DEFAULT '', ext_key TEXT, import_id INTEGER REFERENCES imports(id), deleted INTEGER NOT NULL DEFAULT 0, place INTEGER);
   CREATE TABLE sale_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
     sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE, item_id INTEGER REFERENCES items(id), label TEXT NOT NULL DEFAULT '',
     qty INTEGER NOT NULL, price INTEGER NOT NULL, mode TEXT NOT NULL, snap TEXT, pos INTEGER NOT NULL);
   CREATE TABLE moves (id INTEGER PRIMARY KEY AUTOINCREMENT, shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
     date TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, item_id INTEGER NOT NULL REFERENCES items(id), qty INTEGER NOT NULL,
-    value INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0);
+    value INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0, place INTEGER);
   CREATE TABLE lumps (shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE, year INTEGER NOT NULL, kind TEXT NOT NULL,
     value INTEGER NOT NULL, extra_ok INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (shop_id, year, kind));
   CREATE TABLE listing_names (shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE, label_key TEXT NOT NULL,
     item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, PRIMARY KEY (shop_id, label_key));
   CREATE TABLE column_maps (shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE, fingerprint TEXT NOT NULL, columns TEXT NOT NULL, PRIMARY KEY (shop_id, fingerprint));
-  CREATE TABLE year_locks (shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE, year INTEGER NOT NULL, locked TEXT NOT NULL, snapshot TEXT NOT NULL, PRIMARY KEY (shop_id, year));
+  CREATE TABLE year_locks (shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE, year INTEGER NOT NULL, locked TEXT NOT NULL, snapshot TEXT NOT NULL, held TEXT, PRIMARY KEY (shop_id, year));
   CREATE TABLE idem_keys (shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE, key TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (shop_id, key));
   CREATE INDEX items_shop ON items(shop_id);
   CREATE INDEX notes_shop ON price_notes(shop_id);
@@ -73,6 +73,14 @@ const SCHEMA = `
   CREATE INDEX slines_sale ON sale_lines(sale_id);
   CREATE INDEX moves_shop ON moves(shop_id, date);
 `;
+
+/** Columns that files from earlier versions do not have. Left out, they are empty. */
+export const LATER_COLUMNS = new Set(['place']);
+
+/** Earlier versions put every count at the end of its day. Theirs stay after everything recorded up to now. */
+export const PIN_COUNTS = `UPDATE moves SET place = MAX((SELECT seq FROM shops WHERE id = moves.shop_id),
+  ${['purchases', 'batches', 'sales', 'moves'].map((t) => `COALESCE((SELECT MAX(seq) FROM ${t} o WHERE o.shop_id = moves.shop_id), 0)`).join(', ')})
+  WHERE type = 'count' AND place IS NULL`;
 
 export type Row = Record<string, any>;
 export type Value = string | number | null;
@@ -125,7 +133,7 @@ export class Db {
       const mark = table === 'shops' && !had.has('mark') ? [', mark', `, CASE sample WHEN 1 THEN '${SAMPLE}' ELSE '' END || 'old-' || id || '-' || created`] : ['', ''];
       this.raw.exec(`INSERT INTO main.${table} (${cols}${mark[0]}) SELECT ${cols}${mark[1]} FROM old.${table}`);
     }
-    this.raw.exec('COMMIT; DETACH old');
+    this.raw.exec(`${PIN_COUNTS}; COMMIT; DETACH old`);
   }
   private fill(name: 'main' | 'old', image: Uint8Array): void {
     const { capi, wasm } = sqlite;
@@ -149,6 +157,13 @@ export class Db {
     } finally { s.reset(true); }
   }
   all(sql: string, ...args: Value[]): Row[] { return this.ask(sql, args, (s) => { const out: Row[] = []; while (s.step()) out.push(s.get({}) as Row); return out; }); }
+  /**
+   * Many rows at once, each a list in the order of `columns`. SQLite hands them over in one piece, many times faster than row by row.
+   * For whole numbers and text only. `from` is everything after the columns, and `order` the order of the rows.
+   */
+  bulk(columns: string, from: string, args: Value[], order = ''): any[][] {
+    return JSON.parse(this.get(`SELECT json_group_array(json_array(${columns})${order ? ` ORDER BY ${order}` : ''}) AS j FROM ${from}`, ...args)!.j);
+  }
   get(sql: string, ...args: Value[]): Row | undefined { return this.ask(sql, args, (s) => (s.step() ? s.get({}) as Row : undefined)); }
   run(sql: string, ...args: Value[]): number {
     this.ask(sql, args, (s) => { s.step(); });

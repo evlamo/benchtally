@@ -1,16 +1,16 @@
 import type { z } from 'zod';
-import { sameRate, type Use } from '../shared/engine.ts';
+import { heldThrough, sameRate, touches, type Entry, type Use } from '../shared/engine.ts';
 import { longDay, mergeEdit } from '../shared/edit.ts';
 import { M, mulDiv } from '../shared/money.ts';
 import { nameKey } from '../shared/import/names.ts';
 import { hash } from '../shared/import/sales.ts';
-import { canUse, finishUses, losesFees, openUses, orderFees, recipeMark, recipeUses, usedOnly, type MaterialLike, type RecipeLike, type SavedUse } from '../shared/recipe.ts';
+import { canUse, finishUses, listed, losesFees, openUses, orderFees, recipeMark, recipeUses, usedOnly, type MaterialLike, type RecipeLike, type SavedUse } from '../shared/recipe.ts';
 import { toBase, unit } from '../shared/units.ts';
 import { storedYear } from '../shared/schema.ts';
-import { yearSum } from '../shared/yearend.ts';
-import type { batchEdit, BatchIn, countIn, FeeIn, ImportIn, lumpIn, MaterialIn, materialEdit, moveEdit, moveIn, openingIn, purchaseEdit, PurchaseIn, RecipeIn, saleEdit, SaleIn, SalesImportIn } from '../shared/schema.ts';
+import { LUMP_KINDS, yearSum, type Lumps } from '../shared/yearend.ts';
+import type { batchEdit, BatchIn, countIn, FeeIn, ImportIn, lumpIn, lumpsEdit, MaterialIn, materialEdit, moveEdit, moveIn, openingIn, purchaseEdit, PurchaseIn, RecipeIn, saleEdit, SaleIn, SalesImportIn } from '../shared/schema.ts';
 import type { Db, Row } from './db.ts';
-import { load, lockedThrough, lumpsOf, recordsOut } from './ledger.ts';
+import { entriesOf, load, lockedThrough, lumpsOf, recordsOut } from './ledger.ts';
 
 export class Oops extends Error {
   readonly status: number;
@@ -79,6 +79,33 @@ export class Service {
     if (dates.some((d) => Number(d.slice(0, 4)) <= locked)) {
       throw new Oops(409, 'locked', `Your ${locked} records are locked, so nothing dated ${locked} or earlier can change. Unlock the year on the Records page first.`, 'date');
     }
+  }
+
+  /** Which side of a count on the same day this request's entries go. `ask` refuses them until the maker has said. */
+  side: 'ask' | 'before' | 'after' | undefined;
+
+  /** Where in its day an entry just written belongs. Without an answer it comes after everything recorded before it. */
+  private place(table: 'purchases' | 'batches' | 'sales' | 'moves', id: number, moved = false, file = false): void {
+    const { date, seq } = this.one(table, id, 'entry');
+    const counts = this.db.all("SELECT item_id, place FROM moves WHERE shop_id = ? AND date = ? AND type = 'count' AND deleted = 0 AND place IS NOT NULL", this.shopId, date);
+    let place: number | null = null;
+    if (counts.length) {
+      const mine = new Set(entriesOf(this.db, this.shopId, { date }).filter((e) => Math.floor(e.seq) === seq).flatMap(touches));
+      const met = [...new Set(counts.map((r) => r.item_id as number))].filter((i) => mine.has(i));
+      const places = counts.map((r) => r.place as number);
+      if (met.length && this.side === 'ask') {
+        const names = met.map((i) => this.item(i).name as string);
+        throw new Oops(409, 'side', `You counted ${listed(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)} on ${longDay(date)}. ${file ? 'Did the sales in this file from days you counted happen before or after the count?' : 'Did this happen before or after that count?'}`, date);
+      }
+      if (met.length && this.side === 'before') place = Math.min(...places);
+      else if (moved || Math.max(...places) >= seq) place = Math.max(this.seq(), Math.max(...places) + 1);
+    }
+    if (place !== null || moved) this.db.run(`UPDATE ${table} SET place = ? WHERE id = ?`, place, id);
+  }
+  /** Where in its day a count belongs: after what is recorded for that day, or before all of it. */
+  private countPlace(date: string, skip?: number): number {
+    const places = entriesOf(this.db, this.shopId, { date }).filter((e: Entry) => e.place !== undefined && e.key !== `m${skip}`).map((e) => e.place!);
+    return this.side === 'before' ? Math.min(this.shop.seq, ...places) - 1 : Math.max(this.seq(), ...places.map((p) => p + 1));
   }
 
   /** What to write for an edit, given what is saved now. It is refused when both changed the same thing, until the maker has chosen. */
@@ -309,6 +336,7 @@ export class Service {
     this.openYear(p.date); this.fromStart(p.date);
     const id = this.db.insert('purchases', { shop_id: this.shopId, date: p.date, seq: this.seq(), supplier: p.supplier, delivery: p.delivery, note: p.note });
     this.writePurchaseLines(id, p);
+    this.place('purchases', id);
     return id;
   }
   editPurchase(id: number, edit: z.infer<typeof purchaseEdit>) {
@@ -317,6 +345,7 @@ export class Service {
     this.openYear(old.date, p.date); this.fromStart(p.date, old.date);
     this.db.run('UPDATE purchases SET date = ?, supplier = ?, delivery = ?, note = ? WHERE id = ?', p.date, p.supplier, p.delivery, p.note, id);
     this.writePurchaseLines(id, p);
+    if (p.date !== old.date) this.place('purchases', id, true);
     return { kept };
   }
   purchase(id: number) {
@@ -334,7 +363,9 @@ export class Service {
     this.openYear(b.date); this.fromStart(b.date);
     const r = this.recipe(b.recipeId);
     const { uses, incomplete } = this.batchUses(r, b.planned);
-    return this.db.insert('batches', { shop_id: this.shopId, date: b.date, seq: this.seq(), product_id: r.product_id, planned: b.planned, made: b.made, uses: JSON.stringify(uses), incomplete: incomplete ? 1 : 0, note: b.note });
+    const id = this.db.insert('batches', { shop_id: this.shopId, date: b.date, seq: this.seq(), product_id: r.product_id, planned: b.planned, made: b.made, uses: JSON.stringify(uses), incomplete: incomplete ? 1 : 0, note: b.note });
+    this.place('batches', id);
+    return id;
   }
   editBatch(id: number, edit: z.infer<typeof batchEdit>) {
     const old = this.one('batches', id, 'batch', true); const now = this.batch(id);
@@ -348,6 +379,7 @@ export class Service {
     if (!sameRecipe) { const s = this.batchUses(r, b.planned); uses = s.uses; incomplete = s.incomplete ? 1 : 0; }
     else if (b.planned !== old.planned) uses = resize(uses, b.planned, old.planned);
     this.db.run('UPDATE batches SET date = ?, product_id = ?, planned = ?, made = ?, uses = ?, incomplete = ?, note = ? WHERE id = ?', b.date, r.product_id, b.planned, b.made, JSON.stringify(uses), incomplete, b.note, id);
+    if (b.date !== old.date) this.place('batches', id, true);
     return { kept };
   }
   batch(id: number) {
@@ -386,6 +418,7 @@ export class Service {
     this.openYear(s.date); this.fromStart(s.date);
     const id = this.db.insert('sales', { shop_id: this.shopId, seq: this.seq(), ...this.saleRow(s), ...extra });
     s.lines.forEach((l, pos) => this.db.insert('sale_lines', { shop_id: this.shopId, sale_id: id, item_id: l.itemId, label: l.label, qty: l.qty, price: l.price, ...this.lineMode(l.itemId, materials), pos }));
+    this.place('sales', id, false, extra.import_id !== undefined);
     return id;
   }
   editSale(id: number, edit: z.infer<typeof saleEdit>) {
@@ -413,6 +446,7 @@ export class Service {
       } else this.db.insert('sale_lines', { shop_id: this.shopId, sale_id: id, item_id: l.itemId, label: l.label, qty: l.qty, price: l.price, ...mode, pos });
     });
     for (const gone of before.keys()) this.db.run('DELETE FROM sale_lines WHERE id = ?', gone);
+    if (s.date !== old.date) this.place('sales', id, true);
     return { kept };
   }
   matchListing(label: string, itemId: number): number {
@@ -514,16 +548,19 @@ export class Service {
 
   addCounts(c: z.infer<typeof countIn>): number[] {
     this.openYear(c.date); this.fromStart(c.date);
+    const place = this.countPlace(c.date);
     return c.lines.map((l) => {
       this.item(l.itemId);
       if (l.rate) this.addPrice(l.itemId, c.date, l.rate.cost, l.rate.qty);
-      return this.db.insert('moves', { shop_id: this.shopId, date: c.date, seq: this.seq(), type: 'count', item_id: l.itemId, qty: l.qty });
+      return this.db.insert('moves', { shop_id: this.shopId, date: c.date, seq: this.seq(), place, type: 'count', item_id: l.itemId, qty: l.qty });
     });
   }
   addMove(m: z.infer<typeof moveIn>): number {
     this.openYear(m.date); this.fromStart(m.date);
     this.item(m.itemId);
-    return this.db.insert('moves', { shop_id: this.shopId, date: m.date, seq: this.seq(), type: m.type, item_id: m.itemId, qty: m.qty, note: m.note });
+    const id = this.db.insert('moves', { shop_id: this.shopId, date: m.date, seq: this.seq(), type: m.type, item_id: m.itemId, qty: m.qty, note: m.note });
+    this.place('moves', id);
+    return id;
   }
   move(id: number) {
     const m = this.one('moves', id, 'entry', true);
@@ -535,6 +572,8 @@ export class Service {
     this.openYear(old.date, e.date); if (old.type !== 'opening') this.fromStart(e.date, old.date);
     if (old.type !== 'count' && e.qty === 0) throw new Oops(400, 'amount', 'The amount needs to be more than 0.', 'qty');
     this.db.run('UPDATE moves SET date = ?, qty = ?, note = ?, value = ? WHERE id = ?', e.date, e.qty, e.note, e.value, id);
+    if (e.date !== old.date && old.type === 'count') this.db.run('UPDATE moves SET place = ? WHERE id = ?', this.countPlace(e.date, id), id);
+    else if (e.date !== old.date && old.type !== 'opening') this.place('moves', id, true);
     return { kept };
   }
 
@@ -557,10 +596,22 @@ export class Service {
     if (l.value === null) this.db.run('DELETE FROM lumps WHERE shop_id = ? AND year = ? AND kind = ?', this.shopId, year, l.kind);
     else this.db.run('INSERT INTO lumps (shop_id, year, kind, value, extra_ok) VALUES (?, ?, ?, ?, ?) ON CONFLICT (shop_id, year, kind) DO UPDATE SET value = excluded.value, extra_ok = excluded.extra_ok', this.shopId, year, l.kind, l.value, l.extraOk ? 1 : 0);
   }
+  editLumps(year: number, edit: z.infer<typeof lumpsEdit>) {
+    this.openYear(`${year}-12-31`);
+    const now: Lumps = { opening: null, purchases: null, personal: null, closing: null, extraOk: false };
+    for (const l of lumpsOf(this.db, this.shopId)) if (l.year === year) { now[l.kind] = l.value; if (l.kind === 'purchases') now.extraOk = !!l.extraOk; }
+    const { entry, kept } = this.settle<Lumps>(now, edit as Partial<Lumps> & { was: Partial<Lumps> }, 'set of totals');
+    for (const kind of LUMP_KINDS) {
+      const extraOk = kind === 'purchases' && entry.extraOk;
+      if (entry[kind] !== now[kind] || (kind === 'purchases' && entry[kind] !== null && extraOk !== now.extraOk)) this.setLump(year, { kind, value: entry[kind], extraOk });
+    }
+    return { kept };
+  }
   lock(year: number, today: string): void {
     const r = recordsOut(this.db, this.shopId, year, today);
     if (r.status === 'empty') throw new Oops(409, 'empty', `There is nothing recorded for ${year} yet.`);
-    this.db.run('INSERT OR REPLACE INTO year_locks (shop_id, year, locked, snapshot) VALUES (?, ?, ?, ?)', this.shopId, year, today, JSON.stringify(r));
+    const { entries, result } = load(this.db, this.shopId);
+    this.db.run('INSERT OR REPLACE INTO year_locks (shop_id, year, locked, snapshot, held) VALUES (?, ?, ?, ?, ?)', this.shopId, year, today, JSON.stringify(r), JSON.stringify(heldThrough(year, entries, result)));
   }
   /**
    * Gives a lock from a file the figures it was locked with. Older files do not carry those, so they are worked out again and marked as such.
@@ -578,8 +629,8 @@ export class Service {
     const locks = this.db.all('SELECT year, locked FROM year_locks WHERE shop_id = ? AND year >= ? ORDER BY year', this.shopId, year)
       .map(l => ({ year: l.year, was: recordsOut(this.db, this.shopId, l.year, l.locked).sum.cost }));
     this.unlock(year);
-    const { years } = load(this.db, this.shopId, true).result; const lumps = lumpsOf(this.db, this.shopId);
-    return { costs: locks.map(l => ({ ...l, now: yearSum(l.year, years, lumps).cost })) };
+    const { result: { years }, declared } = load(this.db, this.shopId, true); const lumps = lumpsOf(this.db, this.shopId);
+    return { costs: locks.map(l => ({ ...l, now: yearSum(l.year, years, lumps, declared).cost })) };
   }
   confirmUnlock(year: number, shown: unknown) {
     // This is the write transaction itself. A changed amount or set of years rolls back the entire unlock.

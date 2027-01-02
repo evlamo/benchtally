@@ -64,7 +64,7 @@ Sale unit prices keep their millionths. Order fees round to cents. Pay uses the 
 
 `replay` in `shared/engine.ts` works out every balance, cost and year from the list of entries alone. Nothing is stored that could drift away from it. The same entries always give the same answer, so a late entry or an edit needs no special case.
 
-There is one exception. Locking a year stores its figures, and those are what the page shows until it is unlocked. They travel in both kinds of backup. A JSON file made before version 1.1.0 does not hold them, so its locked years are worked out again and can differ. Broken sums are recalculated and marked. Unlock compares every year and both costs in the write transaction.
+There is one exception. Locking a year stores its figures, and those are what the page shows until it is unlocked. It also stores the starting stock that first counts had worked out for that year or earlier, so the replay keeps it in place. They travel in both kinds of backup. A JSON file made before version 1.1.0 does not hold them, so its locked years are worked out again and can differ. Broken sums are recalculated and marked. Unlock compares every year and both costs in the write transaction.
 
 Stock is valued at the moving average. When an item reaches zero, its whole value leaves with it, so no stray millionths stay behind.
 

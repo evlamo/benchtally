@@ -1,6 +1,6 @@
 import { M, mulDiv } from '../money.ts';
 import { findUnit, toBase } from '../units.ts';
-import { counted, inDigits, isName, isNumeric, piecesIn, type Cell, type Grid } from './grid.ts';
+import { batchKind, counted, inDigits, isName, isNumeric, piecesIn, weightIn, type Cell, type Grid } from './grid.ts';
 import { AMOUNT_WORD, BUY_WORD, CODE, COST_OF, COST_PER, COSTS, FIGURES, headAndUnit, headingRole, isFinishedList, isPerOne, isUnusedOnPurpose, MADE, MATERIAL_WORD, MONEY_WORD, nameAndUnit, NOT_SHARE, PAID_FOR_ALL, PER_BATCH, PERCENT, PERCENT_HEADING, PRODUCT_NOUN, tidy, USED_WORD, WASTE, type Role } from './headings.ts';
 import { cleanName } from './names.ts';
 import { BOUGHT, labelOf, SOLD } from './sums.ts';
@@ -54,7 +54,7 @@ const ENDS_IN_TIME = /(?<!\b(burn|cur(e|ing)|dry(ing)?|set(ting)?|melt(ing)?|coo
 const HOUR_PRICE = /\d\s*(\/|per|an)\s*h(ou)?r\.?$/i;
 /** A row about somebody's time. No material is priced by the hour, and one that is weighed or measured is a material whatever its name. */
 export const isTimeRow = (item: string, row: string[], cells: Cell[]): boolean =>
-  TIME_ROW.test(item) || row.some((t) => t !== item && HOUR_PRICE.test(t)) || (ENDS_IN_TIME.test(item) && !cells.some((c) => c.kind === 'amount' || c.kind === 'unit'));
+  TIME_ROW.test(item) || (MAKES_ROW.test(item) && batchKind(item).kind === 'time') || row.some((t) => t !== item && HOUR_PRICE.test(t)) || (ENDS_IN_TIME.test(item) && !cells.some((c) => c.kind === 'amount' || c.kind === 'unit'));
 /** "Hourly rate, $18" is what an hour is worth, not money spent on this batch. */
 export const HOURLY = /\b(hourly|rate|(per|an) hour)\b|\/ ?h(ou)?r\b/i;
 /** Rows about selling, which people keep under their materials. The whole cell has to say so: a shipping box is a material. */
@@ -66,7 +66,9 @@ export const isAboutRow = (row: string[], cells: Cell[]): boolean => {
   const [name, at, more] = row.flatMap((t, c) => (t ? [c] : []));
   if (name === undefined || at === undefined || more !== undefined || cells[name]!.kind !== 'text' || isTimeRow(row[name]!, row, cells)) return false;
   const { kind } = cells[at]!;
-  return kind !== 'money' && kind !== 'rate' && (ABOUT.test(row[name]!) || (kind === 'text' && MEASURED.test(row[at]!)));
+  // "Yield, 90%" or "Batch weight, 1000" with no unit: a fact about the batch that is no number of products.
+  const fact = MAKES_ROW.test(row[name]!) && (kind === 'percent' || (kind === 'number' && batchKind(row[name]!).kind !== 'count'));
+  return kind !== 'money' && kind !== 'rate' && (fact || ABOUT.test(row[name]!) || (kind === 'text' && MEASURED.test(row[at]!)));
 };
 /** Words that head a group of materials inside a recipe. A product is never called only "Oils" or "Packaging". */
 const GROUP_WORD = String.raw`(?:(?:raw|dry|wet|liquid|main|other|hard|soft|melted|base|essential|carrier|fragrance|finishing|shipping|packing) )?(?:oils?|butters?|fats?|wax(?:es)?|wicks?|additives?|add-?ins?|extras?|colou?rs?|colou?rants?|micas?|clays?|dyes?|pigments?|fragrances?|scents?|eos?|fos?|packaging|packing|containers?|vessels?|jars?|lids?|materials?|ingredients?|supplies|components?|parts?|findings?|hardware|metals?|beads?|stones?|gemstones?|embellishments?|toppings?|decorations?|botanicals?|herbs?|preservatives?|liquids?|base|other|misc(?:ellaneous)?|finishing|labels?|labels and packaging|exfoliants?|surfactants?|emulsifiers?|actives?|contents|inside|outside|fabrics?|notions|trims?)|\p{L}+(?:[ -]down)? (?:phase|solution)|(?:phase|part|step|stage|layer) (?:\d{1,2}|[a-z]|one|two|three|four)`;
@@ -96,8 +98,9 @@ export function labeledName(row: string[], cells: Cell[]): number | null {
 
 /** A whole number after a label, as in "Batch size: 15" or "Makes 15 bars". */
 export function countAfter(row: string[], cells: Cell[]): { col: number; n: number } | null {
+  const lead = row.find(Boolean) ?? '';
   for (const [c, t] of row.entries()) {
-    const n = piecesIn(t, cells[c]!); if (n && n > 0) return { col: c, n };
+    const n = piecesIn(t, cells[c]!, t === lead ? '' : lead); if (n && n > 0) return { col: c, n };
   }
   return null;
 }
@@ -110,7 +113,13 @@ export const isTotalRow = (row: string[], cells: Cell[]): boolean => {
 };
 
 /** What a whole batch weighs, or all the oils that percentages are taken from. */
-export const WEIGHT_ROW = /^(total (oils?|fats?|batch|weight)( weight)?|(oils?|fats?|batch|recipe) weight|weight of (the |all )?(oils?|batch))\s*:?$/i;
+const WEIGHT_ROW = /^(total (oils?|fats?|batch|weight)( weight)?|(oils?|fats?|batch|recipe) weight|weight of (the |all )?(oils?|batch))\s*(?:[(,]\s*(?:in )?\p{L}+\.?\)?|in \p{L}+\.?)?\s*:?$/iu;
+/** "Total oils, 500 g", "Batch size, 500 g" and "Yield (g), 500" are what the batch weighs. */
+export function weightAfter(row: string[], cells: Cell[]): { col: number; n: number; unit: string } | null {
+  const lead = row.find(Boolean) ?? ''; if (!(WEIGHT_ROW.test(lead) || MAKES_ROW.test(lead))) return null;
+  const used = cells.flatMap((x, c) => (x.kind === 'empty' ? [] : [c])); if (used.length !== 2) return null;
+  const w = weightIn(lead, row[used[1]!]!, cells[used[1]!]!); return w && { col: used[1]!, ...w };
+}
 
 /** A row that says something about a product rather than listing a material. */
 const isDetailRow = (row: string[], cells: Cell[]): boolean => {
@@ -118,6 +127,7 @@ const isDetailRow = (row: string[], cells: Cell[]): boolean => {
   if (filled(row) > 0 && cells.every((c) => c.kind === 'empty' || isAside(c))) return true;
   if (isAboutRow(row, cells) || (filled(row) === 2 && isTotalRow(row, cells))) return true;
   if (filled(row) === 2 && (MAKES_ROW.test(lead) || PIECES_ROW.test(lead) || WEIGHT_ROW.test(lead)) && cells.some((c) => c.kind === 'amount' || (c.kind === 'number' && PIECES_ROW.test(lead)))) return true;
+  if (weightAfter(row, cells)) return true;
   return labeledName(row, cells) !== null || (filled(row) <= 3 && ((MAKES_ROW.test(lead) && countAfter(row, cells) !== null) || ((SELLS_ROW.test(lead) || isTimeRow(lead, row, cells)) && filled(row) > 1)));
 };
 
@@ -169,8 +179,8 @@ export const withWaste = (n: number, waste: Cell | undefined): number => (waste?
 
 /** The batch size inside the heading of an amount column, as in "Batch of 12" or "For 12 jars". */
 export function batchIn(heading: string): number | null {
-  const m = /\b(?:batch of|makes|for) (\d{1,4})(?: (\p{L}+))?/iu.exec(inDigits(heading)); const u = m?.[2] ? findUnit(m[2]) : null;
-  return m && Number(m[1]) > 1 && (!u || u.dim === 'count') ? Number(m[1]) : null;
+  const text = inDigits(heading); const m = /\b(?:batch of|makes|for) (\d{1,4})(?: (\p{L}+))?/iu.exec(text); const u = m?.[2] ? findUnit(m[2]) : null;
+  return m && Number(m[1]) > 1 && (!u || u.dim === 'count') && piecesIn(text.slice(m.index + m[0].indexOf(m[1]!)), { kind: 'text' }) ? Number(m[1]) : null;
 }
 
 const TIMES: [RegExp, number][] = [[/^(single|one|full|whole|regular|normal|standard|base|original)$/, 1], [/^(double|two|twice)$/, 2], [/^(triple|three)$/, 3], [/^(quadruple|four)$/, 4], [/^(half|½|1\/2)$/, 0.5], [/^(quarter|¼|1\/4)$/, 0.25]];
@@ -183,6 +193,7 @@ export function scaleOf(heading: string): { times: number } | { count: number } 
   const size = /\b(batch|recipe|pour)$/.test(text) ? SIZED_BATCH[h] : undefined;
   if (word || n > 0 || size) return { times: word?.[1] ?? size ?? n };
   const many = /^(?:makes |batch of |for )?(\d{1,4})(?: (\p{L}+))?$/u.exec(tidy(heading)); const u = many?.[2] ? findUnit(many[2]) : null;
+  if (many && !many[2] && batchKind(heading).kind !== 'count') return null;
   return many && Number(many[1]) > 0 && (!u || u.dim === 'count') && !/^(packs?|pk|count|ct|days?|weeks?|months?|years?|hours?|min|minutes?)$/.test(many[2] ?? '') ? { count: Number(many[1]) } : null;
 }
 

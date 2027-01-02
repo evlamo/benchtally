@@ -6,7 +6,8 @@ export interface Use { item: number; qty: number }
 
 export interface ItemInfo { id: number; kind: 'material' | 'product' }
 
-interface Base { key: string; date: string; seq: number }
+/** `place` says where in its day an entry stands against that day's counts. A count without one comes last in its day. */
+interface Base { key: string; date: string; seq: number; place?: number }
 export type Entry = Base & (
   | { type: 'opening' | 'purchase'; item: number; qty: number; value: number }
   | { type: 'price'; item: number; rate: Rate }
@@ -28,11 +29,15 @@ export type EntryType = Entry['type'];
 export interface Settings {
   /** First day of the shop's records. A starting stock worked out from a count is dated here. */
   recordsStart: string;
-  /** Years where the user typed a starting value, so counts there are differences, not starting stock. */
+  /** Years that start with a typed total, their own or carried over, so counts there are differences, not starting stock. */
   declaredYears: ReadonlySet<number>;
-  /** Starting stock is never placed before this day, so a locked year cannot move. */
+  /** Starting stock found by a count on or after this day is never placed before it, so a locked year cannot move. */
   openingFloor?: string;
+  /** Starting stock that was worked out before a year was locked, and stays as it was then. A null value had no price yet. */
+  held?: readonly Held[];
 }
+
+export interface Held { item: number; date: string; qty: number; value: number | null }
 
 export interface ItemState {
   q: number;
@@ -45,6 +50,8 @@ export interface ItemState {
   lastCount: string | null;
   /** Whether the maker ever said how much there is, by a count or as starting stock. A purchase alone does not say that. */
   known: boolean;
+  /** What is on the shelf has no known value, or only part of it. */
+  unpriced?: true;
 }
 
 /** More left the shelf than ever arrived. A product counts even if none was ever made. A material nobody has counted or bought is only "not counted yet". */
@@ -90,15 +97,50 @@ export interface Result {
   years: Map<number, YearFlow>;
   /** Starting stock worked out backward from first counts. */
   inferred: Map<number, { date: string; qty: number; value: number }>;
+  /** Every item as it stood on the last day of each year in `years` that a later one follows. */
+  ends: Map<number, Map<number, ItemState>>;
   trace: TraceRow[];
+}
+
+/** Every item as it stood on the last day of `year`. */
+export function itemsAtEnd(result: Result, year: number): Map<number, ItemState> {
+  let last: number | null = null;
+  for (const y of result.years.keys()) { if (y > year) return last === null ? new Map() : result.ends.get(last)!; last = y; }
+  return result.items;
 }
 
 const RANK: Record<EntryType, number> = {
   opening: 0, purchase: 1, price: 1, batch: 2, sale: 3, waste: 4, gift: 4, personal: 4, count: 5,
 };
 
-export const sortEntries = (entries: Entry[]): Entry[] =>
-  [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : RANK[a.type] - RANK[b.type] || a.seq - b.seq));
+export function sortEntries(entries: Entry[]): Entry[] {
+  // Each count with a place cuts its day in two. On either side the usual order holds.
+  const cuts = new Map<string, number[]>();
+  for (const e of entries) {
+    if (e.type !== 'count' || e.place === undefined) continue;
+    const list = cuts.get(e.date); if (list) list.push(e.place); else cuts.set(e.date, [e.place]);
+  }
+  for (const [date, list] of cuts) cuts.set(date, [...new Set(list)].sort((a, b) => a - b));
+  const part = new Map<Entry, number>();
+  if (cuts.size) for (const e of entries) {
+    const list = cuts.get(e.date);
+    // A price holds for its whole day, so a count taken early in the day knows it too.
+    if (!list || e.type === 'opening' || e.type === 'price') continue;
+    if (e.type === 'count') { part.set(e, e.place === undefined ? list.length * 2 + 1 : list.indexOf(e.place) * 2 + 1); continue; }
+    const at = e.place ?? e.seq; let n = 0;
+    while (n < list.length && list[n]! < at) n++;
+    part.set(e, n * 2);
+  }
+  return [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (part.size ? (part.get(a) ?? 0) - (part.get(b) ?? 0) : 0) || RANK[a.type] - RANK[b.type] || a.seq - b.seq));
+}
+
+/** The items an entry can move on the shelf. */
+export function touches(e: Entry): number[] {
+  if (e.type === 'price' || e.type === 'opening' || e.item === null) return [];
+  if (e.type === 'batch') return [e.item, ...e.uses.map((u) => u.item)];
+  if (e.type === 'sale') return e.mode === 'none' ? [] : [e.item, ...(e.mode === 'auto' ? e.recipe?.uses.map((u) => u.item) ?? [] : [])];
+  return [e.item];
+}
 
 export const yearOf = (date: string): number => Number(date.slice(0, 4));
 
@@ -117,21 +159,30 @@ export function replay(items: ItemInfo[], entries: Entry[], settings: Settings, 
   const kinds = new Map(items.map((i) => [i.id, i.kind]));
   const earliest = earliestRates(sorted);
   const wanted = firstCounts(sorted, kinds, settings);
-  let openings: Opening[] = [];
+  const held = (settings.held ?? []).filter((h) => kinds.has(h.item));
+  let openings: Opening[] = held.map((h) => ({ item: h.item, date: h.date, qty: h.qty, value: h.value ?? atRate(h.qty, earliest.get(h.item) ?? null) }));
   if (wanted.size > 0) {
+    // Without any starting stock, as before the lock, so that holding some of it moves nothing else.
     const first = run(items, sorted, earliest, [], wanted);
-    openings = [...wanted.entries()].flatMap(([item, w]) => {
+    openings = [...openings, ...[...wanted.entries()].flatMap(([item, w]) => {
       const before = first.before.get(w.key);
       if (before === undefined) return [];
       const qty = Math.max(0, w.counted - before);
       return qty === 0 ? [] : [{ item, date: w.date, qty, value: atRate(qty, earliest.get(item) ?? null) }];
-    });
+    })];
   }
-  const out = run(items, sorted, earliest, openings, new Map(), traceItem);
+  const out = run(items, sorted, earliest, openings, new Map(), traceItem, true);
   return {
-    items: out.items, costs: out.costs, years: out.years, trace: out.trace,
+    items: out.items, costs: out.costs, years: out.years, ends: out.ends, trace: out.trace,
     inferred: new Map(openings.map((o) => [o.item, { date: o.date, qty: o.qty, value: o.value }])),
   };
+}
+
+/** The starting stock worked out up to the end of `year`, to hold from the moment that year is locked. */
+export function heldThrough(year: number, entries: Entry[], result: Result): Held[] {
+  const priced = earliestRates(sortEntries(entries));
+  return [...result.inferred].filter(([, o]) => yearOf(o.date) <= year)
+    .map(([item, o]) => ({ item, date: o.date, qty: o.qty, value: priced.has(item) ? o.value : null })).sort((a, b) => a.item - b.item);
 }
 
 function earliestRates(sorted: Entry[]): Map<number, Rate> {
@@ -148,18 +199,21 @@ function firstCounts(sorted: Entry[], kinds: Map<number, string>, settings: Sett
   const touched = new Map<number, string>();
   const wanted = new Map<number, { key: string; date: string; counted: number }>();
   for (const e of sorted) if (e.type === 'opening') opened.add(e.item);
+  for (const h of settings.held ?? []) opened.add(h.item);
   const touch = (item: number, date: string) => { if (!touched.has(item)) touched.set(item, date); };
   for (const e of sorted) {
     if (e.type === 'count') {
       const isFirst = !wanted.has(e.item) && !opened.has(e.item);
       // Finished goods the app has already been tracking are a difference, not starting stock.
       const eligible = kinds.get(e.item) === 'material' || !touched.has(e.item);
-      if (isFirst && eligible && !settings.declaredYears.has(yearOf(e.date))) {
+      if (isFirst && eligible) {
         let date = touched.get(e.item) ?? e.date;
         if (settings.recordsStart < date) date = settings.recordsStart;
-        if (settings.openingFloor && date < settings.openingFloor) date = settings.openingFloor;
+        // A count inside the locked years was there when they were locked, so its stock stays where it was.
+        if (settings.openingFloor && date < settings.openingFloor && e.date >= settings.openingFloor) date = settings.openingFloor;
         if (date > e.date) date = e.date;
-        wanted.set(e.item, { key: e.key, date, counted: e.qty });
+        // Stock worked out here would sit in every year from where it lands to the count. A total declared for any of them already holds it.
+        if (!declaredBetween(settings.declaredYears, yearOf(date), yearOf(e.date))) wanted.set(e.item, { key: e.key, date, counted: e.qty });
       }
       opened.add(e.item);
       touch(e.item, e.date);
@@ -172,10 +226,16 @@ function firstCounts(sorted: Entry[], kinds: Map<number, string>, settings: Sett
   return wanted;
 }
 
+const declaredBetween = (years: ReadonlySet<number>, from: number, to: number): boolean => {
+  for (const y of years) if (y >= from && y <= to) return true;
+  return false;
+};
+
 function run(
   items: ItemInfo[], sorted: Entry[], earliest: Map<number, Rate>, openings: Opening[],
-  watch: Map<number, { key: string }>, traceItem?: number,
+  watch: Map<number, { key: string }>, traceItem?: number, keepEnds = false,
 ) {
+  const ends = new Map<number, Map<number, ItemState>>();
   const states = new Map<number, ItemState>();
   // What on the shelf, and which latest price, holds only part of its cost. It stays that way until the stock is used up.
   const partStock = new Set<number>(); const partRate = new Set<number>();
@@ -199,12 +259,15 @@ function run(
     for (const s of states.values()) if (s.v >= 0) above += s.v; else below += s.v;
     return [above, below];
   };
+  const mark = () => { if (keepEnds) for (const [id, s] of states) { if (s.q > 0 && partStock.has(id)) s.unpriced = true; else delete s.unpriced; } };
   const close = () => { if (flow) [flow.endValue, flow.endBelow] = totals(); };
   const open = (year: number): YearFlow => {
     if (flow && flow.year === year) return flow;
     if (flow) {
-      close();
-      for (let y = flow.year + 1; y < year; y++) years.set(y, blank(y, flow.endValue, flow.endBelow));
+      close(); mark();
+      const shelf = keepEnds ? new Map([...states].map(([id, s]) => [id, { ...s }])) : null;
+      if (shelf) ends.set(flow.year, shelf);
+      for (let y = flow.year + 1; y < year; y++) { years.set(y, blank(y, flow.endValue, flow.endBelow)); if (shelf) ends.set(y, shelf); }
     }
     const [above, below] = totals();
     flow = blank(year, above, below);
@@ -368,8 +431,8 @@ function run(
     }
   }
   placeStarts('9999');
-  close();
-  return { items: states, costs, years, before, trace };
+  close(); mark();
+  return { items: states, costs, years, ends, before, trace };
 }
 
 const blank = (year: number, startValue: number, startBelow: number): YearFlow => ({

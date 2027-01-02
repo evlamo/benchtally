@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { CURRENCIES, M, mulDiv, plain } from '../../shared/money.ts';
 import { atRate, type Rate } from '../../shared/engine.ts';
-import { splitText, type Grid } from '../../shared/import/grid.ts';
+import { splitText, type Grid, type Numeric } from '../../shared/import/grid.ts';
 import { layoutsOf } from '../../shared/import/confirm.ts';
 import { KIND_NAMES, ROLE_NAMES, type Kind, type Role } from '../../shared/import/layout.ts';
 import { ABOUT_RECIPE, answerCost, answerReading, answerUnused, applyEdits, cellId, layoutKey, NO_FIXES, remember, resection, setAmountUnit, splitSection, type Draft, type DraftMaterial, type DraftRecipe, type Fixes, type Known, type Priced, type Question, type Unread } from '../../shared/import/read.ts';
@@ -10,7 +10,7 @@ import { readForShop, type PriceClash } from '../../shared/import/shop.ts';
 import { recipeMark } from '../../shared/recipe.ts';
 import { fromBase, perOne, toBase, unit, unitName } from '../../shared/units.ts';
 import { api, today } from '../api.ts';
-import { PASTE_KEY, PasteBox } from '../parts/paste.tsx';
+import { PASTE_KEY, PASTE_NUMERIC, PasteBox } from '../parts/paste.tsx';
 import { Columns, placeName, TemplateLink } from '../parts/columns.tsx';
 import { useRemembered } from '../parts/remembered.tsx';
 import { Page } from '../parts/shell.tsx';
@@ -18,13 +18,14 @@ import { LastRecipes, RecipesGo, UndoImport } from '../parts/undo.tsx';
 import { count, dayText, Cancel, Dialog, MoneyField, NumField, readNumber, SaveError, SelectField, TextField, UnitSelect, useErrors, useSave, useToast } from '../parts/ui.tsx';
 import { useShop, useStore, viewRecipe } from '../store.tsx';
 
-interface Saved { text: string; fixes: Fixes; later: string[]; /** Take the stock in the sheet as today's count. */ stock?: boolean; /** Materials the shop already has that should take the sheet's price. */ prices?: Record<string, boolean> }
+interface Saved { text: string; /** Cells a workbook stored as numbers. */ numeric?: Numeric | undefined; fixes: Fixes; later: string[]; /** Take the stock in the sheet as today's count. */ stock?: boolean; /** Materials the shop already has that should take the sheet's price. */ prices?: Record<string, boolean> }
+const numbers = (x: unknown): Numeric | undefined => (Array.isArray(x) && x.every((id) => typeof id === 'string') ? x : undefined);
 const load = (key: string): Saved | null => {
   try {
     const paste = sessionStorage.getItem(PASTE_KEY);
-    if (paste) { sessionStorage.removeItem(PASTE_KEY); const s = { text: paste, fixes: NO_FIXES, later: [] }; localStorage.setItem(key, JSON.stringify(s)); return s; }
+    if (paste) { const numeric = numbers(JSON.parse(sessionStorage.getItem(PASTE_NUMERIC) ?? 'null')); sessionStorage.removeItem(PASTE_KEY); sessionStorage.removeItem(PASTE_NUMERIC); const s = { text: paste, numeric, fixes: NO_FIXES, later: [] }; localStorage.setItem(key, JSON.stringify(s)); return s; }
     const s = JSON.parse(localStorage.getItem(key) ?? 'null') as Saved | null;
-    return s && typeof s.text === 'string' ? { text: s.text, fixes: { ...NO_FIXES, ...s.fixes }, later: s.later ?? [], stock: s.stock === true, prices: s.prices ?? {} } : null;
+    return s && typeof s.text === 'string' ? { text: s.text, numeric: numbers(s.numeric), fixes: { ...NO_FIXES, ...s.fixes }, later: s.later ?? [], stock: s.stock === true, prices: s.prices ?? {} } : null;
   } catch { return null; }
 };
 const store = (key: string, s: Saved | null) => { try { if (s) localStorage.setItem(key, JSON.stringify(s)); else localStorage.removeItem(key); } catch { /* storage is full or off */ } };
@@ -50,16 +51,16 @@ function Importer() {
   const [saved, setSaved] = useState<Saved | null>(() => load(key));
   const [done, setDone] = useState<DoneInfo | null>(null);
   const change = (next: Saved | null) => { setSaved(next); store(key, next); };
-  const split = useMemo(() => (saved ? splitText(saved.text) : null), [saved?.text]); // eslint-disable-line
+  const split = useMemo(() => (saved ? splitText(saved.text, saved.numeric) : null), [saved?.text, saved?.numeric]); // eslint-disable-line
   if (done) return <Done info={done} onUndo={() => { setDone(null); if (saved) store(key, saved); }} onAnother={() => { change(null); setDone(null); }} />;
-  if (!saved || !split) return <Paste onText={(text) => change({ text, fixes: NO_FIXES, later: [] })} />;
-  if (!split.ok) return <Paste start={saved.text.startsWith('PK') ? '' : saved.text} error={split.reason} onText={(text) => change({ text, fixes: NO_FIXES, later: [] })} />;
+  if (!saved || !split) return <Paste onText={(text, numeric) => change({ text, numeric, fixes: NO_FIXES, later: [] })} />;
+  if (!split.ok) return <Paste start={saved.text.startsWith('PK') ? '' : saved.text} error={split.reason} onText={(text, numeric) => change({ text, numeric, fixes: NO_FIXES, later: [] })} />;
   return <Check grid={split.grid} unpacked={split.unpacked} saved={saved} change={change} onDone={(d) => { store(key, null); setDone(d); }} />;
 }
 
 // Step 1
 
-function Paste({ start, error, onText }: { start?: string; error?: string; onText: (t: string) => void }) {
+function Paste({ start, error, onText }: { start?: string; error?: string; onText: (t: string, numeric?: Numeric) => void }) {
   return (
     <Page title="Import a spreadsheet" record={false}>
       <div className="split">
@@ -228,7 +229,7 @@ function Prices({ clashes, pick }: { clashes: PriceClash[]; pick: (keys: string[
 
 function Ask({ q, draft, fixes, fix, openPart, later }: { q: Question; draft: Draft; fixes: Fixes; fix: (f: Partial<Fixes>) => void; openPart: (section: number) => void; later: () => void }) {
   const s = useShop();
-  const [n, setN] = useState(q.kind === 'makes' && q.suggest ? String(q.suggest) : ''); const [u, setU] = useState(q.kind === 'unit' ? q.suggest ?? '' : q.kind === 'weight' && s.shop.units === 'us' ? 'oz' : 'g'); const { errors, refuse } = useErrors();
+  const [n, setN] = useState(q.kind === 'makes' && q.suggest ? String(q.suggest) : ''); const [u, setU] = useState(q.kind === 'unit' ? q.suggest ?? '' : q.kind === 'priceFor' ? q.unit ?? '' : q.kind === 'weight' && s.shop.units === 'us' ? 'oz' : 'g'); const { errors, refuse } = useErrors();
   const number = (e: React.FormEvent, what: string, opts: Parameters<typeof readNumber>[2]) => { e.preventDefault(); const r = readNumber(n, what, opts); return refuse(r.error ? { it: r.error } : {}, e.currentTarget) ? null : r.value; };
   const perUnit = (p: Priced) => `${s.$(atRate(toBase(M, p.unit), p.rate), true)} ${perOne(p.unit)}`;
   const layout = (section: number, kind: Kind) => fix({ sections: draft.sections.map((x, i) => (i === section ? resection(draft.grid, x, kind, draft.mark) : x)) });
@@ -284,6 +285,10 @@ function Ask({ q, draft, fixes, fix, openPart, later }: { q: Question; draft: Dr
         return <div className="stack-s">{q.example && <p className="small quiet wrap-any">Your sheet says {q.example}. Is that:</p>}<div className="row">{ways.map(([role, name]) => <button type="button" className="btn plain" key={role} onClick={() => set(role)}>{name}</button>)}<button type="button" className="btn plain" onClick={() => fix({ agreed: [...fixes.agreed, ...all.map((x) => `unused:${x.section}:${x.col}`)] })}>Something else, leave it out</button></div></div>;
       }
       case 'amountUnit': return <div className="row">{SMALLER[unit(q.unit).dim]!.map((x) => <button type="button" className="btn plain" key={x} onClick={() => fix({ sections: setAmountUnit(draft.sections, q.section, x) })}>{unit(x).many}</button>)}<span className="small quiet">For anything else, set the column's unit just below.</span></div>;
+      case 'priceFor': return (
+        <form className="row" style={{ alignItems: 'end' }} noValidate onSubmit={(e) => { e.preventDefault(); const r = readNumber(n, 'how much that buys', { min: 1 }); if (!refuse({ ...(r.error ? { it: r.error } : {}), ...(u ? {} : { unit: 'Pick a unit.' }) }, e.currentTarget) && r.value) fix({ priceFor: { ...fixes.priceFor, [q.heading]: { n: r.value, unit: u } } }); }}>
+          <div style={{ width: 160 }}><NumField label="Each price is for" value={n} onChange={setN} error={errors.it} /></div><div style={{ width: 160 }}><UnitSelect label="Unit" value={u} onChange={setU} error={errors.unit} /></div><button type="submit" className="btn">Save</button>
+          <button type="button" className="link" onClick={() => openPart(q.section)}>Check the columns</button></form>);
       case 'weight': return (
         <form className="row" style={{ alignItems: 'end' }} noValidate onSubmit={(e) => { const v = number(e, 'the weight', { min: 1 }); if (v) fix({ weight: { ...fixes.weight, [q.key]: { n: v, unit: u } } }); }}>
           <div style={{ width: 160 }}><NumField label="A batch weighs" value={n} onChange={setN} error={errors.it} /></div><div style={{ width: 120 }}><UnitSelect label="Unit" dims={['weight']} value={u} onChange={setU} /></div><button type="submit" className="btn">Save</button>

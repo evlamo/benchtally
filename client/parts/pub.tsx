@@ -2,7 +2,8 @@ import { useEffect, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { PAGES } from '../../shared/pages.ts';
 import { api } from '../api.ts';
-import { PASTE_KEY } from './paste.tsx';
+import { PASTE_KEY, PASTE_NUMERIC } from './paste.tsx';
+import type { Numeric } from '../../shared/import/grid.ts';
 import { useStore } from '../store.tsx';
 import { Mark, useSave, useTitle } from './ui.tsx';
 
@@ -40,9 +41,9 @@ export function useEnter() {
   const save = useSave();
   return {
     save,
-    paste: (text: string) => save.run(async () => {
+    paste: (text: string, numeric?: Numeric) => save.run(async () => {
       await mine();
-      try { sessionStorage.setItem(PASTE_KEY, text); } catch { /* storage is off, so the paste box opens empty */ }
+      try { sessionStorage.removeItem(PASTE_NUMERIC); sessionStorage.setItem(PASTE_KEY, text); if (numeric) sessionStorage.setItem(PASTE_NUMERIC, JSON.stringify(numeric)); } catch { /* storage is off, so the paste box opens empty */ }
       await go('/import');
     }),
     sample: () => save.run(async () => { await api.send('POST', '/sample'); await refresh(); await go('/bench'); }),

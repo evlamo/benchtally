@@ -94,6 +94,10 @@ export const saleEdit = saleIn.extend({ was: saleIn.optional().catch(undefined) 
 const moveFields = z.object({ date: day, qty: int('The amount').min(0).max(MAX), note: text(500, 'The note'), value: moneyIn('The value') }).partial();
 export const moveEdit = moveFields.extend({ was: moveFields.optional().catch(undefined) });
 
+const lumpFields = z.object({ opening: cashIn('The total').nullable(), purchases: cashIn('The total').nullable(), personal: cashIn('The total').nullable(), closing: cashIn('The total').nullable(), extraOk: z.boolean() }).partial();
+/** The four totals of a year in one go. Only what was changed needs to be sent. */
+export const lumpsEdit = lumpFields.extend({ was: lumpFields });
+
 /** Deleting a set of fees names how many recipes the maker was told use it. */
 export const feeGone = z.object({ recipes: z.number().int().min(0).optional() });
 
@@ -117,6 +121,9 @@ export const storedYear = z.object({
     && o.cost === o.sold + o.waste + o.gift + o.countDiff + o.late + o.lumps + (o.rounding ?? 0)
     && salesTotal === soldBy.reduce((total, item) => total + item.sales, 0);
 });
+
+/** Starting stock held by a locked year, as a file carries it. */
+export const heldIn = z.array(z.object({ item: id, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), qty: z.number().int().positive(), value: z.number().int().min(0).nullable() }));
 
 export const importIn = z.object({
   date: day,

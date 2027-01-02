@@ -107,7 +107,7 @@ export interface HistoryRow {
 }
 
 /** What a count will change. `start` is stock that must have been there before anything was recorded, so it is not a loss. */
-export interface CountCheck { lines: { itemId: number; expected: number; start: number; gap: number; cost: number; missing: boolean }[]; total: number }
+export interface CountCheck { lines: { itemId: number; expected: number; start: number; gap: number; cost: number; missing: boolean }[]; total: number; /** Entries already recorded on that day for the same items. */ sameDay?: number; /** The version of the records this was worked out from. */ version?: number }
 export interface TraceOut { date: string; type: string; key: string; qty: number; value: number; onHand: number; valueAfter: number; ref: { kind: string; id: number } | null; label: string }
 
 export interface RecordsOut {

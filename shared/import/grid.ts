@@ -1,7 +1,20 @@
 import { parseNumber, plainFractions, type DecimalMark } from '../money.ts';
-import { findUnit, fromBase, toBase } from '../units.ts';
+import { findUnit, fromBase, inMl, toBase, type Unit } from '../units.ts';
 
 export type Grid = string[][];
+/** Cells of a workbook that were stored as numbers, as "row,column". However the text around them is written, their point marks decimals. */
+export type Numeric = string[];
+const STORED = new WeakMap<Grid, Set<string>>();
+/** Whether this cell of the grid came from a workbook as a number. */
+export const isStored = (grid: Grid, r: number, c: number): boolean => STORED.get(grid)?.has(`${r},${c}`) ?? false;
+/** The decimal mark for one cell. */
+export const markAt = (grid: Grid, r: number, c: number | undefined, mark: DecimalMark): DecimalMark => (c !== undefined && isStored(grid, r, c) ? '.' : mark);
+/** Hands on to a copy of a grid which of its cells were stored as numbers, except those in `but`. */
+export function keepStored(from: Grid, to: Grid, but: Record<string, unknown> = {}): Grid {
+  const ids = STORED.get(from); if (ids && (from !== to || Object.keys(but).length)) STORED.set(to, new Set([...ids].filter((id) => !(id in but))));
+  return to;
+}
+export const hasStored = (grid: Grid): boolean => STORED.has(grid);
 export const MAX_ROWS = 5000;
 export const MAX_BYTES = 2_000_000;
 
@@ -38,7 +51,7 @@ function fit(grid: Grid): number {
 }
 
 /** Splits pasted cells or a CSV into rows, working out the separator from the text itself. */
-export function splitText(raw: string): SplitResult {
+export function splitText(raw: string, numeric?: Numeric): SplitResult {
   if (raw.startsWith('PK\u0003\u0004')) {
     return { ok: false, reason: 'That is an Excel file, which Benchtally cannot open directly. Open it, select the cells, copy them, and paste them here. Or use File, Save as, CSV.' };
   }
@@ -47,18 +60,19 @@ export function splitText(raw: string): SplitResult {
   if (!text.trim()) return { ok: false, reason: 'There is nothing in there yet. Copy the cells from your spreadsheet and paste them here.' };
   if (/\u0000/.test(text)) return { ok: false, reason: 'That file is not text. Save the sheet as CSV, or copy and paste the cells.' };
   let grid: Grid = [];
-  let top = -1;
+  let top = -1; let by = '';
   for (const sep of ['\t', ';', ',', '|']) {
     const g = parseWith(text, sep);
     const score = fit(g);
-    if (score > top) { top = score; grid = g; }
+    if (score > top) { top = score; grid = g; by = sep; }
   }
   while (grid.length && !grid[grid.length - 1]!.some(Boolean)) grid.pop();
   if (grid.length > MAX_ROWS) return { ok: false, reason: `That sheet has ${grid.length.toLocaleString('en-US')} rows. The limit is 5,000, so paste one part at a time.` };
   let width = 0;
   for (const r of grid) for (let c = r.length; c > width; c--) if (r[c - 1]) { width = c; break; }
   grid = grid.map((r) => Array.from({ length: width }, (_, c) => r[c] ?? ''));
-  const { rows, unpacked } = unpack(grid);
+  const { rows, unpacked, cut } = unpack(grid);
+  if (numeric?.length && by === '\t') STORED.set(rows, new Set(numeric.map((id) => { const [r, c] = id.split(',').map(Number) as [number, number]; return `${r},${cut >= 0 && c > cut ? c + 1 : c}`; })));
   return { ok: true, grid: rows, unpacked, ...decimalMark(rows) };
 }
 
@@ -79,35 +93,35 @@ function packedLine(text: string): string[] | null {
 }
 
 /** "3 lb @ $0.80" beside a name is an amount and what one pound costs. The price gets a column of its own. */
-function unpackPrices(sheet: Grid): { grid: Grid; split: number } {
+function unpackPrices(sheet: Grid): { grid: Grid; split: number; cut: number } {
   const both = (t: string) => {
     const [, amount = '', price = ''] = /^(\S.*?)\s*(?:@|\bat\b)\s*([$£€].*)$/i.exec(t) ?? []; const a = readCell(amount, '.');
     return (a.kind === 'amount' || a.kind === 'number') && ['money', 'rate'].includes(readCell(price, '.').kind) ? [amount, eachOf(price, a)] : null;
   };
   const col = sheet[0]?.findIndex((_, c) => c > 0 && sheet.some((row) => row[c - 1] && both(row[c]!))) ?? -1;
-  if (col < 0) return { grid: sheet, split: 0 };
-  return { split: sheet.filter((row) => both(row[col]!)).length, grid: sheet.map((row) => [...row.slice(0, col), ...(both(row[col]!) ?? [row[col]!, '']), ...row.slice(col + 1)]) };
+  if (col < 0) return { grid: sheet, split: 0, cut: -1 };
+  return { cut: col, split: sheet.filter((row) => both(row[col]!)).length, grid: sheet.map((row) => [...row.slice(0, col), ...(both(row[col]!) ?? [row[col]!, '']), ...row.slice(col + 1)]) };
 }
 /** After "@", a price is for one of whatever the amount is in. */
 const eachOf = (price: string, amount: Cell): string => (readCell(price, '.').kind === 'money' ? `${price} ${amount.kind === 'amount' && amount.unit !== 'each' ? `per ${findUnit(amount.unit)!.label}` : 'each'}` : price);
 
 /** Gives each part of a packed line its own cell. Without a price it takes two such rows together, one of them with a unit, since a lone "Bar - 8 oz" is a product. */
-function unpack(sheet: Grid): { rows: Grid; unpacked: number } {
-  const { grid, split } = unpackPrices(sheet);
+function unpack(sheet: Grid): { rows: Grid; unpacked: number; cut: number } {
+  const { grid, split, cut } = unpackPrices(sheet);
   const parts = grid.map((row) => { const c = row.findIndex(Boolean); const p = c >= 0 && !row.slice(c + 1).some(Boolean) ? packedLine(row[c]!) : null; return p && { c, p }; });
   const sized = parts.map((x) => !!x && (x.p[2] !== '' || readCell(x.p[1]!, '.').kind === 'amount'));
   const sure = parts.map((x, r) => x && (x.p[2] || sized[r - 1] || (sized[r + 1] && sized[r])) ? x : null);
   const unpacked = sure.filter(Boolean).length;
-  if (!unpacked) return { rows: grid, unpacked: split };
+  if (!unpacked) return { rows: grid, unpacked: split, cut };
   const width = Math.max(grid[0]?.length ?? 0, ...sure.map((x) => (x ? x.c + 3 : 0)));
-  return { unpacked: unpacked + split, rows: grid.map((row, r) => { const x = sure[r]; const out = Array.from({ length: width }, (_, c) => row[c] ?? ''); if (x) out.splice(x.c, 3, ...x.p); return out; }) };
+  return { unpacked: unpacked + split, cut, rows: grid.map((row, r) => { const x = sure[r]; const out = Array.from({ length: width }, (_, c) => row[c] ?? ''); if (x) out.splice(x.c, 3, ...x.p); return out; }) };
 }
 
 export function decimalMark(grid: Grid): { mark: DecimalMark; mixedMarks: boolean } {
   let comma = 0; let point = 0;
-  for (const row of grid) {
-    for (const cell of row) {
-      if (!/^[^\p{L}]{0,3}[\d.]/u.test(cell) || /\d[./-]\d+[./-]\d/.test(cell) && !/[.,]\d{3}[.,]/.test(cell)) continue;
+  for (const [r, row] of grid.entries()) {
+    for (const [c, cell] of row.entries()) {
+      if (!/^[^\p{L}]{0,3}[\d.]/u.test(cell) || /\d[./-]\d+[./-]\d/.test(cell) && !/[.,]\d{3}[.,]/.test(cell) || isStored(grid, r, c)) continue;
       if (/\d,\d{1,2}(?!\d)/.test(cell) || /\d\.\d{3},\d/.test(cell) || /^\D*0,\d{3,}(?![\d,.])/.test(cell)) comma++;
       if (/(^|\D)\.\d/.test(cell) || /\d\.\d{1,2}(?!\d)/.test(cell) || /\d,\d{3}\.\d/.test(cell)) point++;
     }
@@ -122,7 +136,7 @@ export type Cell =
   | { kind: 'percent'; n: number }
   | { kind: 'money'; n: number }
   /** `loose` means there were extra words after the unit, as in "8oz blue cup". `also` is the same amount in another unit, as in "1 gal (7.6 lb)". */
-  | { kind: 'amount'; n: number; unit: string; loose: boolean; also?: { n: number; unit: string } }
+  | { kind: 'amount'; n: number; unit: string; loose: boolean; also?: { n: number; unit: string }; /** Pieces only because the word after the number is unknown. */ guessed?: true }
   /** Without a unit, as in "2.50 per 10", the price is for that many of whatever the row counts in. */
   | { kind: 'rate'; n: number; per: number; unit: string | null }
   | { kind: 'unit'; unit: string }
@@ -146,7 +160,9 @@ const MAKES = /\b(?:makes|make|yields?|yielding|batch of|batch size|batch(?=\s*:
 /** "pack of 100" or "100 pack". */
 const PACK_OF = /^(?:(?:pack|pk|box|bag|set|case|roll|bundle)s? of (\d[\d,]*)|(\d[\d,]*)[ -]?(?:pack|pk|count))$/i;
 const PER_COUNT = new RegExp(`^(?:${CUR}\\s*(${NUM})|(${NUM})\\s*${CUR})\\s*(?:\\/|per\\b|for\\b)\\s*(\\d[\\d,]*)$`, 'i');
-const WEIGHS = new RegExp(`^(?:batch(?: size| weight)?|makes|yields?|total(?: batch)?(?: weight)?)\\s*[:=]?\\s*(${NUM})\\s*([\\p{L}.]+)$`, 'iu');
+const WEIGHS = new RegExp(`^(?:batch(?: size| weight| volume| yield)?|makes|yields?|total(?: batch)?(?: weight)?)\\s*[:=]?\\s*(${NUM})\\s*([\\p{L}. ]+)$`, 'iu');
+/** The same with the unit in the label, as in "Yield (g): 500". */
+const WEIGHS_BY = new RegExp(`^((?:(?:total |recipe )?(?:batch|makes?|yields?)|total weight|weight of (?:the )?batch)\\b[^\\d:=]{0,24}?)\\s*[:=]?\\s*(${NUM})$`, 'iu');
 const FACT = /^(?:(sells?(?: for)?|(?:selling|sale|retail|list) price|retail|price)|((?:labou?r )?time|labou?r|minutes))\s*[:=]\s*(\S.*)$/i;
 const M1 = 1_000_000;
 
@@ -170,25 +186,65 @@ const joined = (text: string): string => text.replace(/\b(\d{1,4})( x | ?\+ ?|(?
   (isMeasure(text.slice(at + all.length)) ? all : String(/ (?:x|of) $/i.test(link) ? Number(a) * Number(b) : link.includes('+') ? Number(a) + Number(b) : b)));
 const spelledOut = (text: string): string => joined(inDigits(text).replace(/(?<![\d,])(\d{1,3}),(\d{3})(?![\d,])/g, '$1$2').replace(WORDS, (w) => String(valueOf(w))).replace(/\ban? (?=(?:pair|set|single)\b)/i, '1 '));
 /** "8 oz" after "makes a" is the size of one, not a number of them. Cups can be counted, and so can the 12 of "12 in total". */
-function isMeasure(after: string): boolean {
-  const word = /^[ -]?(\p{L}+)/u.exec(after)?.[1] ?? ''; const u = /^([ML]|in|cups?|pints?|quarts?)$/.test(word) ? null : findUnit(word);
-  return !!u && u.dim !== 'count';
+function measureAfter(after: string): Unit | null {
+  const m = /^[ -]?(\p{L}+)\.?(?:[ -]?(\p{L}+))?/u.exec(after); const word = m?.[1] ?? '';
+  const two = m?.[2] && /^(fl|fluid)$/i.test(word) ? findUnit(word + m[2]) : null;
+  const u = two ?? (/^(M|in|cups?|pints?|quarts?)$/.test(word) ? null : findUnit(word));
+  return u && u.dim !== 'count' ? u : null;
+}
+const isMeasure = (after: string): boolean => measureAfter(after) !== null;
+const SHARE_WORD = /%|\b(percent(age)?|pct|per cent)\b/i;
+const SPAN_WORD = /\b(minutes?|mins?|hours?|hrs?|time|labou?r|duration|seconds?|secs?)\b/i;
+const SIZE_WORD = /\b(weight|wt|volume|vol|mass|length|gewicht)\b/i;
+/** What a figure about a batch stands for. Only a count says how many products are made. */
+export type BatchKind = { kind: 'count' } | { kind: 'measure'; unit: string | null } | { kind: 'time' } | { kind: 'percent' };
+const COUNT: BatchKind = { kind: 'count' };
+/** What the label of a batch size says its figure is: "Yield (g)", "Grams per batch", "Batch time" or "Yield %". */
+export function batchKind(label: string): BatchKind {
+  if (SHARE_WORD.test(label)) return { kind: 'percent' };
+  if (SPAN_WORD.test(label)) return { kind: 'time' };
+  const words = label.split(/[^\p{L}.]+/u).filter(Boolean);
+  for (const [i, w] of words.entries()) {
+    const two = words[i + 1] && /^(fl|fluid)\.?$/i.test(w) ? findUnit(w + words[i + 1]) : null;
+    // "in" is a word here, and cups can be counted.
+    const u = two ?? (/^(in|cups?|pints?|quarts?|drops?)$/i.test(w) ? null : findUnit(w));
+    if (u && u.dim !== 'count') return { kind: 'measure', unit: u.id };
+  }
+  return SIZE_WORD.test(label) ? { kind: 'measure', unit: null } : COUNT;
+}
+/** What follows a number says the same: "90%", "45 min" or "32 fl oz". */
+function kindAfter(after: string): BatchKind {
+  if (/^\s*(%|(percent|pct|per cent)\b)/i.test(after)) return { kind: 'percent' };
+  if (/^[ -]?(minutes?|mins?|hours?|hrs?|seconds?|secs?)\b/i.test(after)) return { kind: 'time' };
+  const noted = /^\s*[([]\s*([^\d)\]]+?)\s*[)\]]$/.exec(after); const u = noted ? findUnit(noted[1]!) : measureAfter(after);
+  return u && u.dim !== 'count' ? { kind: 'measure', unit: u.id } : COUNT;
 }
 function madeIn(raw: string): number | null {
   if (!/make|yield|batch|ergibt|made|produced/i.test(raw)) return null;
   const text = spelledOut(raw); const m = MAKES.exec(text); if (!m) return null;
   const after = text.slice(m.index + m[0].length); const measure = isMeasure(after);
   if (/\ban? \d+$/i.test(m[0]) && (measure || /^[ -]?in(ch)?\b/i.test(after))) return 1;
+  // "Yield (g): 500" and "Yield %: 90" say in the label what the number is.
+  if (m[1] && batchKind(m[0].slice(0, -m[1].length)).kind !== 'count') return null;
   // "4x4 coasters" could be a number of them or their size.
-  return measure || /^x\d/i.test(after) ? null : Number(m[1] ?? m[2]) || null;
+  return kindAfter(after).kind !== 'count' || /^x\d/i.test(after) ? null : Number(m[1] ?? m[2]) || null;
 }
-/** How many products a cell about a batch size stands for. Earrings and socks are sold by the pair, so a pair is one. Null for a weight, a length or no number. */
-export function piecesIn(text: string, c: Cell): number | null {
+/** What a whole batch weighs, from a figure beside or under `label`. */
+export function weightIn(label: string, text: string, c: Cell): { n: number; unit: string } | null {
+  const by = batchKind(label); if (by.kind === 'time' || by.kind === 'percent') return null;
+  if (c.kind === 'amount') return findUnit(c.unit)!.dim !== 'count' ? { n: c.n, unit: c.unit } : null;
+  if (c.kind === 'number') return by.kind === 'measure' && by.unit && c.n > 0 ? { n: c.n, unit: by.unit } : null;
+  const m = c.kind === 'text' ? /^(\d[\d.,]*)(\s*[([][^\d)\]]+[)\]])$/.exec(text) : null; const k = m && kindAfter(m[2]!); const n = m && parseNumber(m[1]!);
+  return k?.kind === 'measure' && k.unit && n ? { n, unit: k.unit } : null;
+}
+/** How many products a cell about a batch size stands for. Earrings and socks are sold by the pair, so a pair is one. Null for a weight, a length, a time, a share or no number, whether the cell or its `label` says so. */
+export function piecesIn(text: string, c: Cell, label = ''): number | null {
+  if (label && batchKind(label).kind !== 'count') return null;
   if (c.kind === 'makes') return c.n;
   if (c.kind === 'number') return Math.round(c.n / M1) || null;
   if (c.kind === 'amount' && findUnit(c.unit)!.dim !== 'count') return null;
   const m = /^(?:about |around |approx\.? |~ ?)?(\d{1,5})(?![\d.,/%]|-\d+-|x\d)(.*)$/i.exec(spelledOut(text));
-  return m && !isMeasure(m[2]!) ? Number(m[1]) || null : null;
+  return m && kindAfter(m[2]!).kind === 'count' ? Number(m[1]) || null : null;
 }
 
 /** "1 hr", "45 min", "1.5 hours", or a bare number when the label says which. */
@@ -214,7 +270,8 @@ export function readCell(raw: string, mark: DecimalMark): Cell {
   const cents = CENTS.exec(text);
   if (cents) return readCell(`$${(Number(cents[1]) / 100).toFixed(6)} ${cents[2]}`, '.');
   const times = TIMES.exec(text); const one = times && readCell(times[2]!, mark);
-  if (one?.kind === 'amount' && ['weight', 'volume'].includes(findUnit(one.unit)!.dim)) return { ...one, n: one.n * Number(times![1]) };
+  // "5 x 20 pcs" is 100 pieces. "4 x 4 in" is the size of a sheet.
+  if (one?.kind === 'amount' && (['weight', 'volume'].includes(findUnit(one.unit)!.dim) || (findUnit(one.unit)!.dim === 'count' && !one.loose && !/\s*x$/i.test(times![2]!)))) return { ...one, n: one.n * Number(times![1]) };
   const lotFirst = LOT_FIRST.exec(text); const paid = lotFirst && readCell(lotFirst[2]!, mark);
   if (paid?.kind === 'money') return { kind: 'rate', n: paid.n, per: Number(lotFirst![1]) * M1, unit: null };
   if (!text || /^[-\u2013\u2014_.]+$/.test(text) || /^(n\/?a|none|nil)$/i.test(text)) return { kind: 'empty' };
@@ -229,6 +286,7 @@ export function readCell(raw: string, mark: DecimalMark): Cell {
   if (r && (r[1] || r[3] || (r[4] && /^(\/|per)$/i.test(r[4]) && !r[5]))) {
     const n = num(r[2]!);
     const per = r[5] ? num(r[5]) : M1;
+    const ml = inMl(r[6]!); if (n !== null && per && ml) return { kind: 'rate', n, per: per * ml, unit: 'ml' };
     const unit = findUnit(r[6]!) ?? firstUnit(r[6]!)?.unit ?? null;
     if (n !== null && per && unit) return { kind: 'rate', n, per, unit: typeof unit === 'string' ? unit : unit.id };
   }
@@ -238,6 +296,8 @@ export function readCell(raw: string, mark: DecimalMark): Cell {
   if (lot) { const n = num((lot[1] ?? lot[2])!); const per = num(lot[3]!); if (n !== null && per) return { kind: 'rate', n, per, unit: null }; }
   const whole = WEIGHS.exec(text); const by = whole && findUnit(whole[2]!);
   if (whole && by && (by.dim === 'weight' || by.dim === 'volume')) { const n = num(whole[1]!); if (n) return { kind: 'weighs', n, unit: by.id }; }
+  const named = whole ? null : WEIGHS_BY.exec(text); const said = named && batchKind(named[1]!);
+  if (named && said?.kind === 'measure' && said.unit && ['weight', 'volume'].includes(findUnit(said.unit)!.dim)) { const n = num(named[2]!); if (n) return { kind: 'weighs', n, unit: said.unit }; }
   const fact = FACT.exec(text);
   if (fact) {
     const c = readCell(fact[3]!, mark); const n = c.kind === 'number' || (c.kind === 'money' && fact[1]) ? c.n : null;
@@ -258,6 +318,7 @@ export function readCell(raw: string, mark: DecimalMark): Cell {
     if (n !== null) {
       const whole = findUnit(a[2]!);
       if (whole) return { kind: 'amount', n, unit: whole.id, loose: false };
+      const ml = inMl(a[2]!); if (ml) return { kind: 'amount', n: n * ml, unit: 'ml', loose: false };
       const twice = TWICE.exec(a[2]!);
       const one = twice && findUnit(twice[1]!); const other = twice && findUnit(twice[3]!); const same = twice && num(twice[2]!);
       if (one && other && same) return { kind: 'amount', n, unit: one.id, loose: false, also: { n: same, unit: other.id } };
@@ -277,14 +338,23 @@ function firstUnit(text: string): { unit: string } | null {
   return found ? { unit: found.id } : null;
 }
 
+/** Words after a number that are no things to count: containers that could hold anything, measures we have no unit for, multipliers and spans of time. */
+const NOT_COUNTED = /^(box|boxes|bags?|packs?|packages?|pkgs?|pkts?|packets?|cases?|rolls?|spools?|bundles?|cartons?|sets?|kits?|lots?|orders?|containers?|buckets?|pails?|sacks?|crates?|barrels?|tubs?|jugs?|canisters?|pallets?|bales?|reams?|assortments?|tons?|tonnes?|sq|sqft|sqm|sqin|square|cubic|cu|cbm|bushels?|carats?|cwt|pecks?|gills?|drams?|fluid|fl|k|millions?|billions?|x|times|percent|pct|minutes?|mins?|hours?|hrs?|seconds?|secs?|days?|weeks?|months?|years?)$/i;
+const MANY = new Map<string, number>([['gross', 144], ['hundred', 100], ['hundreds', 100], ['thousand', 1000], ['thousands', 1000]]);
 /** "100 sheets" as a pack size or an amount is 100 pieces, whatever they are called. "1 box" is not: a box could hold anything. */
 export function counted(text: string, c: Cell | undefined): Cell | undefined {
-  const m = c?.kind === 'text' ? /^(?:per )?(\d[\d,]*) (\p{L}+)(?: \p{L}+)?$/iu.exec(text) : null;
-  const n = m ? Number(m[1]!.replace(/,/g, '')) : 0;
-  // "5 x 20" in a pack is 100.
-  const packs = /^(\d{1,4})\s*[x\u00d7]\s*(\d{1,4})$/i.exec(text);
-  if (packs) return { kind: 'number', n: Number(packs[1]) * Number(packs[2]) * M1 };
-  return n > 0 && !/^(box|boxes|bags?|packs?|packages?|pkgs?|cases?|rolls?|spools?|bundles?|cartons?|sets?|kits?|lots?|orders?)$/i.test(m![2]!) ? { kind: 'amount', n: n * M1, unit: 'each', loose: true } : c;
+  // "5 x 20" in a pack is 100, and so is "5 x 20 sheets".
+  const packs = /^(\d{1,4})\s*[x\u00d7]\s*(\d{1,4})( \p{L}.*)?$/iu.exec(text);
+  if (packs && !packs[3]) return { kind: 'number', n: Number(packs[1]) * Number(packs[2]) * M1 };
+  // "x" alone reads as pieces, so "3 x 20 sheets" arrives as 3.
+  if (packs && (c?.kind === 'text' || (c?.kind === 'amount' && c.loose && c.unit === 'each'))) {
+    const one = counted(packs[2]! + packs[3], { kind: 'text' }); return one?.kind === 'amount' ? { ...one, n: one.n * Number(packs[1]) } : { kind: 'text' };
+  }
+  const m = c?.kind === 'text' ? /^(?:per )?(\d[\d,]*) (\p{L}+)(?: (\p{L}+))?$/iu.exec(text) : null;
+  const n = m ? Number(m[1]!.replace(/,/g, '')) : 0; if (!(n > 0)) return c;
+  const many = MANY.get(m![2]!.toLowerCase()); const word = many ? m![3] ?? '' : m![2]!;
+  if (NOT_COUNTED.test(word)) return c;
+  return { kind: 'amount', n: n * (many ?? 1) * M1, unit: 'each', loose: true, ...(many ? {} : { guessed: true as const }) };
 }
 
 export const isNumeric = (c: Cell): boolean => c.kind === 'number' || c.kind === 'money' || c.kind === 'rate' || (c.kind === 'amount' && !c.loose);

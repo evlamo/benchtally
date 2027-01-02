@@ -39,6 +39,8 @@ On a phone, History, Year-end records and Settings are under **Menu**.
 | **Counted the shelf** | Sets one item to what you found. Use **Count the shelf** to do many at once. |
 | **Threw away or took home** | Thrown away, given away, or kept for yourself. Each has its own line in the year. |
 
+A count sits in its day where you recorded it. What you recorded before it comes before it, and what you record later comes after. When a new entry, or a file of sales, falls on a day you counted the same items, Benchtally asks whether it happened before or after the count. When you count on a day that already has entries, you can say the count came first. Counts saved by earlier versions stay at the end of their day, after everything recorded up to then.
+
 Before saving a file, check any changes to earlier orders. Each shows its cost and what you kept, before and after, with the same rounding as **Sales**. **Year end** works from purchases and stock for the whole year, including new sales, before rounding. It can differ from the sum of the lines.
 
 An entry from before the day your records start would leave your starting stock out of its cost. So Benchtally asks whether to start your records earlier, and saves nothing until you answer. A file of sales asks once, for its oldest row. The day never moves into a locked year.
@@ -109,7 +111,7 @@ Check **Not counted** for unused amounts. Use **Show all** to expand a long list
 
 **Order Total** does not fill the price picker. If an amount such as **Total** or **Amount paid** repeats on every line of an order, compare the two sums, even if you picked it under **Price each**. **Whole order** counts that total once and shares it across the items. These are estimates of each item's price. Use actual item prices if you have them. Check postage and discounts separately so you do not count them twice.
 
-Exact matches are skipped. Equal sales without numbers can look identical to saved sales. To add genuinely new ones, put just those sales in a file with a unique **Order ID** for each new sale. Choose to add them if asked. Check possible matches by number or by date, item, quantity and price. Even one line can match. Compare the saved sale with the file, including refunds. Skip only sales already recorded. If the save was not confirmed, check **Sales** before trying again.
+Exact matches are skipped. Equal sales without numbers can look identical to saved sales. To add genuinely new ones, put just those sales in a file with a unique **Order ID** for each new sale. Choose to add them if asked. Check possible matches by number or by date, item, quantity and price. Sales you typed by hand are checked too, by their product. Even one line can match. Compare the saved sale with the file, including refunds. Skip only sales already recorded. If the save was not confirmed, check **Sales** before trying again.
 
 Version 1.0 did not keep alternate numbers. Changing both the number and line details can hide a repeat. Unrecognized headings, edited sales and identical purchases can fool the check. Compare with **Sales**. Undo removes a whole import, including orders missing from this file.
 
@@ -169,13 +171,13 @@ The page works it out a second way, from what was sold, thrown away, given away 
 
 **Not included:** selling fees, postage you pay, tools, equipment, sales tax, paid staff and your own time.
 
-**Four totals.** For a year you didn't track, type stock at the start, everything bought, what you took for yourself, and stock at the end. A typed end value becomes the next year's start, unless that year has its own.
+**Four totals.** For a year you didn't track, type stock at the start, everything bought, what you took for yourself, and stock at the end. A typed end value becomes the next year's start, unless that year has its own. A year with typed or carried stock, or typed purchases, asks for its end value until you type one or count the shelf.
 
 **Lock.** The year and earlier dates close to changes. Finish missing costs first. The page, Summary and Stock keep the locked figures. Other files use current entries. If a backup's locked figures do not add up, the page says so and uses totals from the entries.
 
 **Unlock.** A year can only move when every later one can too. So unlocking a year also unlocks the locked years after it. The page asks first. Check each year and both amounts. If they change, the page asks again. Once unlocked, the original figures cannot be brought back by locking again.
 
-**First count.** The first time you count a material, what can't be explained by your records is treated as stock you had at the start.
+**First count.** The first time you count a material, what can't be explained by your records is treated as stock you had at the start. If you typed a start value, or an end value for the year before, that total already holds your starting stock. A first count in that year, or one whose starting stock would reach back into it, then counts as a difference.
 
 Stock is valued at the average price paid. Whether that suits you is a question for whoever does your taxes.
 

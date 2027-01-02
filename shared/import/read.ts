@@ -3,8 +3,8 @@ import { M, mulDiv, parseNumber, plain } from '../money.ts';
 import { atRate, type Rate } from '../engine.ts';
 import { POWER } from '../goods.ts';
 import { convertDim, fromBase, toBase, unit, unitName, type Density, type Dim } from '../units.ts';
-import { counted, decimalMark, inDigits, isName, isNumeric, minutesIn, piecesIn, readCell, type Cell, type Grid } from './grid.ts';
-import { AMOUNT_WORD, batchIn, COST_OF, COSTS, countAfter, couldBeRecipe, countInName, findSections, findTables, headAndUnit, headingRole, HOURLY, inside, isAboutRow, isFinishedList, isGroupName, isLineRow, isMaterialLine, isNameRow, isPerOne, isSideways, isTimeRow, isTotalRow, isUnusedOnPurpose, labeledName, LIST_IN_CELL, MADE, MAKES_ROW, NAME_LABEL, nameAndUnit, OF_PRODUCT, pairName, PERCENT, PIECES_ROW, REMARK, rolesFor, scaleOf, SELLING_ROW, SELLS_ROW, tidy, TOTAL, WASTE, WEIGHT_ROW, withWaste, type Kind, type Role, type Section } from './layout.ts';
+import { batchKind, counted, decimalMark, hasStored, inDigits, isStored, keepStored, isName, isNumeric, minutesIn, piecesIn, readCell, weightIn, type Cell, type Grid } from './grid.ts';
+import { AMOUNT_WORD, batchIn, COST_OF, COSTS, countAfter, couldBeRecipe, countInName, findSections, findTables, headAndUnit, headingRole, HOURLY, inside, isAboutRow, isFinishedList, isGroupName, isLineRow, isMaterialLine, isNameRow, isPerOne, isSideways, isTimeRow, isTotalRow, isUnusedOnPurpose, labeledName, LIST_IN_CELL, MADE, MAKES_ROW, NAME_LABEL, nameAndUnit, OF_PRODUCT, pairName, PERCENT, PIECES_ROW, priceFor, REMARK, rolesFor, scaleOf, SELLING_ROW, SELLS_ROW, tidy, TOTAL, WASTE, weightAfter, withWaste, type Kind, type Role, type Section } from './layout.ts';
 import { cleanName, closeness, nameKey } from './names.ts';
 import { frame } from './frame.ts';
 import { dateOrder, fingerprint, readDate } from './sales.ts';
@@ -44,6 +44,8 @@ export interface Fixes {
   names: Record<string, string>;
   /** What the columns meant in earlier sheets with the same headings. */
   known: Record<string, Known>;
+  /** How much a price buys, by the heading that named an amount we could not read. */
+  priceFor?: Record<string, { n: number; unit: string }>;
 }
 export const NO_FIXES: Fixes = { names: {}, known: {}, edits: {}, same: {}, price: {}, weigh: {}, oz: {}, unit: {}, makes: {}, conflict: {}, weight: {}, groups: {}, agreed: [], apart: [], skip: [], sums: {}, out: [], sold: {} };
 
@@ -67,6 +69,8 @@ export type Question =
   | { id: string; kind: 'selling'; text: string; lines: { key: string; name: string; /** In the first recipe that has it. */ cost: number; recipes: string[]; sold: boolean }[] }
   /** Asked once for a whole part of the sheet. `unit` is the one its prices use. */
   | { id: string; kind: 'amountUnit'; text: string; section: number; unit: string }
+  /** A price heading names what the price is for in a way we can't read, as in "Cost per 10-20 g". `unit` is a guess to start from. */
+  | { id: string; kind: 'priceFor'; text: string; section: number; heading: string; unit: string | null }
   /** A grid with names both ways, and nothing to say which of them are made. */
   | { id: string; kind: 'either'; text: string; section: number; across: string[]; down: string[] }
   /** Names with one cost each, and nothing to say whether they were bought or used. */
@@ -178,6 +182,10 @@ interface RawPrice {
   each?: string;
   /** The recipe whose line gave this price. */
   from?: string;
+  /** The heading that says what this buys in a way we can't read. Asked once for all prices under it. */
+  waits?: string;
+  /** Counted in pieces only because the word after the number is unknown. */
+  guessed?: true;
 }
 interface RawRecipe {
   key: string; name: string; makes: number | null; minutes: number | null; price: number | null; cells: string[]; perPiece: boolean;
@@ -207,28 +215,33 @@ const THINGS = /^\d{1,4}(?: (?!drops?|dash|pinch|sprays?|scoops?|sprigs?|squirts
 const BESIDE_NAME = /^(?:[(x]|(?:qty|quantity|count|pcs|pieces|units)\s*:?)?\s*(\d{1,4})\)?(?: per (?:set|pack|box|order))?$/i;
 const MAKES_LABEL = /^(makes?|yields?|servings|batch( size| makes| yield)?|recipe makes)\s*:?$/i;
 /** Every cell on its own first, then with what the cells around it say about it. */
-const cellsOf = (grid: Grid, mark: DecimalMark): Cell[][] => frame(grid, plainCells(grid, mark));
-function plainCells(grid: Grid, mark: DecimalMark): Cell[][] {
+/** `whole` is the sheet `grid` was cut from at row `from`, which knows the cells a workbook stored as numbers. */
+const cellsOf = (grid: Grid, mark: DecimalMark, whole = grid, from = 0): Cell[][] => frame(grid, plainCells(grid, mark, hasStored(whole) && mark !== '.' ? (r, c) => isStored(whole, r + from, c) : null));
+function plainCells(grid: Grid, mark: DecimalMark, stored: ((r: number, c: number) => boolean) | null): Cell[][] {
   // The same pack size or price can occur thousands of times. Only its reading in isolation is shared.
-  const seen = new Map<string, Cell>();
-  const plainCell = (text: string) => {
-    const prior = seen.get(text);
-    if (prior) return prior;
-    const cell = readCell(text, mark);
-    seen.set(text, cell);
-    return cell;
+  const reader = (by: DecimalMark) => {
+    const seen = new Map<string, Cell>();
+    return (text: string) => {
+      const prior = seen.get(text);
+      if (prior) return prior;
+      const cell = readCell(text, by);
+      seen.set(text, cell);
+      return cell;
+    };
   };
+  const typed = reader(mark); const exact = stored ? reader('.') : typed;
+  const plainCell = (text: string, r: number, c: number) => (stored?.(r, c) ? exact(text) : typed(text));
   /** Lines with prices, or the headings over them. */
-  const overLines = (row: string[] | undefined) => { const kinds = (row ?? []).map((t) => plainCell(t).kind).filter((k) => k !== 'empty'); return kinds.length > 2 && kinds.every((k) => k === 'text' || k === 'unit') ? 'headings' : kinds.slice(1).some((k) => k === 'money' || k === 'rate'); };
+  const overLines = (at: number) => { const kinds = (grid[at] ?? []).map((t, c) => plainCell(t, at, c).kind).filter((k) => k !== 'empty'); return kinds.length > 2 && kinds.every((k) => k === 'text' || k === 'unit') ? 'headings' : kinds.slice(1).some((k) => k === 'money' || k === 'rate'); };
   // Columns whose heading says cents, from that heading down.
   const cents = new Set<number>();
   return grid.map((row, r) => {
-    const cells = row.map((t, c): Cell => { const x = plainCell(t); return x.kind === 'number' && cents.has(c) ? { kind: 'money', n: Math.round(x.n / 100) } : { ...x }; });
+    const cells = row.map((t, c): Cell => { const x = plainCell(t, r, c); return x.kind === 'number' && cents.has(c) ? { kind: 'money', n: Math.round(x.n / 100) } : { ...x }; });
     row.forEach((t, c) => { if (IN_CENTS.test(t)) cents.add(c); });
     const [name, many, more] = row.flatMap((t, i) => (t ? [i] : [])); const x = many === undefined ? undefined : cells[many]!;
     const count = x?.kind === 'amount' || (x?.kind === 'text' && THINGS.test(inDigits(row[many!]!))) ? piecesIn(row[many!]!, x) : null;
     // "Bath bombs | 24 ct" over lines with prices is a name and its batch size. A bare "4", "(4)" or "set of 4" above the headings, or above labels and then the headings, is likely one, so it is filled in.
-    const under = count ? grid[r + 1] : grid.slice(r + 1, r + 9).find((y) => ![1, 2].includes(y.filter(Boolean).length));
+    const below = count ? 0 : grid.slice(r + 1, r + 9).findIndex((y) => ![1, 2].includes(y.filter(Boolean).length)); const under = below < 0 ? -1 : r + 1 + below;
     const maybe = count || !x || overLines(under) !== 'headings' ? null : Number(BESIDE_NAME.exec(row[many!]!)?.[1] ?? 0) || (x.kind === 'amount' && unit(x.unit).dim === 'count' ? x.n / M : null);
     if ((count || maybe) && name !== undefined && more === undefined && cells[name]!.kind === 'text'
       && !grid[r - 1]?.some(Boolean) && !BY_PIECE.test(row[name]!) && !isGroupName(row[name]!) && !MAKES_ROW.test(row[name]!) && overLines(under)) {
@@ -304,15 +317,15 @@ function joinUnits(grid: Grid): Grid {
 
 /** Works out one section again after the user picks a different layout for it. */
 export function resection(sheet: Grid, section: Section, kind: Kind, mark: DecimalMark, header = section.header): Section {
-  const { off: _, lots: __, sets: ___, doubt: ____, either, ...rest } = section; const whole = joinHeadings(sheet);
+  const { off: _, lots: __, sets: ___, doubt: ____, either, ...rest } = section; const whole = keepStored(sheet, joinHeadings(sheet));
   if (kind === 'ignore') return { ...rest, header, kind, roles: section.roles.map(() => 'ignore'), off: true };
-  const grid = inside(whole, section.cols, '');
+  const grid = keepStored(whole, inside(whole, section.cols, ''));
   return { ...rest, header, ...rolesFor(grid, cellsOf(grid, mark), { ...section, header }, kind), kind, ...(either === undefined ? {} : { either: false }) };
 }
 
 /** Cuts one part in two where the user says a new one starts: below a row, or to the right of a column. The new part is read afresh. */
 export function splitSection(sheet: Grid, sections: Section[], index: number, at: { row: number } | { col: number }, mark: DecimalMark): Section[] {
-  const s = sections[index]!; const grid = joinHeadings(sheet);
+  const s = sections[index]!; const grid = keepStored(sheet, joinHeadings(sheet));
   const [lo, hi] = s.cols ?? [0, grid[0]!.length];
   const fresh = (start: number, end: number, cols: Section['cols']): Section[] => {
     const found = findTables(grid, cellsOf(grid, mark), start, end, cols);
@@ -354,7 +367,8 @@ export function remember(draft: Draft): Record<string, Known> {
 }
 
 export function readSheet(original: Grid, fixes: Fixes): Draft {
-  const joined = joinHeadings(applyEdits(original, fixes.edits));
+  // What the maker retyped is text like any other.
+  const joined = keepStored(original, joinHeadings(applyEdits(original, fixes.edits)), fixes.edits);
   const guessed = decimalMark(joined);
   const mark = fixes.mark ?? guessed.mark;
   const cells = cellsOf(joined, mark);
@@ -364,7 +378,8 @@ export function readSheet(original: Grid, fixes: Fixes): Draft {
   const { raw, sections } = collect(grid, cells, found, fixes, unread);
   const questions: Question[] = [];
   // "1,5" and "2.50" can only be read one way. "1,500" cannot.
-  if (guessed.mixedMarks && !fixes.mark && grid.some((row) => row.some((t) => /(?<![\d.,])[1-9]\d{0,2}[.,]\d{3}(?!\d)/.test(t)))) {
+  keepStored(joined, grid);
+  if (guessed.mixedMarks && !fixes.mark && grid.some((row, r) => row.some((t, c) => /(?<![\d.,])[1-9]\d{0,2}[.,]\d{3}(?!\d)/.test(t) && !isStored(joined, r, c)))) {
     questions.push({ id: 'mark', kind: 'mark', text: 'Some amounts use a point and some use a comma. Which one marks the cents in this sheet?' });
   }
   if (!fixes.sections) questions.push(...askLayout(grid, cells, sections, raw));
@@ -516,13 +531,13 @@ function collect(whole: Grid, wholeCells: Cell[][], sections: Section[], fixes: 
       for (let r = section.start; r < section.end; r++) drop(out, grid, r, section.off ? 'You marked this part as not needed' : isNameRow(cells[r]!) ? 'Title or note' : 'Not part of a recipe or a price list');
       return;
     }
-    const groups = section.kind === 'recipes' ? groupRows(grid, cells, section, fixes, sections[index - 1]) : new Set<number>();
+    const groups = section.kind === 'recipes' ? groupRows(grid, cells, section, fixes, sections[index - 1]) : new Set<number>(); const first = out.prices.length;
     // After a gap, with more than one recipe above, the sheet does not say whose a group of lines is: it stands alone until the maker says.
     if (out.recipes.size > 1 && !grid[section.start - 1]?.some(Boolean) && fixes.groups[section.header ?? -1] === undefined) groups.delete(section.header ?? -1);
-    const views = viewsOf(section);
+    const views = viewsOf(withBasis(grid, section, fixes.priceFor ?? {}));
     const asked = out.meaning.length;
-    const s = section.kind === 'recipes' ? settleCost(grid, cells, views[0]!, index, out, groups) : section;
-    if (section.kind === 'recipes' && !section.sets && out.meaning.length === asked) settled[index] = s;
+    const s = section.kind === 'recipes' ? settleCost(grid, cells, views[0]!, index, out, groups) : views[0]!;
+    if (section.kind === 'recipes' && !section.sets && out.meaning.length === asked) settled[index] = s === views[0] ? section : { ...section, roles: s.roles, units: s.units === views[0]!.units ? section.units : s.units };
     if (s.kind === 'recipes') {
       if (s.doubt) out.meaning.push(...askReading(grid, cells, s, index, groups));
       readRows(grid, cells, s, index, out, groups);
@@ -535,7 +550,11 @@ function collect(whole: Grid, wholeCells: Cell[][], sections: Section[], fixes: 
         for (const [id, role] of Object.entries(marks)) if (role !== 'ignore') out.marks[id] = role;
       }
     } else if (s.kind === 'prices') readPrices(grid, cells, s, out);
-    else readGrid(grid, cells, s, index, out);
+    else readGrid(grid, cells, s, index, out, fixes.priceFor ?? {});
+    for (const p of out.prices.slice(first)) if (p.waits !== undefined && !out.meaning.some((q) => q.id === `priceFor:${p.waits}`)) {
+      const b = priceFor(p.waits); const near = out.lines.find((l) => l.section === index && l.unit)?.unit ?? null;
+      out.meaning.push({ id: `priceFor:${p.waits}`, kind: 'priceFor', section: index, heading: p.waits, unit: (b?.kind === 'unread' ? b.unit : null) ?? near, text: `We could not read how much each price in "${p.waits}" buys. How much is it for?` });
+    }
     const left = section.sets || s.doubt || unread.some((u) => u.section === index) ? [] : findUnused(grid, cells, s, out.marks).filter((c) => !section.out?.includes(c) && !fixes.agreed.includes(`unused:${index}:${c}`) && ![...out.recipes.values()].some(({ hint }) => typeof hint?.at === 'object' && hint.at.section === index && hint.at.col === c));
     // An amount beside a price could be the very one the cost should have used, and unknown money may belong to it. Both are asked about and not just mentioned.
     if (s.kind === 'recipes' && s.header !== null && !s.sets) for (const col of costsApart(grid, cells, s, index, out)) if (!section.out?.includes(col) && !fixes.agreed.includes(`unused:${index}:${col}`)) { out.meaning.push(askUnused(grid, cells, s, index, col)); left.splice(0, left.length, ...left.filter((c) => c !== col)); }
@@ -556,6 +575,21 @@ function collect(whole: Grid, wholeCells: Cell[][], sections: Section[], fixes: 
     return !first;
   });
   return { raw: out, sections: settled };
+}
+
+/** A part while it is read. `waits` holds the price headings whose amount the maker has yet to say. */
+type Reading = Section & { waits?: Record<number, string> };
+/** A part with the maker's answer for each price heading we could not read. */
+function withBasis(grid: Grid, s: Section, said: NonNullable<Fixes['priceFor']>): Reading {
+  if (s.header === null) return s;
+  let out: Reading = s;
+  s.roles.forEach((role, col) => {
+    if (role !== 'unitPrice' || s.lots?.[col] || s.units[col]) return;
+    const heading = grid[s.header!]![col]!; if (headingRole(heading)?.role !== 'unitPrice' || priceFor(heading)?.kind !== 'unread') return;
+    const a = said[heading];
+    out = a ? { ...out, lots: { ...out.lots, [col]: a.n }, units: out.roles.map((_, c) => (c === col ? a.unit : out.units[c] ?? null)) } : { ...out, waits: { ...out.waits, [col]: heading } };
+  });
+  return out;
 }
 
 /** Columns headed as a cost that nothing was worked out from, where they say something else than we do. */
@@ -719,8 +753,10 @@ function unnamed(out: Collected): string {
 const countOver = (heading: string): number | null => { const x = scaleOf(heading); return x && 'count' in x && x.count > 1 ? x.count : null; };
 /** Puts a fact about a product on its recipe, and gives what its cell turned out to be. "$10.00" under "Labor" is money for the time, not ten minutes. */
 function tell(recipe: RawRecipe, role: Role, x: Cell | undefined, text: string, heading: string, add = false): Role | null {
-  const n = figure(x); const pieces = role === 'makes' && x && x.kind !== 'empty' ? piecesIn(text, x) : null; const minutes = role === 'minutes' ? minutesIn(text, bare(x), heading) ?? n : null;
+  const n = figure(x); const pieces = role === 'makes' && x && x.kind !== 'empty' ? piecesIn(text, x, heading) : null; const minutes = role === 'minutes' ? minutesIn(text, bare(x), heading) ?? n : null;
+  const heavy = role === 'makes' && x ? weightIn(heading, text, x) : null;
   if (pieces) recipe.makes = pieces;
+  else if (heavy) recipe.weight ??= heavy;
   else if (role === 'salePrice' && n) recipe.price = n;
   else if (minutes && HOURLY.test(heading)) { recipe.hourly = n; return null; }
   else if (minutes && x?.kind === 'money') { recipe.labor = x.n + (add ? recipe.labor : 0); return 'ignore'; }
@@ -731,11 +767,11 @@ function tell(recipe: RawRecipe, role: Role, x: Cell | undefined, text: string, 
 /** Offers a number in a column nobody has explained as the batch size: one under "Qty made", or one that `fits`. It may as well be all that was made this year, so the maker has to say. */
 function offer(recipe: RawRecipe, s: Section, section: number, row: string[], c: Cell[], fits: (x: { n: number }, col: number) => boolean, head: (col: number) => string) {
   const col = recipe.makes ? -1 : c.findIndex((x, i) => x.kind === 'number' && !s.out?.includes(i) && !['product', 'variant', 'grid', ...COSTS, ...OF_PRODUCT].includes(s.roles[i]!) && (MADE.test(head(i)) || fits(x, i)));
-  const n = col < 0 ? null : piecesIn(row[col]!, c[col]!); if (n) recipe.hint ??= { n, name: recipe.name, at: { section, col, heading: head(col) } };
+  const n = col < 0 ? null : piecesIn(row[col]!, c[col]!, head(col)); if (n) recipe.hint ??= { n, name: recipe.name, at: { section, col, heading: head(col) } };
 }
 
 /** `written` is a unit written after the material's name. */
-function priceFrom(s: Section, texts: string[], row: Cell[], name: string, r: number, amount: { n: number; unit: string | null } | null, piece = false, written: string | null = null): RawPrice | null {
+function priceFrom(s: Reading, texts: string[], row: Cell[], name: string, r: number, amount: { n: number; unit: string | null } | null, piece = false, written: string | null = null): RawPrice | null {
   const at = (role: Role) => { const c = roleCol(s, role); return c < 0 ? undefined : role === 'perUnit' || role === 'packSize' ? counted(texts[c]!, row[c]) : row[c]; };
   const base = { name, row: r, rounded: false };
   const pieces = amount?.unit && unit(amount.unit).dim === 'count' ? 'each' : null;
@@ -745,7 +781,7 @@ function priceFrom(s: Section, texts: string[], row: Cell[], name: string, r: nu
   const lot = perCell?.kind === 'amount' || perCell?.kind === 'number' ? { size: perCell.n, unit: perCell.kind === 'amount' ? perCell.unit : ofPack ?? written ?? pieces } : null;
   const per = perCell?.kind === 'unit' ? perCell.unit : null;
   const cost = money(at('unitPrice')) ?? money(at('packPrice'));
-  if (cost !== null && lot) return { ...base, cost, ...lot };
+  if (cost !== null && lot) return { ...base, cost, ...lot, ...(perCell?.kind === 'amount' && perCell.guessed ? { guessed: true as const } : {}) };
   // A blank, or a word such as "box", doesn't say how much the price buys.
   if (cost !== null && (perCell?.kind === 'text' || perCell?.kind === 'empty')) return { ...base, cost, size: 0, unit: null };
   // A pack with its unit beats a "cost per unit" that names none.
@@ -754,7 +790,7 @@ function priceFrom(s: Section, texts: string[], row: Cell[], name: string, r: nu
   const role = (['unitPrice', 'packPrice', 'lineCost'] as const).find((x) => !(vague && x === 'unitPrice') && (at(x)?.kind === 'rate' || money(at(x)) !== null)); const paid = role && at(role);
   if (paid?.kind === 'rate') return { ...base, cost: paid.n, size: paid.per, unit: paid.unit ?? amount?.unit ?? 'each' };
   const n = money(paid); if (n === null) return null;
-  if (role === 'unitPrice') { const col = roleCol(s, role); return { ...base, cost: n, size: s.lots?.[col] ?? M, unit: piece ? 'each' : s.units[col] ?? per ?? written ?? amount?.unit ?? null }; }
+  if (role === 'unitPrice') { const col = roleCol(s, role); const waits = s.waits?.[col]; if (waits !== undefined) return { ...base, cost: n, size: 0, unit: null, waits }; return { ...base, cost: n, size: s.lots?.[col] ?? M, unit: piece ? 'each' : s.units[col] ?? per ?? written ?? amount?.unit ?? null }; }
   if (role === 'packPrice') {
     const size = at('packSize');
     // "Total oz" over a box of 180 is about the oils, not about the boxes.
@@ -762,7 +798,7 @@ function priceFrom(s: Section, texts: string[], row: Cell[], name: string, r: nu
     const named = ofPack ?? (piece ? 'each' : s.units[roleCol(s, 'packSize')] ?? written ?? (!packUnit && beside?.kind === 'unit' ? beside.unit : null));
     const sent = s.roles.reduce((a, role, c) => a + (role === 'delivery' ? money(row[c]) ?? 0 : 0), 0); const packs = at('packs');
     const bought = packs?.kind === 'number' && packs.n > 0 ? packs.n : M;
-    if (size?.kind === 'amount' || size?.kind === 'number') return { ...base, cost: n + sent, size: mulDiv(size.n, bought, M), unit: size.kind === 'amount' ? size.unit : named ?? pieces };
+    if (size?.kind === 'amount' || size?.kind === 'number') return { ...base, cost: n + sent, size: mulDiv(size.n, bought, M), unit: size.kind === 'amount' ? size.unit : named ?? pieces, ...(size.kind === 'amount' && size.guessed ? { guessed: true as const } : {}) };
     if (size?.kind === 'unit') return { ...base, cost: n + sent, size: bought, unit: size.unit };
     if (size?.kind === 'text') return { ...base, cost: n, size: 0, unit: null };
     if (roleCol(s, 'packSize') >= 0 && !per) return null;
@@ -809,9 +845,9 @@ function readRows(grid: Grid, cells: Cell[][], s: Section, index: number, out: C
     if (r === s.header || (heading !== null && row.join('|').toLowerCase() === heading)) { drop(out, grid, r, 'Column headings'); continue; }
     const lead = row.find(Boolean)!;
     const mark = (col: number, role: Role) => { if (col >= 0 && row[col]) out.marks[cellId(r, col)] = role; };
-    // "Total oils, 500 g" and "Batch size, 500 g" are what the batch weighs.
-    const heavy = WEIGHT_ROW.test(lead) || MAKES_ROW.test(lead) ? c.find((x) => x.kind === 'amount' && unit(x.unit).dim !== 'count') : undefined;
-    if (heavy?.kind === 'amount' && c.filter((x) => x.kind !== 'empty').length === 2) { (cur ?? early).weight ??= heavy; mark(c.indexOf(heavy), 'makes'); continue; }
+    // "Total oils, 500 g" and "Batch size (g), 500" are what the batch weighs.
+    const heavy = weightAfter(row, c);
+    if (heavy) { (cur ?? early).weight ??= { n: heavy.n, unit: heavy.unit }; mark(heavy.col, 'makes'); continue; }
     if (isTotalRow(row, c) && !(pCol >= 0 && mCol >= 0 && row[mCol] && !TOTAL.test(row[mCol]!))) {
       // "Total, 600" under a grams column is a weight, not money.
       const figures = c.flatMap((x, i) => (i !== oneCol && (x.kind === 'money' || (x.kind === 'number' && !['amount', 'packSize', 'makes', 'minutes', 'yield'].includes(s.roles[i]!))) ? [x.n] : []));
@@ -974,7 +1010,7 @@ function keepLatest(grid: Grid, cells: Cell[][], s: Section, index: number, out:
     const old = new Set(lines.filter((l) => when.get(l.row) !== keep).map((l) => l.row));
     out.lines = out.lines.filter((l) => l.section !== index || !old.has(l.row)); out.prices = out.prices.filter((p) => !old.has(p.row));
     for (const r of old) drop(out, grid, r, `An earlier batch of ${recipe.name}`);
-    const makes = roleCol(s, 'makes'); const size = makes < 0 ? null : batches.get(keep)!.map((l) => piecesIn(grid[l.row]![makes]!, cells[l.row]![makes]!)).find((n) => n); if (size) recipe.makes = size;
+    const makes = roleCol(s, 'makes'); const size = makes < 0 ? null : batches.get(keep)!.map((l) => piecesIn(grid[l.row]![makes]!, cells[l.row]![makes]!, s.header === null ? '' : grid[s.header]![makes])).find((n) => n); if (size) recipe.makes = size;
     out.notices.push(`${recipe.name} is in your sheet ${batches.size} times, as a log of batches. The recipe was taken from the latest one, ${keep}. The others are listed under the rows left out.`);
   }
 }
@@ -982,7 +1018,7 @@ function keepLatest(grid: Grid, cells: Cell[][], s: Section, index: number, out:
 /** With no unit anywhere, an amount and its pack are taken to be in the same one. Said out loud, because the sheet may mean otherwise. */
 function countPieces(s: Section, lines: RawLine[], prices: RawPrice[], notices: string[]) {
   const whole = (n: number, u: string | null) => (u === null || u === 'each') && n % M === 0;
-  if (!prices.length || !lines.every((l) => whole(l.amount, l.unit) && !l.of) || !prices.every((p) => whole(p.size, p.unit)) || [...lines, ...prices].every((x) => x.unit)) return;
+  if (!prices.length || !lines.every((l) => whole(l.amount, l.unit) && l.of !== 'percent') || !prices.every((p) => whole(p.size, p.unit)) || [...lines, ...prices].every((x) => x.unit)) return;
   for (const x of [...lines, ...prices]) x.unit = 'each';
   notices.push(`Rows ${s.start + 1} to ${s.end} name no units, so everything is counted in pieces. If you buy something by the pound and use it by the ounce, write the unit in those cells.`);
 }
@@ -1044,7 +1080,7 @@ function hoursPaid(c: Cell[]): number | null {
 
 const SIZE_WORD = /^(extra |x-?)?(small|medium|large|mini|big|full|half|single|double|travel|regular|standard|sample)\b/i;
 
-function readGrid(grid: Grid, cells: Cell[][], s: Section, index: number, out: Collected) {
+function readGrid(grid: Grid, cells: Cell[][], s: Section, index: number, out: Collected, answers: NonNullable<Fixes['priceFor']>) {
   if (s.header === null) return;
   const cols = s.roles.flatMap((role, c) => (role === 'grid' ? [c] : [])); const head = (col: number) => grid[s.header!]![col]!;
   const across = s.kind === 'grid';
@@ -1092,15 +1128,15 @@ function readGrid(grid: Grid, cells: Cell[][], s: Section, index: number, out: C
     if (isNameRow(c)) { drop(out, grid, r, 'Title or note'); continue; }
     if (across) {
       if (MADE.test(side) && (costs || !MAKES_ROW.test(side)) && cols.every((col) => ['number', 'empty'].includes(c[col]!.kind))) {
-        for (const col of cols) { const recipe = recipeAt(col); const n = piecesIn(row[col]!, c[col]!); if (n && !recipe.makes) recipe.hint ??= { n, name: recipe.name, at: { section: index, col: -1, heading: side } }; }
+        for (const col of cols) { const recipe = recipeAt(col); const n = piecesIn(row[col]!, c[col]!, row[sideCol]!); if (n && !recipe.makes) recipe.hint ??= { n, name: recipe.name, at: { section: index, col: -1, heading: side } }; }
         drop(out, grid, r, 'How many were made. It is offered as the batch size'); continue;
       }
       const pieces = PIECES_ROW.test(side) && !s.roles.some((role, i) => ['packPrice', 'unitPrice'].includes(role) && row[i]) && cols.every((col) => c[col]!.kind === 'empty' || (bare(c[col]) ?? 1) % M === 0);
-      const special = MAKES_ROW.test(side) || pieces ? 'makes' : SELLS_ROW.test(side) ? 'salePrice' : isTimeRow(side, row, c) || (cols.some((col) => isSpan(row[col])) && cols.every((col) => !row[col] || isSpan(row[col]))) ? 'minutes' : TOTAL.test(side) ? 'total' : null;
+      const label = row[sideCol]!; const special = MAKES_ROW.test(side) && batchKind(label).kind === 'time' ? 'minutes' : MAKES_ROW.test(side) || pieces ? 'makes' : SELLS_ROW.test(side) ? 'salePrice' : isTimeRow(side, row, c) || (cols.some((col) => isSpan(row[col])) && cols.every((col) => !row[col] || isSpan(row[col]))) ? 'minutes' : TOTAL.test(side) ? 'total' : null;
       if (special) {
         for (const col of cols) {
           const recipe = recipeAt(col); const x = figure(c[col]) === null ? c[costAt(col)] ?? c[col] : c[col]; const n = figure(x);
-          if (special !== 'total') { if (tell(recipe, special, x, row[col]!, side, true)) mark(r, col, special); }
+          if (special !== 'total') { if (tell(recipe, special, x, row[col]!, MAKES_ROW.test(side) ? label : side, true)) mark(r, col, special); }
           else if (n !== null) { if (/\b(per|each)\b/i.test(side)) recipe.each = n; else recipe.totals.push(n); }
         }
         if (special === 'total') drop(out, grid, r, 'A total. Used to check the reading');
@@ -1123,9 +1159,13 @@ function readGrid(grid: Grid, cells: Cell[][], s: Section, index: number, out: C
       continue;
     }
     if (/^(cost|price|preis|unit (cost|price))/i.test(side)) {
+      const label = row[sideCol]!; const b = priceFor(label); const said = b?.kind === 'unread' ? answers[label] : undefined;
+      // "Price each" leaves the unit to each column.
+      const by = said?.unit ?? (b?.kind === 'some' && b.unit && (b.lot || unit(b.unit).dim !== 'count') ? b.unit : null);
       for (const col of cols) {
         const x = c[col]!; const { name, unit: u } = heads.get(col)!; if (x.kind !== 'rate' && x.kind !== 'money' && x.kind !== 'number') continue;
-        out.prices.push({ name, cost: x.n, size: x.kind === 'rate' ? x.per : M, unit: (x.kind === 'rate' ? x.unit : null) ?? u ?? 'each', rounded: false, row: r }); mark(r, col, 'unitPrice');
+        const basis = x.kind === 'rate' ? { size: x.per, unit: x.unit ?? u ?? 'each' } : b?.kind === 'unread' && !said ? { size: 0, unit: u, waits: label } : { size: said?.n ?? (b?.kind === 'some' ? b.lot : null) ?? M, unit: by ?? u ?? 'each' };
+        out.prices.push({ name, cost: x.n, ...basis, rounded: false, row: r }); mark(r, col, 'unitPrice');
       }
       continue;
     }
@@ -1215,11 +1255,13 @@ function finish(raw: Collected, fixes: Fixes, sections: Section[], questions: Qu
   const groups = new Map<string, { price: Priced; rounded: boolean; rows: number[]; size: number; from: string | null }[]>();
   const unitless = new Set<string>();
   /** Pack prices whose size the sheet does not give. */
-  const packs = new Map<string, number>();
+  const packs = new Map<string, number>(); const waiting = new Set<string>(); const guessed = new Set<string>();
   for (const p of raw.prices) {
     const key = rootOf(nameKey(p.name));
+    if (p.waits !== undefined) { waiting.add(key); continue; }
     if (p.size === 0 && p.cost > 0) packs.set(key, p.cost);
     if (p.size <= 0 || p.cost < 0) continue;
+    if (p.guessed) guessed.add(key);
     const u = p.unit ?? fixes.unit[key] ?? null;
     if (!u) { unitless.add(key); continue; }
     const price: Priced = { rate: { cost: p.cost, qty: toBase(p.size, u) }, dim: unit(u).dim, unit: u };
@@ -1261,6 +1303,7 @@ function finish(raw: Collected, fixes: Fixes, sections: Section[], questions: Qu
   for (const m of materials.values()) {
     if (m.price || !m.used || fixes.price[m.key]) continue;
     blocked.add(m.key);
+    if (waiting.has(m.key)) continue;
     if (unitless.has(m.key)) {
       questions.push({ id: `unit:${m.key}`, kind: 'unit', key: m.key, text: `What unit is ${m.name} sold in?`, suggest: linesOf(m.key).find((l) => l.unit)?.unit ?? null });
       continue;
@@ -1301,8 +1344,8 @@ function finish(raw: Collected, fixes: Fixes, sections: Section[], questions: Qu
         if (!weight) return fail();
         line.amount = mulDiv(weight.n, l.amount, 100 * M); line.unit = weight.unit;
       }
-      // "Amount (g)" over a row of jars: the heading is about the ingredients.
-      if (l.headed && line.unit && m.dim === 'count' && m.price && l.amount % M === 0) line.unit = 'each';
+      // "Amount (g)" over a row of jars: the heading is about the ingredients. A count that was only guessed never outweighs it.
+      if (l.headed && line.unit && m.dim === 'count' && m.price && l.amount % M === 0 && (!guessed.has(key) || fixes.price[key])) line.unit = 'each';
       if (!line.unit) {
         const perOne = m.price && raw.prices.some((p) => rootOf(nameKey(p.name)) === key && p.size === M && p.unit === m.unit);
         if (m.dim === 'count' && m.price) line.unit = m.unit === 'pair' || m.unit === 'dozen' ? 'each' : m.unit;
@@ -1452,7 +1495,7 @@ export function answerCost(grid: Grid, sections: Section[], index: number, col: 
     const same = (c: number) => c === col || (!!s.sets && s.sets[c] !== null && s.roles[c] === s.roles[col]);
     const roles = s.roles.map((r, c): Role => (same(c) ? role : r === role ? 'ignore' : r));
     if (role !== 'packPrice') return { ...s, roles };
-    const cells = cellsOf(grid.slice(s.start, s.end), mark);
+    const cells = cellsOf(grid.slice(s.start, s.end), mark, grid, s.start);
     const size = roles.findIndex((r, c) => (r === 'ignore' || r === 'note') && s.units[c] !== PERCENT && cells.filter((row) => isNumeric(row[c]!) && row[c]!.kind !== 'money').length > 1);
     if (size >= 0) roles[size] = 'packSize';
     return { ...s, roles, packs: true };
