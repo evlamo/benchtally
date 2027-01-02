@@ -45,3 +45,21 @@ Counts from this run:
 - Real shop exports were not used. The files in the new tests are made up.
 - Firefox, Safari and screen readers were not run.
 - A person picking the cancel column by hand was not tried in the browser for these headings. The unit tests use the automatic reading.
+
+## Fix-up
+
+An independent audit found two regressions in the first fix.
+
+1. Any status that started with a cancel word was treated as canceled. `Cancel request denied`, `Canceled - no` and `Cancelled - reinstated` are unknown again, as on main. A status is canceled only when it is a cancel word alone, or a cancel word followed by a date, such as `Canceled Mar 7, 2026` or `Cancelled on 2026-03-07`.
+2. A heading such as `Cancellation charge` or `Cancel cost` became a cancel flag. Cells like `-`, `N/A`, `5 USD`, `CHF 5` or `¥500` then held every order and a $50 file totaled $0. A heading that contains charge, cost, price or fee is a cancel flag only when the filled cells are yes, no, true or false. Amounts, dashes and N/A are not flags and do not hold orders. `Cancelled (no charge)` with yes or no values still leaves the canceled order out, and the file totals $50.
+
+Tests now cover every audit example. The earlier new tests still pass. Existing tests were not weakened.
+
+Counts from the fix-up run:
+
+- 42 files, 1366 unit tests passed
+- `npm ci`: passed
+- `npm test`: 1366 passed
+- `npm run check`: typecheck passed, lint passed, 1366 unit tests passed, browser tests 538 passed and 5 skipped
+
+The same items listed under Not tested still apply. No new browser test was added for the audit examples.

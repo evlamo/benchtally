@@ -42,3 +42,43 @@ test('a cancel amount heading is still not a cancellation flag', () => {
     expect(resolveColumns([['Date', 'Order ID', 'Product', 'Price', heading], ['2026-03-01', 'A', 'Pot', '30', '5']]).statuses, heading).toEqual([]);
   }
 });
+
+test('a status that only starts with a cancel word stays unknown and is not dropped as canceled', () => {
+  for (const value of ['Cancel request denied', 'Canceled - no', 'Cancelled - reinstated']) {
+    const { out, total } = paid(fifty('Status', 'Paid', value));
+    expect(out.canceled, value).toEqual([]);
+    expect(out.unknown.length, value).toBeGreaterThan(0);
+    expect(out.orders.map(o => o.order), value).toEqual(['A', 'B']);
+    expect(total, value).toBe(50e6);
+  }
+});
+
+test('a cancel word followed by a date still leaves a $50 file totaling $50', () => {
+  for (const value of ['Canceled Mar 7, 2026', 'Cancelled on 2026-03-07']) {
+    const { out, total } = paid(fifty('Status', 'Paid', value));
+    expect(out.canceled, value).toEqual(['C']);
+    expect(out.unknown, value).toEqual([]);
+    expect(total, value).toBe(50e6);
+  }
+});
+
+test('a charge, cost, price or fee heading is a cancel flag only for yes or no values', () => {
+  const { reading, out, total } = paid(fifty('Cancelled (no charge)', 'No', 'Yes'));
+  expect(reading.statuses).toEqual([4]);
+  expect(out.canceled).toEqual(['C']);
+  expect(total).toBe(50e6);
+  for (const heading of ['Cancellation charge', 'Cancel cost', 'Cancel price', 'Cancellation fee']) {
+    for (const cell of ['-', 'N/A', '5 USD', 'CHF 5', '¥500']) {
+      const grid = [
+        ['Date', 'Order ID', 'Product', 'Price', heading],
+        ['2026-03-01', 'A', 'Pot', '30', cell],
+        ['2026-03-02', 'B', 'Cup', '20', cell],
+      ];
+      const read = paid(grid);
+      expect(read.reading.statuses, `${heading} ${cell}`).toEqual([]);
+      expect(read.out.unknown, `${heading} ${cell}`).toEqual([]);
+      expect(read.out.orders.map(o => o.order), `${heading} ${cell}`).toEqual(['A', 'B']);
+      expect(read.total, `${heading} ${cell}`).toBe(50e6);
+    }
+  }
+});

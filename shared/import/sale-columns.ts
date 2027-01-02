@@ -5,15 +5,15 @@ const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}]
   .replace(/(?:usd|gbp|cad|eur|aud|nzd)$/, '').replace(/amt$/, 'amount');
 // Keep number marks in the role key, but never let one break a privacy word.
 const roleKey = (s: string) => plain(s.normalize('NFKC').replace(/#/g, 'number').replace(/p\s*&\s*p/i, 'pnp')).replace(/^(?:txn|trans)(?=id|no|number|code|ref|date|fee|status|$)/, 'transaction');
-const amountCell = (v: string) => /^[(+\-\s$£€]*\d[\d.,\s]*[)$£€]?$/.test(v);
-// A policy or a fee is not evidence that an order was canceled.
-// Charge, cost or price in the heading does not by itself turn a cancel flag into an amount.
+const flagAnswer = /^(?:yes|no|y|n|true|false)$/i;
+// A policy or an amount is not evidence that an order was canceled.
+// Charge, cost, price or fee in the heading counts only when the cells are a yes or no flag.
 const flag = (heading: string, values: string[] = []) => {
   const h = plain(heading);
   if (!(/cancel|(?<!a)void/.test(h) || /\bvoid/i.test(heading))) return false;
-  if (/fees?|amount|policy|penalty|rate$|percent|total/.test(h) || /%|\brate\b/i.test(heading)) return false;
+  if (/amount|policy|penalty|rate$|percent|total/.test(h) || /%|\brate\b/i.test(heading)) return false;
   const filled = values.map(v => v.trim()).filter(Boolean);
-  if (/cost|price|charge/.test(h) && filled.length > 0 && filled.every(amountCell)) return false;
+  if (/fees?|cost|price|charge/.test(h)) return filled.length > 0 && filled.every(v => flagAnswer.test(v));
   return true;
 };
 const status = /status(?:code|text|description)?$|(?:order|sale|payment|financial|transaction|fulfil+ment|refund|invoice|purchase)state$/;
