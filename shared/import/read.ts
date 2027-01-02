@@ -1007,7 +1007,7 @@ function keepLatest(grid: Grid, cells: Cell[][], s: Section, index: number, out:
 /** With no unit anywhere, an amount and its pack are taken to be in the same one. Said out loud, because the sheet may mean otherwise. */
 function countPieces(s: Section, lines: RawLine[], prices: RawPrice[], notices: string[]) {
   const whole = (n: number, u: string | null) => (u === null || u === 'each') && n % M === 0;
-  if (!prices.length || !lines.every((l) => whole(l.amount, l.unit) && !l.of) || !prices.every((p) => whole(p.size, p.unit)) || [...lines, ...prices].every((x) => x.unit)) return;
+  if (!prices.length || !lines.every((l) => whole(l.amount, l.unit) && l.of !== 'percent') || !prices.every((p) => whole(p.size, p.unit)) || [...lines, ...prices].every((x) => x.unit)) return;
   for (const x of [...lines, ...prices]) x.unit = 'each';
   notices.push(`Rows ${s.start + 1} to ${s.end} name no units, so everything is counted in pieces. If you buy something by the pound and use it by the ounce, write the unit in those cells.`);
 }

@@ -23,8 +23,14 @@ export const WASTE = /^(?:%|percent(?:age)?|pct)? ?(?:of )?(?:waste|wastage|wast
 export const NOT_SHARE = /waste|scrap|wastage|\bloss\b|\bextra\b|margin|mark ?up|fees?|tax|discount|profit|super ?fat/i;
 /** "Per candle" or "Qty for one jar": the amount in one product, not in a batch. */
 const PER_ONE = /^(?:(?:qty|quantity|amount|amt|used?|weight|needed|oz|ounces|lbs?|g|grams|ml) )?(?:per|each|(?:for|in) (?:one|1|each)) (?!batch|pour|run|recipe|loaf|mou?ld|slab|lot|pack|package|box|case|order|month|year|day|hour)(\p{L}+)$/iu;
+const round = (heading: string): string => heading.replace(/\[/g, '(').replace(/\]/g, ')');
+/** "cm per bracelet" or "fl oz per candle": the measure that opens such a heading, and the words after it. */
+function leadMeasure(text: string): { unit: Unit; rest: string } | null {
+  const m = /^(\p{L}[\p{L}.]*(?: \p{L}+\.?)?) ((?:per|each|for|in) .*)$/u.exec(text); const u = m ? findUnit(m[1]!) : null;
+  return u && u.dim !== 'count' ? { unit: u, rest: m![2]! } : null;
+}
 export function isPerOne(heading: string): boolean {
-  const text = tidy(heading); const m = PER_ONE.exec(text); const u = m && findUnit(m[1]!);
+  const said = tidy(round(heading)); const lead = leadMeasure(said); const text = lead ? `amount ${lead.rest}` : said; const m = PER_ONE.exec(text); const u = m && findUnit(m[1]!);
   // "Per piece" alone is more often a price. "Qty per piece" is an amount.
   return !!m && (!u || (u.dim === 'count' && !/^(per|each)\b/.test(text)));
 }
@@ -201,7 +207,11 @@ export function headingRole(raw: string): { role: Role; unit: string | null; lot
   if (per?.kind === 'some' && !per.lot && per.unit && findUnit(per.unit)!.dim !== 'count') return { role: 'unitPrice', unit: per.unit };
   const bare = findUnit(text);
   if (bare && bare.dim !== 'count') return { role: 'amount', unit: bare.id };
-  if (isPerOne(raw)) return { role: 'amount', unit: findUnit(words.split(' ')[0]!)?.id ?? null };
+  // "Qty per candle" says nothing about pieces. Only a unit written out counts.
+  if (isPerOne(raw)) {
+    const noted = [...round(text).matchAll(/\(\s*(?:in |per )?([^)]+?)\s*\)/g)].map((m) => (/^units?$/.test(m[1]!) ? null : findUnit(m[1]!))).find(Boolean);
+    return { role: 'amount', unit: (noted ?? leadMeasure(tidy(round(raw)))?.unit)?.id ?? null };
+  }
   const role = RULES.find(([re]) => re.test(words))?.[1];
   if (!role) return null;
   if (role !== 'unitPrice' && role !== 'packPrice') return { role, unit: unit?.id ?? null };
