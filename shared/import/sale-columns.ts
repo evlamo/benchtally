@@ -5,11 +5,16 @@ const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}]
   .replace(/(?:usd|gbp|cad|eur|aud|nzd)$/, '').replace(/amt$/, 'amount');
 // Keep number marks in the role key, but never let one break a privacy word.
 const roleKey = (s: string) => plain(s.normalize('NFKC').replace(/#/g, 'number').replace(/p\s*&\s*p/i, 'pnp')).replace(/^(?:txn|trans)(?=id|no|number|code|ref|date|fee|status|$)/, 'transaction');
-// A policy or a charge is not evidence that an order was canceled.
-const flag = (heading: string) => {
+const amountCell = (v: string) => /^[(+\-\s$£€]*\d[\d.,\s]*[)$£€]?$/.test(v);
+// A policy or a fee is not evidence that an order was canceled.
+// Charge, cost or price in the heading does not by itself turn a cancel flag into an amount.
+const flag = (heading: string, values: string[] = []) => {
   const h = plain(heading);
-  return (/cancel|(?<!a)void/.test(h) || /\bvoid/i.test(heading))
-    && !/fees?|amount|policy|cost|price|charge|penalty|rate$|percent|total/.test(h) && !/%|\brate\b/i.test(heading);
+  if (!(/cancel|(?<!a)void/.test(h) || /\bvoid/i.test(heading))) return false;
+  if (/fees?|amount|policy|penalty|rate$|percent|total/.test(h) || /%|\brate\b/i.test(heading)) return false;
+  const filled = values.map(v => v.trim()).filter(Boolean);
+  if (/cost|price|charge/.test(h) && filled.length > 0 && filled.every(amountCell)) return false;
+  return true;
 };
 const status = /status(?:code|text|description)?$|(?:order|sale|payment|financial|transaction|fulfil+ment|refund|invoice|purchase)state$/;
 const aboutSomeone = /(?:purchased|bought|placed|ordered|paid|requested|created)by|sendto|sentto|mailto|giftfor|collectedby|instagram|guest|shippinglabel|attention|attn|shopper|payer|accountholder|consignee|addressee|contact|member|employee|cashier/;
@@ -79,7 +84,7 @@ export function resolveColumns(grid: Grid) {
     const percent = /[%％٪﹪]|percent|pct/i;
     if (percent.test(heading) || values.some(v => /[%％٪﹪]/.test(v))) rates.add(i);
     if (values.some(v => /^[(+\-\s$£€]*\d[\d.,\s]*[)$£€]?$/.test(v))) amounts.add(i);
-    if (flag(heading)) flags.add(i);
+    if (flag(heading, values)) flags.add(i);
     if (isPrivate(heading) || (plain(heading) === 'name' && (!shopify || word !== 'name'))) { hidden.add(i); return; }
     const role = flags.has(i) ? 'canceled' : word === 'name' ? 'order' : sellingFee.test(word) ? 'fee' : keys.find(k => roles[k].test(word));
     if (role === 'canceled') {

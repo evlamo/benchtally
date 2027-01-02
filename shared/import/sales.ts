@@ -206,7 +206,7 @@ export function readSales(grid: Grid, chosen: SaleColumns, order: DateOrder, mar
         const tick = dated || /^(?:yes|y|true)$/i.test(value);
         const own = reading.flags.has(i) || !reading.statuses.includes(i);
         if (tick && !own && /refund/i.test(grid[0]![i]!)) { refunded = true; continue; }
-        const clear = /^(?:cancell?ed|cancel|void(?:ed)?)$/i.test(value) || (tick && own)
+        const clear = /^(?:cancell?ed|cancel|void(?:ed)?)(?:$|[^a-z])/i.test(value) || (tick && own)
           || (reading.flags.has(i) && /reason/i.test(grid[0]![i]!) && /^[a-z]+(?: [a-z]+)+$/i.test(value) && !/cancel|void|refund/i.test(value));
         if (!clear) {
           if (!reading.flags.has(i) && ordinaryStatus.test(value)) continue;
