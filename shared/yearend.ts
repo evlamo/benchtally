@@ -23,17 +23,27 @@ export interface YearSum {
   matches: boolean;
 }
 
+/** The stock a year starts with as one typed total: its own start value, or else the end value typed for the year before. */
+export interface Declared { value: number; carried: boolean }
+
+/** Every year that starts with such a total. The sums, the first counts and the checklist all read this one answer. */
+export function declaredStarts(lumps: Lump[]): Map<number, Declared> {
+  const out = new Map<number, Declared>();
+  for (const l of lumps) if (l.kind === 'closing') out.set(l.year + 1, { value: l.value, carried: true });
+  for (const l of lumps) if (l.kind === 'opening') out.set(l.year, { value: l.value, carried: false });
+  return out;
+}
+
 /**
  * A typed end value becomes the next year's start value unless that year has its own.
  * Both sums come from separate parts of the replay, which is why showing both means something.
  * Every line is a whole cent and the total is the sum of the lines, so the page adds up by hand.
  */
-export function yearSum(year: number, flows: Map<number, YearFlow>, lumps: Lump[]): YearSum {
+export function yearSum(year: number, flows: Map<number, YearFlow>, lumps: Lump[], declared: ReadonlyMap<number, Declared> = declaredStarts(lumps)): YearSum {
   const flow = flows.get(year) ?? carried(year, flows);
   const typed: Partial<Record<LumpKind, number>> = {};
   for (const l of lumps) if (l.year === year) typed[l.kind] = l.value;
-  const lastEnd = lumps.find((l) => l.year === year - 1 && l.kind === 'closing')?.value ?? 0;
-  const lumpStart = typed.opening ?? lastEnd;
+  const lumpStart = declared.get(year)?.value ?? 0;
   const lumpBuys = typed.purchases ?? 0;
   const lumpOwn = typed.personal ?? 0;
   const lumpEnd = typed.closing ?? 0;

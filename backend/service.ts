@@ -578,8 +578,8 @@ export class Service {
     const locks = this.db.all('SELECT year, locked FROM year_locks WHERE shop_id = ? AND year >= ? ORDER BY year', this.shopId, year)
       .map(l => ({ year: l.year, was: recordsOut(this.db, this.shopId, l.year, l.locked).sum.cost }));
     this.unlock(year);
-    const { years } = load(this.db, this.shopId, true).result; const lumps = lumpsOf(this.db, this.shopId);
-    return { costs: locks.map(l => ({ ...l, now: yearSum(l.year, years, lumps).cost })) };
+    const { result: { years }, declared } = load(this.db, this.shopId, true); const lumps = lumpsOf(this.db, this.shopId);
+    return { costs: locks.map(l => ({ ...l, now: yearSum(l.year, years, lumps, declared).cost })) };
   }
   confirmUnlock(year: number, shown: unknown) {
     // This is the write transaction itself. A changed amount or set of years rolls back the entire unlock.

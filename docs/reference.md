@@ -175,7 +175,7 @@ The page works it out a second way, from what was sold, thrown away, given away 
 
 **Unlock.** A year can only move when every later one can too. So unlocking a year also unlocks the locked years after it. The page asks first. Check each year and both amounts. If they change, the page asks again. Once unlocked, the original figures cannot be brought back by locking again.
 
-**First count.** The first time you count a material, what can't be explained by your records is treated as stock you had at the start.
+**First count.** The first time you count a material, what can't be explained by your records is treated as stock you had at the start. If you typed a start value, or an end value for the year before, that total already holds your starting stock. A first count in that year, or one whose starting stock would reach back into it, then counts as a difference.
 
 Stock is valued at the average price paid. Whether that suits you is a question for whoever does your taxes.
 

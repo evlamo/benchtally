@@ -28,7 +28,7 @@ export type EntryType = Entry['type'];
 export interface Settings {
   /** First day of the shop's records. A starting stock worked out from a count is dated here. */
   recordsStart: string;
-  /** Years where the user typed a starting value, so counts there are differences, not starting stock. */
+  /** Years that start with a typed total, their own or carried over, so counts there are differences, not starting stock. */
   declaredYears: ReadonlySet<number>;
   /** Starting stock is never placed before this day, so a locked year cannot move. */
   openingFloor?: string;
@@ -154,12 +154,13 @@ function firstCounts(sorted: Entry[], kinds: Map<number, string>, settings: Sett
       const isFirst = !wanted.has(e.item) && !opened.has(e.item);
       // Finished goods the app has already been tracking are a difference, not starting stock.
       const eligible = kinds.get(e.item) === 'material' || !touched.has(e.item);
-      if (isFirst && eligible && !settings.declaredYears.has(yearOf(e.date))) {
+      if (isFirst && eligible) {
         let date = touched.get(e.item) ?? e.date;
         if (settings.recordsStart < date) date = settings.recordsStart;
         if (settings.openingFloor && date < settings.openingFloor) date = settings.openingFloor;
         if (date > e.date) date = e.date;
-        wanted.set(e.item, { key: e.key, date, counted: e.qty });
+        // Stock worked out here would sit in every year from where it lands to the count. A total declared for any of them already holds it.
+        if (!declaredBetween(settings.declaredYears, yearOf(date), yearOf(e.date))) wanted.set(e.item, { key: e.key, date, counted: e.qty });
       }
       opened.add(e.item);
       touch(e.item, e.date);
@@ -171,6 +172,11 @@ function firstCounts(sorted: Entry[], kinds: Map<number, string>, settings: Sett
   }
   return wanted;
 }
+
+const declaredBetween = (years: ReadonlySet<number>, from: number, to: number): boolean => {
+  for (const y of years) if (y >= from && y <= to) return true;
+  return false;
+};
 
 function run(
   items: ItemInfo[], sorted: Entry[], earliest: Map<number, Rate>, openings: Opening[],

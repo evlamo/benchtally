@@ -5,11 +5,11 @@ import { hash } from '../shared/import/sales.ts';
 import { recipeMark, usedOnly } from '../shared/recipe.ts';
 import { storedYear } from '../shared/schema.ts';
 import { amountText, toBase } from '../shared/units.ts';
-import { checklist, yearStatus, yearSum, type CheckInput, type Lump } from '../shared/yearend.ts';
+import { checklist, declaredStarts, yearStatus, yearSum, type CheckInput, type Declared, type Lump } from '../shared/yearend.ts';
 import type { CountCheck, Effect, HistoryRow, Item, MonthSum, RecordsOut, Recipe, SaleOut, Shop, State, TraceOut } from '../shared/types.ts';
 import type { Db, Row } from './db.ts';
 
-export interface Loaded { entries: Entry[]; infos: ItemInfo[]; settings: Settings; result: Result }
+export interface Loaded { entries: Entry[]; infos: ItemInfo[]; settings: Settings; declared: Map<number, Declared>; result: Result }
 
 const caches = new WeakMap<Db, Map<number, { version: number; loaded: Loaded }>>();
 const cacheOf = (db: Db) => {
@@ -47,11 +47,11 @@ export function derive(db: Db, shopId: number): Omit<Loaded, 'result'> {
   const infos = db.all('SELECT id, kind FROM items WHERE shop_id = ?', shopId) as unknown as ItemInfo[];
   const shop = db.get('SELECT records_start FROM shops WHERE id = ?', shopId)!;
   const locked = lockedThrough(db, shopId);
-  const declared = db.all("SELECT year FROM lumps WHERE shop_id = ? AND kind = 'opening'", shopId).map((r) => r.year as number);
+  const declared = declaredStarts(lumpsOf(db, shopId));
   const settings: Settings = {
-    recordsStart: shop.records_start, declaredYears: new Set(declared), ...(locked ? { openingFloor: `${locked + 1}-01-01` } : {}),
+    recordsStart: shop.records_start, declaredYears: new Set(declared.keys()), ...(locked ? { openingFloor: `${locked + 1}-01-01` } : {}),
   };
-  return { entries, infos, settings };
+  return { entries, infos, settings, declared };
 }
 
 const soldWith = (snap: string) => { const r = JSON.parse(snap); return { ...r, uses: usedOnly(r.uses) }; };
@@ -248,7 +248,7 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
   }
   const loaded = load(db, shopId);
   const lumps = lumpsOf(db, shopId);
-  const sum = yearSum(year, loaded.result.years, lumps);
+  const sum = yearSum(year, loaded.result.years, lumps, loaded.declared);
   const end = `${year}-12-31`;
   const d = loaded;
   // The shelf as it stood on the last day. Starting stock found by a later count still belongs to it.
@@ -288,7 +288,7 @@ export function recordsOut(db: Db, shopId: number, year: number, today: string, 
   const extraOk = typed.some((l) => l.kind === 'purchases' && l.extraOk);
   const input: CheckInput = {
     year, today, sum, empty,
-    hasStart: typed.some((l) => l.kind === 'opening') || lumps.some((l) => l.year === year - 1 && l.kind === 'closing') || (flow?.opening ?? 0) !== 0 || (flow?.startValue ?? 0) !== 0 || sum.start !== 0,
+    hasStart: loaded.declared.has(year) || (flow?.opening ?? 0) !== 0 || (flow?.startValue ?? 0) !== 0 || sum.start !== 0,
     uncounted: month12 ? names((_, q, __, tracked, last) => tracked && q > 0 && (last ?? '') < `${year}-12-01`) : [],
     neverRecorded: names((r, q, _, tracked) => r.kind === 'material' && !tracked && q < 0),
     belowZero: names((r, q, _, tracked) => belowZero(r.kind, { q, tracked })),
@@ -397,7 +397,7 @@ export function snapshot(db: Db, shopId: number, loaded: Loaded): Snapshot {
   // Year end shows the saved figures for these years, even if a past sale now has a cost.
   for (const lock of db.all('SELECT year FROM year_locks WHERE shop_id = ?', shopId)) years.delete(lock.year);
   return {
-    sales, years, cost: (y) => yearSum(y, loaded.result.years, lumps).cost,
+    sales, years, cost: (y) => yearSum(y, loaded.result.years, lumps, loaded.declared).cost,
     below: new Set(items.filter((r) => { const s = loaded.result.items.get(r.id); return s && belowZero(r.kind, s); }).map((r) => r.name as string)),
   };
 }
